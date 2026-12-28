@@ -1,0 +1,25 @@
+---
+import { getEntry, render } from "astro:content";
+import BaseLayout from "../layouts/BaseLayout.astro";
+
+const entry = await getEntry("pages", "stellarators-and-fusion");
+if (!entry) throw new Error("Missing content/pages/stellarators-and-fusion.md");
+const { Content } = await render(entry);
+
+const base = import.meta.env.BASE_URL.endsWith("/")
+  ? import.meta.env.BASE_URL
+  : `${import.meta.env.BASE_URL}/`;
+---
+
+<BaseLayout title="Science Overview">
+  <article class="card prose narrow">
+    <p class="badge badge-accent" style="margin-bottom: 0.5rem;">Physics Primer</p>
+    <h1>{entry.data.title}</h1>
+    <p style="font-size: 1.05rem; color: var(--ink-muted);">{entry.data.subtitle}</p>
+    <Content />
+    <div class="btn-row" style="margin-top: 1.5rem;">
+      <a class="btn btn-primary" href={`${base}catalog/`}>Try the 245k Stellarator Catalog</a>
+      <a class="btn btn-accent" href={`${base}explore/`}>Build a Stellarator Live</a>
+    </div>
+  </article>
+</BaseLayout>

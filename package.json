@@ -1,0 +1,33 @@
+{
+  "name": "uwplasma-stellarator-portal",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "astro dev",
+    "build:catalog": "python3 scripts/build_catalog.py",
+    "prebuild": "test -f public/data/xgstels-v1/catalog.meta.json || python3 scripts/build_catalog.py",
+    "build": "astro build",
+    "preview": "astro preview",
+    "check": "astro check",
+    "test": "vitest run",
+    "test:py": "python3 -m unittest discover -s tests -v",
+    "budget": "python3 scripts/check_budgets.py"
+  },
+  "dependencies": {
+    "@astrojs/react": "^4.2.1",
+    "astro": "^5.7.10",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "three": "^0.175.0"
+  },
+  "devDependencies": {
+    "@astrojs/check": "^0.9.4",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.1.2",
+    "@types/react-dom": "^19.1.2",
+    "@types/three": "^0.175.0",
+    "typescript": "^5.8.3",
+    "vitest": "^3.1.2"
+  }
+}

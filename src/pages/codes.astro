@@ -1,0 +1,46 @@
+---
+import { getCollection, render } from "astro:content";
+import BaseLayout from "../layouts/BaseLayout.astro";
+
+const codeEntries = (await getCollection("codes")).sort((a, b) => a.data.order - b.data.order);
+const rendered = await Promise.all(
+  codeEntries.map(async (entry) => ({
+    entry,
+    Content: (await render(entry)).Content,
+  }))
+);
+---
+
+<BaseLayout title="UWPlasma Open-Source Codes">
+  <div style="margin-bottom: 1.25rem;">
+    <h1 style="margin: 0 0 0.35rem; font-size: 1.75rem;">UWPlasma Open-Source JAX Software Ecosystem</h1>
+    <p style="margin: 0; color: var(--ink-muted); max-width: 780px;">
+      Differentiable plasma physics and fusion engineering packages developed by the UWPlasma group at UW-Madison.
+    </p>
+  </div>
+
+  <div class="grid-3">
+    {rendered.map(({ entry, Content }) => (
+      <article class="card" style="display: flex; flex-direction: column; justify-content: space-between; gap: 0.75rem;">
+        <div>
+          <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; margin-bottom: 0.35rem;">
+            <h2 style="margin: 0; font-size: 1.2rem;">{entry.data.name}</h2>
+            <span class="badge badge-accent">{entry.data.category}</span>
+          </div>
+          <p style="font-size: 0.9rem; font-weight: 500; margin: 0.35rem 0;">{entry.data.summary}</p>
+          <div style="font-size: 0.85rem; color: var(--ink-muted);">
+            <Content />
+          </div>
+          {entry.data.install && (
+            <pre class="mono" style="font-size: 0.78rem; background: #0f172a; color: #e2e8f0; padding: 0.45rem 0.65rem; border-radius: 6px; overflow-x: auto;">{entry.data.install}</pre>
+          )}
+        </div>
+        <div>
+          <a class="btn btn-sm" href={entry.data.repo} target="_blank" rel="noopener noreferrer">
+            View on GitHub
+          </a>
+        </div>
+      </article>
+    ))}
+  </div>
+</BaseLayout>

@@ -1,0 +1,77 @@
+---
+import { getEntry, render } from "astro:content";
+import BaseLayout from "../layouts/BaseLayout.astro";
+
+const entry = await getEntry("pages", "home");
+if (!entry) throw new Error("Missing content/pages/home.md");
+const { Content } = await render(entry);
+
+const base = import.meta.env.BASE_URL.endsWith("/")
+  ? import.meta.env.BASE_URL
+  : `${import.meta.env.BASE_URL}/`;
+---
+
+<BaseLayout title="Home">
+  <section class="hero">
+    <div>
+      <h1>UWPlasma Stellarator Portal</h1>
+      <p>{entry.data.subtitle}</p>
+      <div class="btn-row">
+        <a class="btn btn-primary" href={`${base}catalog/`}>Explore 245,028 Stellarators</a>
+        <a class="btn btn-accent" href={`${base}explore/`}>Launch Near-Axis Builder</a>
+        <a class="btn" href={`${base}codes/`}>UWPlasma JAX Codes</a>
+      </div>
+    </div>
+    <div>
+      <img
+        class="hero-img"
+        src={`${base}images/uwplasma-stellarator.jpg`}
+        alt="Three-dimensional stellarator magnetic flux surface"
+        width="640"
+        height="400"
+        loading="eager"
+      />
+    </div>
+  </section>
+
+  <section class="grid-4" style="margin-bottom: 1.75rem;">
+    <div class="stat-card">
+      <div class="stat-label">XGStels Catalog</div>
+      <div class="stat-value">245,028</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Field Periods</div>
+      <div class="stat-value">nfp = 1..6</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Binary Catalog Size</div>
+      <div class="stat-value">14.46 MB</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Server Dependencies</div>
+      <div class="stat-value">Zero</div>
+    </div>
+  </section>
+
+  <div class="grid-2" style="margin-bottom: 1.75rem;">
+    <article class="card">
+      <h2>Module 1: Stellarator Catalog &amp; Magnetic Twist</h2>
+      <p>
+        Filter all 245,028 XGStels near-axis quasisymmetric configurations directly in your browser. Inspect signed or absolute rotational transform, explore 2D Pareto tradeoffs, render 3D flux surfaces, and download runnable NEARAX, VMEX, and ESSOS scripts.
+      </p>
+      <a class="btn btn-primary" href={`${base}catalog/`}>Open Catalog</a>
+    </article>
+
+    <article class="card">
+      <h2>Module 2: Near-Axis Builder &amp; Poincare Lab</h2>
+      <p>
+        Tune axis harmonics and field parameters interactively in a dedicated Web Worker. Watch Boozer field-strength contours update in real time and trace field lines or guiding-center orbits into live Poincare cross-sections.
+      </p>
+      <a class="btn btn-accent" href={`${base}explore/`}>Open Builder &amp; Poincare</a>
+    </article>
+  </div>
+
+  <article class="card prose narrow">
+    <Content />
+  </article>
+</BaseLayout>
