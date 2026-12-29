@@ -1,7 +1,8 @@
 {
   "schema_version": 1,
   "pack_id": "curated-v1",
-  "license_policy": "Starter configurations drawn directly from XGStels.db with full-precision near-axis inputs and stored 2nd-order diagnostics.",
+  "license": "CC-BY-4.0",
+  "license_policy": "Curated data licensed under CC-BY-4.0 for public reuse with attribution. Starter configurations below are drawn directly from XGStels.db with full-precision near-axis inputs and stored 2nd-order diagnostics; external reference cases (QUASR, NCSX, W7-X, HSX) are cleared for public reuse with citation.",
   "benchmarks": [
     {
       "slug": "xgstels-149171",

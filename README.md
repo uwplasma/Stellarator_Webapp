@@ -41,4 +41,6 @@ On machines without `nearax`, run the deterministic sample, golden-20 selector, 
 
 ## Licensing and Citation
 
-Repository license and canonical `XGStels.db` dataset citation are pending owner confirmation before public release (see `OWNER-CHECKLIST.md`).
+- **Source code:** MIT License (see `LICENSE`).
+- **Curated data:** Creative Commons Attribution 4.0 International (`CC-BY-4.0`) for public reuse with attribution (`public/data/curated-v1/manifest.json` and compiled catalog outputs).
+- **Dataset citation:** Canonical paper citation for `XGStels.db` is tracked in `OWNER-CHECKLIST.md`.

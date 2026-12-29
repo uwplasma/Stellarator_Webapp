@@ -1,9 +1,7 @@
 # Pre-Publication Owner Checklist
 
-Complete these items before making the portal public or switching the custom domain.
+Remaining items before custom domain cutover (`stellarator.physics.wisc.edu`):
 
-1. **Repository License:** Choose and add a root `LICENSE` file (for example MIT or BSD-3-Clause), and update the license note in `src/content/pages/about.md`, `README.md`, and `public/data/curated-v1/manifest.json`.
-2. **XGStels Dataset Provenance & Citation:** Confirm who generated `app/backend/XGStels.db`, which code version produced it, its data license, and the preferred paper or dataset citation, then add those details to `src/content/pages/about.md` and `README.md`.
-3. **Live 100-Row NEARAX CPU Parity Run:** Run `CUDA_VISIBLE_DEVICES="" JAX_PLATFORMS=cpu JAX_ENABLE_X64=1 ESSOS_CPU_DEVICES=1 python3 scripts/verify_nearax_parity.py --db app/backend/XGStels.db` on a CPU host with `NEARAX` installed, review the updated `RECONCILIATION.md`, and commit the refreshed `tests/fixtures/nearax_golden_v1.json`.
-4. **Collaborator Code Card Sign-Off:** Confirm the public 2-sentence descriptions on `src/content/codes/drbx.md`, `src/content/codes/spectrax.md`, and `src/content/codes/hartmax.md` with their respective maintainers.
-5. **Manual Deployment Trigger:** `.github/workflows/deploy-pages.yml` is intentionally restricted to `workflow_dispatch`. Run it manually from the Actions tab only after items 1 to 4 are settled.
+1. **XGStels Canonical Paper Citation:** Add the preferred paper citation and generating code version for `app/backend/XGStels.db` to `src/content/pages/about.md` and `README.md` (repository code is licensed under MIT and curated data under CC-BY-4.0).
+2. **Live 100-Row NEARAX CPU Parity Run:** Run `CUDA_VISIBLE_DEVICES="" JAX_PLATFORMS=cpu JAX_ENABLE_X64=1 ESSOS_CPU_DEVICES=1 python3 scripts/verify_nearax_parity.py --db app/backend/XGStels.db` on a CPU host with `NEARAX` installed, review the updated `RECONCILIATION.md`, and commit the refreshed `tests/fixtures/nearax_golden_v1.json`.
+3. **GitHub Pages Preview and Custom Domain:** Enable GitHub Pages (Source: GitHub Actions) in repository settings and trigger `.github/workflows/deploy-pages.yml` (`workflow_dispatch`) to publish the preview at `https://uwplasma.github.io/Stellarator_Webapp`. Coordinate DNS and TLS with UW Physics IT before switching to `stellarator.physics.wisc.edu`.

@@ -1,7 +1,7 @@
 ---
 title: "About UWPlasma and Methods"
 subtitle: "Group overview, verification methodology, data provenance, and citation status."
-updated: "2026-12-28"
+updated: "2026-12-29"
 ---
 
 ## UWPlasma Research Group
@@ -16,4 +16,4 @@ UWPlasma is a fusion theory and computational plasma physics group in the Depart
 
 ## Licensing and Data Citation
 
-Portal source code lives at `github.com/uwplasma/Stellarator_Webapp`. The repository license and the canonical citation for the `XGStels.db` dataset are pending confirmation before public release. For full 2nd-order and 3rd-order near-axis optimization or guiding-center particle tracing, export a configuration from the catalog and run `NEARAX`, `VMEX`, or `ESSOS` locally in Python.
+Portal source code lives at `github.com/uwplasma/Stellarator_Webapp` and is released under the **MIT License** (`LICENSE`). Curated portal data packs and compiled catalog data are licensed under **CC-BY-4.0** for public reuse with attribution (including curated `XGStels.db` starter configurations and external reference stellarator cases such as QUASR, NCSX, W7-X, and HSX). The canonical paper citation for `XGStels.db` will be added here once finalized. For full 2nd-order and 3rd-order near-axis optimization or guiding-center particle tracing, export a configuration from the catalog and run `NEARAX`, `VMEX`, or `ESSOS` locally in Python.

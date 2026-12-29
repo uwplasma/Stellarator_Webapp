@@ -219,9 +219,14 @@ pre,
   cursor: pointer;
 }
 
-.btn:hover {
+.btn:hover:not(:disabled) {
   background: var(--surface-alt);
   text-decoration: none;
+}
+
+.btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .btn-primary {
@@ -230,7 +235,7 @@ pre,
   color: #ffffff;
 }
 
-.btn-primary:hover {
+.btn-primary:hover:not(:disabled) {
   background: var(--uw-red-dark);
   color: #ffffff;
 }
@@ -241,7 +246,7 @@ pre,
   color: #ffffff;
 }
 
-.btn-accent:hover {
+.btn-accent:hover:not(:disabled) {
   background: #075985;
   color: #ffffff;
 }
@@ -257,7 +262,7 @@ pre,
   color: #ffffff;
 }
 
-.btn-active:hover {
+.btn-active:hover:not(:disabled) {
   background: #1e293b;
   color: #ffffff;
 }
