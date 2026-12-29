@@ -1,111 +1,41 @@
-# Stellarator Webapp
+# UWPlasma Stellarator Portal (`uwplasma/Stellarator_Webapp`)
 
-## Project Overview
+Static stellarator web portal built with Astro, Markdown, React, TypeScript, and Three.js for the UWPlasma group at the University of Wisconsin-Madison.
 
-This project is a full-stack web application that displays and plots quasi-symmetric stellarator configurations. The frontend is built using React, while the backend is powered by Flask. The application retrieves configuration data from an SQLite database and uses Matplotlib for visualization.
+## Overview
 
-## Key Files
+- **Static architecture:** No backend server, no live database process, and no external API dependency.
+- **Compiled XGStels catalog (`public/data/xgstels-v1/`):** `scripts/build_catalog.py` compiles all 245,028 rows of `app/backend/XGStels.db` across 1 to 6 field periods and both signs of `iota` into typed-array columns (`14.46 MB` raw), a `< 200 KB` gzipped stratified preview, and 246 compact 1,000-row binary chunks (`<= 60 KB` each).
+- **General NEARAX QA, QH, and smooth QI database (`public/data/nearax-db-v1/catalog.json`):** `scripts/generate_nearax_catalog.py` generates a curated 20-entry catalog spanning QA, QH, and smooth QI configurations across 1 to 5 field periods and orders `r1` to `r3` with VMEC boundary modes, reconstruction error metrics, Boozer `|B|` contours, magnetic well (`d2V/dpsi2`), `L_grad_B`, elongation, and 1-click VMEC `input.*` and `VMEX` script exports.
+- **In-browser near-axis solvers (`src/lib/nearAxisMath.ts`, `src/lib/nearAxisSecondOrder.ts`, `src/lib/nearAxisQi.ts`):** Pure `Float64` TypeScript solvers for 1st- and 2nd-order quasisymmetric (`Qsc`) and 1st-order smooth quasi-isodynamic (`Qic`) equilibria (verified against `NEARAX` reference fixtures to `< 1e-6`), with live 3D `|B|` rendering, Boozer contours, poloidal cross-sections, and `VMEC`/`VMEX`/`NEARAX` exports.
+- **In-browser modular coil studio (`src/lib/fieldJetCoilSolver.ts`, `src/lib/coilSolver.ts`):** Vacuum on-axis field-jet (`B_0`, `grad B_0`) L-BFGS filament coil optimization and REGCOIL winding-surface current-potential coils with Biot-Savart verification and `coils.*` + `NEARAX`/`ESSOS` script exports.
+- **VMEC boundary fitting & worker state (`src/lib/vmecSurface.ts`, `src/lib/builderWorkerState.ts`, `src/lib/exportFormats.ts`, `src/lib/wave2Exports.ts`):** Periodic cubic `r1`/`r2` surface reconstruction with 2% pointwise error gating, unrounded request-key reconciliation, full-input JSON/CSV export, and `NEARAX`/`VMEX`/`ESSOS` Python script generators.
+- **GitHub Pages preview:** Configured by default for `https://uwplasma.github.io/Stellarator_Webapp`. Deployment in `.github/workflows/deploy-pages.yml` is manual (`workflow_dispatch`) only. For custom domain cutover (`stellarator.physics.wisc.edu`), build with `SITE_URL=https://stellarator.physics.wisc.edu BASE_PATH=/ npm run build`.
 
-### Backend
+## Local Development and Verification
 
-- `routes.py`: Defines API routes and handles logic for fetching and processing data.
-  - `/api/configs`: Fetches paginated and searchable configuration data from the database.
-- `XGStels.db`: SQLite database storing stellarator configuration data.
-- `requirements.txt`: Lists the Python dependencies required for the backend.
+```bash
+# 1. Compile binary columns, preview, and 1,000-row chunks from app/backend/XGStels.db
+python3 scripts/build_catalog.py
 
-### Frontend
+# 2. Run offline Python catalog round-trip and parity dry-run tests
+python3 -m unittest discover -s tests -v
 
-- `App.js`: Main React component handling routing and data fetching.
-- `components/Table.js`: Displays the interactive table of stellarator configurations.
-- `components/Plot.js`: Handles rendering of stellarator plots.
-- `package.json`: Manages frontend dependencies and scripts.
+# 2b. Optional: run live NEARAX/VMEX/ESSOS export round-trip tests (requires those JAX packages)
+pytest -v tests/test_live_exports.py
 
-## How It Works
-
-### Backend (Flask)
-
-1. **Data Retrieval**: Queries `XGStels.db` for configuration data.
-2. **Pagination & Search**: Supports filtering and paginated results through query parameters.
-3. **API Response**: Sends JSON data to the frontend.
-
-### Frontend (React)
-
-1. **Fetch Configurations**: Calls `/api/configs` to retrieve paginated data.
-2. **Interactive Table**: Uses React components to display and filter configurations.
-3. **Plot Visualization**: Fetches and displays plots generated using Matplotlib.
-
-## Usage
-
-It would be beneficial to have a venv folder to store the Python dependencies
-
-### Running the Backend
-Ensure You are in the Stellarator_Webapp directory
-
-Go to the Backend Directory:
-
-```sh
-cd app/backend
-```
-
-Install dependencies:
-
-```sh
-pip install -r requirements.txt
-```
-
-Start the Flask server:
-
-```sh
-python3 routes.py
-```
-
-The backend will be available at [http://127.0.0.1:5000/](http://127.0.0.1:5000/).
-
-### Running the Frontend
-Ensure You are in the Stellarator_Webapp directory
-
-Go To the reactFrontend Directory:
-```sh
-cd app/frontend/reactfrontend
-```
-
-
-Install dependencies:
-
-```sh
+# 3. Install frontend dependencies, typecheck, and run JS unit, NEARAX parity, and REGCOIL tests
 npm install
+npm run check
+npm test
+
+# 4. Build static site and verify byte budgets (< 100 MB dist)
+npm run build
+python3 scripts/check_budgets.py
 ```
 
-Fix Vulnerabilities:
-```sh
-npm audit --production
-```
+## Licensing and Citation
 
-Start the React development server:
-
-```sh
-npm start
-```
-
-Access the application at [http://localhost:3000/](http://localhost:3000/).
-
-## API Endpoint Details
-
-### `/api/configs` (GET)
-
-Retrieves stellarator configurations with support for pagination and search.
-
-#### Query Parameters:
-
-- `page` (int): Page number (default: 1)
-- `limit` (int): Number of records per page (default: 500)
-- `search_rc1`, `search_rc2`, etc. (string): Search filters for configuration attributes.
-
-## Technologies Used
-
-- **Frontend**: React, JavaScript, HTML, CSS
-- **Backend**: Flask, SQLite, Python
-- **Data Visualization**: Matplotlib
-- **State Management**: React Hooks
-- **API Handling**: Flask-RESTful, Flask-CORS
-```
+- **Source code:** MIT License (see `LICENSE`).
+- **Curated data:** Creative Commons Attribution 4.0 International (`CC-BY-4.0`) for public reuse with attribution (`public/data/curated-v1/manifest.json`, `public/data/nearax-db-v1/catalog.json`, and compiled catalog outputs).
+- **Dataset citation:** Canonical paper citations are stored in each curated entry's `reference` metadata in `public/data/nearax-db-v1/catalog.json`.

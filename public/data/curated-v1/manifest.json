@@ -1,0 +1,160 @@
+{
+  "schema_version": 1,
+  "pack_id": "curated-v1",
+  "license": "CC-BY-4.0",
+  "license_policy": "Curated data licensed under CC-BY-4.0 for public reuse with attribution. Starter configurations below are drawn directly from XGStels.db with full-precision near-axis inputs and stored 2nd-order diagnostics.",
+  "benchmarks": [
+    {
+      "slug": "xgstels-149171",
+      "xgstels_id": 149171,
+      "name": "2-Period QH (XGStels #149171)",
+      "family": "Quasihelically Symmetric (N = -2)",
+      "method_badge": "XGStels.db (2nd Order)",
+      "provenance": "XGStels.db configuration #149171 (nfp = 2)",
+      "nfp": 2,
+      "rc": [
+        1.0,
+        -0.625766,
+        -0.05896673,
+        0.009872502
+      ],
+      "zs": [
+        0.0,
+        -0.5113231,
+        -0.04337693,
+        -0.00015678958
+      ],
+      "etabar": -0.9619252,
+      "B2c": -2.559401,
+      "p2": -164601.75,
+      "opening_radius": 0.06,
+      "stored_metrics": {
+        "axis_length": 9.960510893380729,
+        "iota": -1.591320253493148,
+        "max_elongation": 4.121615789709928,
+        "min_L_grad_B": 0.2880419743883769,
+        "min_R0": 0.3251397926360367,
+        "r_singularity": 0.1901995182347874,
+        "L_grad_grad_B": 0.1917945569736486,
+        "B20_variation": 3.2993203588129845,
+        "beta": 0.0074827827661995,
+        "DMerc_times_r2": 0.0990219798374636
+      },
+      "summary": "Two-period quasihelical configuration with r_singularity 0.190 m and elongation 4.12."
+    },
+    {
+      "slug": "xgstels-102598",
+      "xgstels_id": 102598,
+      "name": "3-Period QH (XGStels #102598)",
+      "family": "Quasihelically Symmetric (N = 3)",
+      "method_badge": "XGStels.db (2nd Order)",
+      "provenance": "XGStels.db configuration #102598 (nfp = 3)",
+      "nfp": 3,
+      "rc": [
+        1.0,
+        -0.6502829,
+        -8.08686e-05,
+        -0.0066359364
+      ],
+      "zs": [
+        0.0,
+        0.69714487,
+        0.0066246637,
+        0.008999409
+      ],
+      "etabar": -1.073991,
+      "B2c": -0.31223068,
+      "p2": -20361.812,
+      "opening_radius": 0.06,
+      "stored_metrics": {
+        "axis_length": 14.4108966483021,
+        "iota": 2.2016737592554314,
+        "max_elongation": 4.225812838163005,
+        "min_L_grad_B": 0.523395559671166,
+        "min_R0": 0.3430002755485474,
+        "r_singularity": 0.2490248670087377,
+        "L_grad_grad_B": 0.3355587281338257,
+        "B20_variation": 0.4411171737346815,
+        "beta": 0.0015867617817995,
+        "DMerc_times_r2": 0.0177111988049295
+      },
+      "summary": "Three-period positive-iota configuration combining large r_singularity (0.249 m) with low B20 variation (0.441 T)."
+    },
+    {
+      "slug": "xgstels-61083",
+      "xgstels_id": 61083,
+      "name": "4-Period QH (XGStels #61083)",
+      "family": "Quasihelically Symmetric (N = -4)",
+      "method_badge": "XGStels.db (2nd Order)",
+      "provenance": "XGStels.db configuration #61083 (nfp = 4)",
+      "nfp": 4,
+      "rc": [
+        1.0,
+        -0.6554299,
+        0.05173871,
+        0.007905093
+      ],
+      "zs": [
+        0.0,
+        -0.6775354,
+        0.048601277,
+        0.009957209
+      ],
+      "etabar": -1.2233214,
+      "B2c": -0.017525554,
+      "p2": -16714.875,
+      "opening_radius": 0.06,
+      "stored_metrics": {
+        "axis_length": 18.125580067333743,
+        "iota": -2.88909994636907,
+        "max_elongation": 3.333983156743708,
+        "min_L_grad_B": 0.5853113697024543,
+        "min_R0": 0.4042139025405047,
+        "r_singularity": 0.345750045480913,
+        "L_grad_grad_B": 0.400655435803441,
+        "B20_variation": 0.2313221055258492,
+        "beta": 0.0025109466707982,
+        "DMerc_times_r2": 0.0062340949633536
+      },
+      "summary": "Four-period quasihelical stellarator with wide r_singularity (0.346 m), modest elongation (3.33), and tight B20 variation (0.231 T)."
+    },
+    {
+      "slug": "xgstels-112264",
+      "xgstels_id": 112264,
+      "name": "5-Period QH (XGStels #112264)",
+      "family": "Quasihelically Symmetric (N = 5)",
+      "method_badge": "XGStels.db (2nd Order)",
+      "provenance": "XGStels.db configuration #112264 (nfp = 5)",
+      "nfp": 5,
+      "rc": [
+        1.0,
+        0.5004145,
+        0.018009815,
+        -0.0021894362
+      ],
+      "zs": [
+        0.0,
+        -0.51292974,
+        -0.01789916,
+        0.0014470604
+      ],
+      "etabar": -1.6550002,
+      "B2c": -0.65041685,
+      "p2": -92464.91,
+      "opening_radius": 0.06,
+      "stored_metrics": {
+        "axis_length": 17.226548765012232,
+        "iota": 3.485932071571564,
+        "max_elongation": 2.4141020413937566,
+        "min_L_grad_B": 0.4945426550313852,
+        "min_R0": 0.5197847608942538,
+        "r_singularity": 0.2956139358885185,
+        "L_grad_grad_B": 0.3515789869736877,
+        "B20_variation": 0.5143918826811444,
+        "beta": 0.0101539870524068,
+        "DMerc_times_r2": 0.0256181310229097
+      },
+      "summary": "Five-period configuration with low elongation (2.41), strong r_singularity (0.296 m), and 1.0% stored plasma beta."
+    }
+  ]
+}

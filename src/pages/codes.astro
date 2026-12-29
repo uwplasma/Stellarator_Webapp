@@ -1,0 +1,55 @@
+---
+import { getCollection, render } from "astro:content";
+import BaseLayout from "../layouts/BaseLayout.astro";
+
+const codeEntries = (await getCollection("codes")).sort((a, b) => a.data.order - b.data.order);
+const rendered = await Promise.all(
+  codeEntries.map(async (entry) => ({
+    entry,
+    Content: (await render(entry)).Content,
+  }))
+);
+---
+
+<BaseLayout title="Open-Source Software" fullBleed>
+  <section class="band band-stone" style="padding: 3rem 0;">
+    <div class="band-inner">
+      <p class="page-kicker">UWPlasma Software Stack</p>
+      <h1 class="page-title">Open-Source JAX Codes for Fusion</h1>
+      <p class="page-lead">
+        Differentiable plasma physics, equilibrium, coil design, kinetic transport, and fusion engineering packages developed at the University of Wisconsin-Madison.
+      </p>
+    </div>
+  </section>
+
+  <section class="band band-white" style="padding: 2.5rem 0 4.5rem;">
+    <div class="band-inner">
+      <div class="feature-list">
+        {rendered.map(({ entry, Content }) => (
+          <article class="feature-row" style="grid-template-columns: minmax(0, 0.55fr) minmax(0, 1.45fr) auto;">
+            <div>
+              <h2 style="margin: 0 0 0.25rem; font-size: 1.45rem;">{entry.data.name}</h2>
+              <div class="index-cat">{entry.data.category}</div>
+            </div>
+            <div>
+              <p style="font-weight: 500; color: var(--ink); margin-bottom: 0.45rem;">
+                {entry.data.summary}
+              </p>
+              <div style="font-size: 0.92rem; color: var(--ink-secondary); max-width: 64ch;">
+                <Content />
+              </div>
+              {entry.data.install && (
+                <pre class="mono" style="margin: 0.65rem 0 0; font-size: 0.8rem; background: var(--paper); border: 1px solid var(--rule); color: var(--ink); padding: 0.45rem 0.75rem; border-radius: 3px; overflow-x: auto; max-width: 60ch;">{entry.data.install}</pre>
+              )}
+            </div>
+            <div style="white-space: nowrap;">
+              <a class="editorial-link" href={entry.data.repo} target="_blank" rel="noopener noreferrer">
+                GitHub &rarr;
+              </a>
+            </div>
+          </article>
+        ))}
+      </div>
+    </div>
+  </section>
+</BaseLayout>

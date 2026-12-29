@@ -1,0 +1,25 @@
+---
+import BaseLayout from "../../layouts/BaseLayout.astro";
+
+const base = import.meta.env.BASE_URL.endsWith("/")
+  ? import.meta.env.BASE_URL
+  : `${import.meta.env.BASE_URL}/`;
+---
+
+<BaseLayout title="Redirecting to Catalog">
+  <div class="card narrow">
+    <h1>Catalog Route Updated</h1>
+    <p>
+      The legacy <code>/app</code> route now lives at the Stellarator Catalog page.
+    </p>
+    <a class="btn btn-primary" href={`${base}catalog/`}>Go to Stellarator Catalog</a>
+  </div>
+  <script define:vars={{ base }}>
+    const match = window.location.pathname.match(/\/app\/plot\/(\d+)/);
+    if (match) {
+      window.location.replace(`${base}config/?catalog=xg&v=1&id=${match[1]}`);
+    } else {
+      window.location.replace(`${base}catalog/`);
+    }
+  </script>
+</BaseLayout>

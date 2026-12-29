@@ -1,0 +1,20 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+import CoilSolverStudio from "../islands/CoilSolverStudio";
+
+const baseUrl = import.meta.env.BASE_URL;
+---
+
+<BaseLayout
+  title="Modular Coil Studio"
+  description="Client-side vacuum near-axis on-axis field-jet filament coil optimizer (L-BFGS) and winding-surface current-potential (REGCOIL) modular coil studio with Biot-Savart verification and coils.* + NEARAX/ESSOS export."
+>
+  <header class="page-header">
+    <p class="page-kicker">Vacuum On-Axis Field-Jet &amp; Winding-Surface Coils</p>
+    <h1 class="page-title">Live Plasma-Coil Studio</h1>
+    <p class="page-lead">
+      Optimize modular Fourier filament coils directly against the vacuum near-axis on-axis magnetic field and gradient (B_0, grad B_0, for zero-current, zero-pressure vacuum configurations with I2 = 0 and p2 = 0) with curvature and clearance regularization, or compute winding-surface current-potential coils (REGCOIL), with Biot-Savart verification and coils.* + NEARAX/ESSOS script export.
+    </p>
+  </header>
+  <CoilSolverStudio client:load baseUrl={baseUrl} />
+</BaseLayout>

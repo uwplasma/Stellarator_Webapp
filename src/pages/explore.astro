@@ -1,0 +1,20 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+import NearAxisBuilder from "../islands/NearAxisBuilder";
+
+const baseUrl = import.meta.env.BASE_URL;
+---
+
+<BaseLayout
+  title="Live Near-Axis Builder"
+  description="Interactive 1st- and 2nd-order (r1/r2) quasisymmetric and smooth quasi-isodynamic near-axis builder with 3D flux surfaces, Boozer |B| contours, B20, r_sing, magnetic well, and live VMEC, VMEX, and NEARAX exports."
+>
+  <header class="page-header">
+    <p class="page-kicker">Client-Side Float64 Solver · r1 &amp; r2</p>
+    <h1 class="page-title">Live Near-Axis Builder</h1>
+    <p class="page-lead">
+      Solve 1st- and 2nd-order (r1/r2) quasisymmetric (Qsc) and 1st-order smooth quasi-isodynamic (Qic) near-axis equations directly in your browser. Inspect 3D surfaces, poloidal cross-sections, Boozer |B| maps, second-order B20 uniformity (T/m^2), singularity radius (r_sing), and magnetic well, then export VMEC, VMEX, or NEARAX scripts.
+    </p>
+  </header>
+  <NearAxisBuilder client:load baseUrl={baseUrl} />
+</BaseLayout>

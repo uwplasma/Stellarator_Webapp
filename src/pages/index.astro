@@ -1,0 +1,145 @@
+---
+import { getCollection, getEntry, render } from "astro:content";
+import BaseLayout from "../layouts/BaseLayout.astro";
+import HeroStellarator3D from "../islands/HeroStellarator3D";
+
+const entry = await getEntry("pages", "home");
+if (!entry) throw new Error("Missing content/pages/home.md");
+const { Content } = await render(entry);
+
+const codeEntries = (await getCollection("codes")).sort((a, b) => a.data.order - b.data.order);
+
+const base = import.meta.env.BASE_URL.endsWith("/")
+  ? import.meta.env.BASE_URL
+  : `${import.meta.env.BASE_URL}/`;
+---
+
+<BaseLayout title="UWPlasma Stellarator Portal" description={entry.data.subtitle} fullBleed>
+  <section class="band band-white" style="padding-top: 2rem; padding-bottom: 3.5rem;">
+    <div class="band-inner">
+      <div class="editorial-hero">
+        <div>
+          <p class="page-kicker">University of Wisconsin-Madison · Plasma Physics</p>
+          <h1>Three-dimensional magnetic fields for steady-state fusion.</h1>
+          <p class="editorial-hero-lead">
+            Explore curated quasisymmetric and smooth quasi-isodynamic stellarators, solve 1st- and 2nd-order near-axis equilibria in real time, and optimize modular filament and winding-surface coils directly in your browser.
+          </p>
+          <div class="hero-actions">
+            <a class="editorial-cta" href={`${base}nearax/`}>Explore configurations &rarr;</a>
+            <a class="editorial-link" href={`${base}explore/`}>Launch live solver</a>
+          </div>
+          <div class="hero-ledger">
+            <div>
+              <div class="ledger-value">245,028</div>
+              <div class="ledger-label">XGStels archive equilibria (1 to 6 periods)</div>
+            </div>
+            <div>
+              <div class="ledger-value">20</div>
+              <div class="ledger-label">NEARAX QA, QH, smooth QI cases</div>
+            </div>
+            <div>
+              <div class="ledger-value">~10 to 80 ms</div>
+              <div class="ledger-label">Client-side Float64 solve on tested presets</div>
+            </div>
+          </div>
+        </div>
+        <div>
+          <HeroStellarator3D client:load baseUrl={base} />
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="band band-stone">
+    <div class="band-inner">
+      <p class="page-kicker">Interactive Research Workbench</p>
+      <h2 style="margin: 0 0 2rem; font-size: clamp(1.65rem, 2.6vw, 2.15rem);">
+        From near-axis equilibria to modular coil sets
+      </h2>
+
+      <div class="feature-list">
+        <div class="feature-row">
+          <h3>Near-Axis Database</h3>
+          <p>
+            Twenty curated quasiaxisymmetric (QA), quasihelical (QH), and smooth quasi-isodynamic (QI) stellarators generated with NEARAX across 1 to 5 field periods and radial expansion orders r1 (first order) through r3 (third order). Inspect 3D VMEC surfaces, Boozer |B| contours, magnetic well, elongation, and magnetic-field gradient scale length (L_grad_B) with one-click VMEC and VMEX exports.
+          </p>
+          <a class="editorial-link" href={`${base}nearax/`}>Open database &rarr;</a>
+        </div>
+
+        <div class="feature-row">
+          <h3>Live Near-Axis Builder</h3>
+          <p>
+            Solve 1st- and 2nd-order quasisymmetric (Qsc) and 1st-order smooth quasi-isodynamic (Qic) near-axis equations directly in Float64 TypeScript. Inspect second-order B20 uniformity, flux-surface singularity radius (r_sing), magnetic well, and Mercier stability (DMerc), with one-click VMEC, VMEX, and NEARAX script export.
+          </p>
+          <a class="editorial-link" href={`${base}explore/`}>Launch builder &rarr;</a>
+        </div>
+
+        <div class="feature-row">
+          <h3>Modular Plasma-Coil Solver</h3>
+          <p>
+            Optimize modular Fourier filament coils against the vacuum near-axis on-axis magnetic field and gradient (B_0, grad B_0) with curvature and clearance regularization, or compute winding-surface current-potential coils (REGCOIL), and export MAKEGRID coils.* with NEARAX and ESSOS scripts.
+          </p>
+          <a class="editorial-link" href={`${base}coils/`}>Design coils &rarr;</a>
+        </div>
+
+        <div class="feature-row">
+          <h3>XGStels 245k Archive</h3>
+          <p>
+            Search the XGStels database of 245,028 quasisymmetric near-axis configurations across 1 to 6 field periods in client-side typed arrays. Plot signed or absolute rotational transform, compute exact 2D Pareto frontiers, inspect 3D surfaces, and export reproducible datasets.
+          </p>
+          <a class="editorial-link" href={`${base}catalog/`}>Search archive &rarr;</a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="band band-white">
+    <div class="band-inner">
+      <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 1rem; margin-bottom: 1.75rem;">
+        <div>
+          <p class="page-kicker">Open-Source Software</p>
+          <h2 style="margin: 0; font-size: clamp(1.65rem, 2.6vw, 2.15rem);">
+            UWPlasma differentiable JAX ecosystem
+          </h2>
+        </div>
+        <a class="editorial-link" href={`${base}codes/`}>Full software index &rarr;</a>
+      </div>
+
+      <div class="table-wrap">
+        <table class="index-list">
+          <thead>
+            <tr>
+              <th>Package</th>
+              <th>Domain</th>
+              <th>Description</th>
+              <th>Repository</th>
+            </tr>
+          </thead>
+          <tbody>
+            {codeEntries.map((c) => (
+              <tr>
+                <td class="index-name">{c.data.name}</td>
+                <td class="index-cat">{c.data.category}</td>
+                <td style="color: var(--ink-secondary); white-space: normal; max-width: 56ch;">
+                  {c.data.summary}
+                </td>
+                <td style="white-space: nowrap;">
+                  <a href={c.data.repo} target="_blank" rel="noopener noreferrer">
+                    GitHub &rarr;
+                  </a>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section class="band band-stone">
+    <div class="band-inner-narrow prose">
+      <p class="page-kicker">Background</p>
+      <Content />
+    </div>
+  </section>
+</BaseLayout>

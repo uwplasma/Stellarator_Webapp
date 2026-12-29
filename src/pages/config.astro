@@ -1,0 +1,10 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+import ConfigDetail from "../islands/ConfigDetail";
+
+const baseUrl = import.meta.env.BASE_URL;
+---
+
+<BaseLayout title="Configuration Diagnostics">
+  <ConfigDetail client:load baseUrl={baseUrl} />
+</BaseLayout>

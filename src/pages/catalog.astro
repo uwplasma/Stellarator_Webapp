@@ -1,0 +1,20 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+import CatalogExplorer from "../islands/CatalogExplorer";
+
+const baseUrl = import.meta.env.BASE_URL;
+---
+
+<BaseLayout
+  title="XGStels Archive (245,028)"
+  description="Filter, plot, inspect in 3D, and export 245,028 XGStels near-axis quasisymmetric stellarator configurations in your browser."
+>
+  <header class="page-header">
+    <p class="page-kicker">245,028 Near-Axis Equilibria</p>
+    <h1 class="page-title">XGStels Stellarator Archive</h1>
+    <p class="page-lead">
+      Search 245,028 quasisymmetric near-axis configurations across 1 to 6 field periods with signed and magnitude rotational transform filtering, exact 2D Pareto frontiers, and interactive 3D inspection.
+    </p>
+  </header>
+  <CatalogExplorer client:load baseUrl={baseUrl} />
+</BaseLayout>
