@@ -85,9 +85,13 @@ export default function DiagnosticChart({ series, crossSections = [] }: Diagnost
         >
           <strong style={{ fontSize: "0.92rem" }}>1st-Order Profile Along Axis Angle (1 Period)</strong>
           <div style={{ display: "flex", gap: "0.45rem", alignItems: "center" }}>
+            <label htmlFor="diag-quantity" style={{ fontSize: "0.78rem", color: "var(--ink-muted)" }}>
+              Quantity
+            </label>
             <select
+              id="diag-quantity"
               className="select-sm"
-              aria-label="Diagnostic curve"
+              aria-label="Diagnostic quantity"
               value={selected}
               onChange={(e) => setSelected(e.target.value as keyof Omit<DiagnosticSeries, "phi">)}
             >

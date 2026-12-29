@@ -27,6 +27,7 @@ interface CatalogExplorerProps {
 
 interface StarterExample {
   slug: string;
+  xgstels_id?: number;
   name: string;
   family: string;
   method_badge: string;
@@ -37,6 +38,7 @@ interface StarterExample {
   etabar: number;
   B2c: number;
   p2: number;
+  opening_radius?: number;
   summary: string;
 }
 
@@ -305,7 +307,7 @@ export default function CatalogExplorer({ baseUrl }: CatalogExplorerProps) {
             etabar: row.etabar ?? 1.0,
             nphi: 71,
           },
-          requestedRadius: Math.min(0.1, 0.55 * row.r_singularity),
+          requestedRadius: Math.min(0.06, 0.6 * row.r_singularity),
           maxRadiusOverride: 0.85 * row.r_singularity,
         });
       })
@@ -437,9 +439,19 @@ export default function CatalogExplorer({ baseUrl }: CatalogExplorerProps) {
                   <div style={{ fontSize: "0.78rem", color: "var(--ink-muted)", marginBottom: "0.7rem" }}>
                     <div>Source note: {b.provenance}</div>
                   </div>
-                  <a className="btn btn-sm btn-primary" href={exploreHref}>
-                    Open in Near-Axis Builder
-                  </a>
+                  <div className="btn-row">
+                    <a className="btn btn-sm btn-primary" href={exploreHref}>
+                      Open in Near-Axis Builder
+                    </a>
+                    {b.xgstels_id && (
+                      <a
+                        className="btn btn-sm"
+                        href={`${joinBase(baseUrl, "config/")}?catalog=xg&v=1&id=${b.xgstels_id}`}
+                      >
+                        Full Diagnostics
+                      </a>
+                    )}
+                  </div>
                 </div>
               );
             })}
@@ -730,7 +742,11 @@ export default function CatalogExplorer({ baseUrl }: CatalogExplorerProps) {
                   <strong className="mono">{totalMatched.toLocaleString()}</strong> matching configurations
                   {loadPhase === "preview" ? " (stratified preview)" : " across full catalog"}
                 </span>
-                <span>Click any scatter point or table row to inspect its 3D flux surface</span>
+                <span>
+                  {facetByNfp
+                    ? "Turn off Facet nfp to click individual points, or click any table row to inspect its 3D flux surface"
+                    : "Click any scatter point or table row to inspect its 3D flux surface"}
+                </span>
               </div>
             </section>
 

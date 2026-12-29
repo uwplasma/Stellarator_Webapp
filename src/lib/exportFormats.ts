@@ -2,6 +2,82 @@ import type { CatalogRow } from "./binaryCatalog";
 
 const FORMULA_PREFIX = /^[=+\-@\t\r]/;
 
+export type ExportSource = "XGStels.db" | "browser_1st_order";
+
+export interface BuilderExportSolution {
+  order: "r1";
+  nfp: number;
+  axis_length: number;
+  min_R0: number;
+  iota: number;
+  max_elongation: number;
+  min_L_grad_B: number;
+}
+
+export interface BuilderInputParams {
+  nfp: number;
+  rc1: number;
+  rc2: number;
+  rc3: number;
+  zs1: number;
+  zs2: number;
+  zs3: number;
+  etabar: number;
+  B2c: number;
+  p2: number;
+}
+
+export interface BuilderExportRecord {
+  source: ExportSource;
+  row: CatalogRow;
+}
+
+/**
+ * Build an export payload for NearAxisBuilder.
+ * Returns null whenever the browser solver has no valid solution so stale metrics can never be exported.
+ */
+export function buildBuilderExportRecord(
+  solution: BuilderExportSolution | null,
+  activeCatalog: CatalogRow | null,
+  inputs: BuilderInputParams
+): BuilderExportRecord | null {
+  if (!solution) {
+    return null;
+  }
+  if (activeCatalog) {
+    return {
+      source: "XGStels.db",
+      row: { ...activeCatalog },
+    };
+  }
+  return {
+    source: "browser_1st_order",
+    row: {
+      id: 0,
+      nfp: inputs.nfp,
+      iota: solution.iota,
+      max_elongation: solution.max_elongation,
+      min_L_grad_B: solution.min_L_grad_B,
+      axis_length: solution.axis_length,
+      min_R0: solution.min_R0,
+      rc1: inputs.rc1,
+      rc2: inputs.rc2,
+      rc3: inputs.rc3,
+      zs1: inputs.zs1,
+      zs2: inputs.zs2,
+      zs3: inputs.zs3,
+      etabar: inputs.etabar,
+      B2c: inputs.B2c,
+      p2: inputs.p2,
+      beta: undefined as unknown as number,
+      r_singularity: undefined as unknown as number,
+      B20_variation: undefined as unknown as number,
+      DMerc_times_r2: undefined as unknown as number,
+      L_grad_grad_B: undefined,
+    },
+  };
+}
+
 /** Prevent spreadsheet formula injection while preserving signed numbers. */
 export function sanitizeCsvCell(value: unknown): string {
   if (value === null || value === undefined) return "";
@@ -16,11 +92,14 @@ export function sanitizeCsvCell(value: unknown): string {
   return safe;
 }
 
-export function buildNearaxPythonScript(row: CatalogRow): string {
+export function buildNearaxPythonScript(row: CatalogRow | null): string {
+  if (!row) {
+    throw new Error("Cannot export NEARAX script without a valid solution.");
+  }
   const rc = [1.0, row.rc1 ?? 0.0, row.rc2 ?? 0.0, row.rc3 ?? 0.0];
   const zs = [0.0, row.zs1 ?? 0.0, row.zs2 ?? 0.0, row.zs3 ?? 0.0];
   const hasCatalogSing = Number.isFinite(row.r_singularity) && row.r_singularity > 0;
-  const rEval = hasCatalogSing ? Math.min(0.1, 0.5 * row.r_singularity) : 0.08;
+  const rEval = hasCatalogSing ? Math.min(0.06, 0.5 * row.r_singularity) : 0.06;
   const title = row.id > 0 ? `XGStels configuration #${row.id}` : "Custom near-axis configuration";
 
   return `#!/usr/bin/env python3
@@ -68,10 +147,36 @@ print("Boundary computed at r =", r_eval)
 `;
 }
 
-export function rowToJson(row: CatalogRow): string {
+export function rowToJson(row: CatalogRow | null, sourceOverride?: ExportSource): string {
+  if (!row) {
+    throw new Error("Cannot export JSON without a valid solution.");
+  }
+  const source: ExportSource = sourceOverride ?? (row.id > 0 ? "XGStels.db" : "browser_1st_order");
+  const diagnostics: Record<string, number | undefined> =
+    source === "XGStels.db"
+      ? {
+          iota: row.iota,
+          axis_length: row.axis_length,
+          min_R0: row.min_R0,
+          max_elongation: row.max_elongation,
+          min_L_grad_B: row.min_L_grad_B,
+          r_singularity: row.r_singularity,
+          B20_variation: row.B20_variation,
+          beta: row.beta,
+          DMerc_times_r2: row.DMerc_times_r2,
+          L_grad_grad_B: row.L_grad_grad_B,
+        }
+      : {
+          iota: row.iota,
+          axis_length: row.axis_length,
+          min_R0: row.min_R0,
+          max_elongation: row.max_elongation,
+          min_L_grad_B: row.min_L_grad_B,
+        };
+
   const payload = {
-    source: row.id > 0 ? "XGStels.db" : "custom_near_axis",
-    id: row.id > 0 ? row.id : null,
+    source,
+    id: source === "XGStels.db" && row.id > 0 ? row.id : null,
     inputs: {
       nfp: row.nfp,
       rc: [1.0, row.rc1 ?? 0.0, row.rc2 ?? 0.0, row.rc3 ?? 0.0],
@@ -82,23 +187,16 @@ export function rowToJson(row: CatalogRow): string {
       I2: 0.0,
       B0: 1.0,
     },
-    diagnostics: {
-      iota: row.iota,
-      axis_length: row.axis_length,
-      min_R0: row.min_R0,
-      max_elongation: row.max_elongation,
-      min_L_grad_B: row.min_L_grad_B,
-      r_singularity: row.r_singularity,
-      B20_variation: row.B20_variation,
-      beta: row.beta,
-      DMerc_times_r2: row.DMerc_times_r2,
-      L_grad_grad_B: row.L_grad_grad_B,
-    },
+    diagnostics,
   };
   return JSON.stringify(payload, null, 2) + "\n";
 }
 
-export function rowsToCsv(rows: CatalogRow[], maxRows = 10000): string {
+export function rowsToCsv(rows: Array<CatalogRow | null> | null, maxRows = 10000): string {
+  if (!rows || rows.length === 0 || rows.some((r) => r === null || r === undefined)) {
+    throw new Error("Cannot export CSV without a valid solution.");
+  }
+  const validRows = rows as CatalogRow[];
   const cols: Array<keyof CatalogRow> = [
     "id",
     "nfp",
@@ -122,11 +220,16 @@ export function rowsToCsv(rows: CatalogRow[], maxRows = 10000): string {
     "min_R0",
     "L_grad_grad_B",
   ];
-  const presentCols = cols.filter((c) => rows.some((r) => r[c] !== undefined));
+  const presentCols = cols.filter((c) =>
+    validRows.some((r) => {
+      const v = r[c];
+      return v !== undefined && (typeof v !== "number" || Number.isFinite(v));
+    })
+  );
   const lines = [presentCols.join(",")];
-  const limit = Math.min(rows.length, maxRows);
+  const limit = Math.min(validRows.length, maxRows);
   for (let i = 0; i < limit; i++) {
-    const r = rows[i];
+    const r = validRows[i];
     lines.push(presentCols.map((c) => sanitizeCsvCell(r[c])).join(","));
   }
   return lines.join("\n") + "\n";

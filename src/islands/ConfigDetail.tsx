@@ -70,7 +70,7 @@ export default function ConfigDetail({ baseUrl }: ConfigDetailProps) {
         const full = await fetchFullRowById(baseUrl, meta, configId);
         if (cancelled) return;
         setRow(full);
-        const safeDefault = Math.max(0.02, Math.min(0.1, 0.5 * full.r_singularity));
+        const safeDefault = Math.min(0.06, 0.6 * full.r_singularity);
         setRadius(Number(safeDefault.toFixed(4)));
       } catch (err) {
         if (!cancelled) setInvalidMsg(err instanceof Error ? err.message : String(err));
@@ -94,6 +94,8 @@ export default function ConfigDetail({ baseUrl }: ConfigDetailProps) {
         setMesh(msg.mesh);
         setSolveError(null);
       } else {
+        setSolution(null);
+        setMesh(null);
         setSolveError(msg.reason || "Near-axis solve failed");
       }
     };
@@ -133,7 +135,9 @@ export default function ConfigDetail({ baseUrl }: ConfigDetailProps) {
     return <div className="card">Loading configuration #{configId ?? "..."} from catalog...</div>;
   }
 
-  const maxSafeRadius = Math.max(0.025, 0.85 * row.r_singularity);
+  const maxSafeRadius = 0.85 * row.r_singularity;
+  const minSafeRadius = Math.min(0.02, 0.5 * maxSafeRadius);
+  const clampedRadius = Math.max(minSafeRadius, Math.min(radius, maxSafeRadius));
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
@@ -167,15 +171,15 @@ export default function ConfigDetail({ baseUrl }: ConfigDetailProps) {
             <input
               id="cfg-r"
               type="range"
-              min={0.02}
+              min={Number(minSafeRadius.toFixed(4))}
               max={Number(maxSafeRadius.toFixed(4))}
               step={0.002}
-              value={Math.min(radius, maxSafeRadius)}
+              value={clampedRadius}
               onChange={(e) => setRadius(Number(e.target.value))}
               style={{ flex: 1, minWidth: 120, accentColor: "var(--uw-red)" }}
             />
             <span className="mono" style={{ fontSize: "0.84rem" }}>
-              {Math.min(radius, maxSafeRadius).toFixed(3)} m
+              {clampedRadius.toFixed(3)} m
             </span>
           </div>
         </div>
@@ -277,6 +281,9 @@ export default function ConfigDetail({ baseUrl }: ConfigDetailProps) {
               </tbody>
             </table>
           </div>
+          <p style={{ margin: "0.45rem 0 0", fontSize: "0.78rem", color: "var(--ink-muted)" }}>
+            Browser 1st-order elongation can differ from stored XGStels values by up to 1% due to angular grid resolution (nphi).
+          </p>
 
           <strong style={{ display: "block", marginTop: "1rem" }}>Stored 2nd-Order Catalog Quantities (XGStels.db)</strong>
           <p style={{ margin: "0.25rem 0 0.5rem", fontSize: "0.8rem", color: "var(--ink-muted)" }}>

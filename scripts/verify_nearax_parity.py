@@ -26,6 +26,7 @@ import random
 import sqlite3
 import statistics
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -78,6 +79,15 @@ GOLDEN_REQUIRED_KEYS = {
     "nphi",
     "cases",
 }
+
+GOLDEN_EXPECTED_KEYS = (
+    "axis_length",
+    "iota",
+    "max_elongation",
+    "min_L_grad_B",
+    "r_singularity",
+    "B20_variation",
+)
 
 
 def load_rows(db_path: Path) -> list[dict[str, Any]]:
@@ -252,7 +262,7 @@ def evaluate_with_nearax(sample: list[dict[str, Any]], nphi: int = 71) -> dict[s
 
         if idx < 10:
             try:
-                stel_hi = near_axis(**kwargs, order="r2", nphi=101)
+                stel_hi = near_axis(**{**kwargs, "nphi": 101}, order="r2")
                 entry["nphi_101_iota"] = float(stel_hi.iota)
             except Exception as exc:
                 entry["nphi_101_error"] = repr(exc)
@@ -402,39 +412,63 @@ def select_golden_20(sample: list[dict[str, Any]], target: int = 20) -> list[dic
     return selected[:target]
 
 
-def validate_golden_fixture(path: Path) -> None:
-    if not path.is_file():
-        raise FileNotFoundError(f"Golden fixture missing: {path}")
-    data = json.loads(path.read_text(encoding="utf-8"))
+def _is_finite_number(val: Any) -> bool:
+    return isinstance(val, (int, float)) and not isinstance(val, bool) and math.isfinite(float(val))
+
+
+def validate_golden_object(data: dict[str, Any]) -> None:
+    if not isinstance(data, dict):
+        raise ValueError("Golden fixture root must be a JSON object")
     missing = GOLDEN_REQUIRED_KEYS - set(data.keys())
     if missing:
         raise ValueError(f"Golden fixture missing keys: {sorted(missing)}")
     cases = data["cases"]
-    if not isinstance(cases, list) or len(cases) < 6:
-        raise ValueError("Golden fixture must contain at least 6 cases")
-    nfps = set()
+    if not isinstance(cases, list) or len(cases) != 20:
+        raise ValueError(
+            f"Golden fixture must contain exactly 20 cases, got "
+            f"{len(cases) if isinstance(cases, list) else type(cases).__name__}"
+        )
+    nfps: set[int] = set()
+    seen_ids: set[int] = set()
     has_neg = False
     has_pos = False
     for case in cases:
+        if not isinstance(case, dict):
+            raise ValueError("Each golden case must be an object")
         for req in ("id", "label", "inputs", "expected"):
             if req not in case:
                 raise ValueError(f"Golden case missing key: {req}")
+        cid = int(case["id"])
+        if cid in seen_ids:
+            raise ValueError(f"Duplicate golden case id: {cid}")
+        seen_ids.add(cid)
         inp = case["inputs"]
         exp = case["expected"]
+        if not isinstance(inp, dict) or not isinstance(exp, dict):
+            raise ValueError(f"Golden case {cid} inputs/expected must be objects")
         nfps.add(int(inp["nfp"]))
+        for key in GOLDEN_EXPECTED_KEYS:
+            if key not in exp:
+                raise ValueError(f"Missing expected diagnostic {key} in case {cid}")
+            raw_val = exp[key]
+            if not _is_finite_number(raw_val):
+                raise ValueError(f"Non-finite expected value {key} in case {cid}: {raw_val!r}")
         iota = float(exp["iota"])
         if iota < 0.0:
             has_neg = True
         if iota > 0.0:
             has_pos = True
-        for key in ("axis_length", "iota", "max_elongation", "min_L_grad_B"):
-            val = float(exp[key])
-            if not math.isfinite(val):
-                raise ValueError(f"Non-finite expected value {key} in case {case['id']}")
     if nfps != {1, 2, 3, 4, 5, 6}:
         raise ValueError(f"Golden fixture must cover nfp 1..6, got {sorted(nfps)}")
     if not (has_neg and has_pos):
         raise ValueError("Golden fixture must cover both positive and negative iota")
+
+
+def validate_golden_fixture(path: Path) -> None:
+    if not path.is_file():
+        raise FileNotFoundError(f"Golden fixture missing: {path}")
+    data = json.loads(path.read_text(encoding="utf-8"))
+    validate_golden_object(data)
 
 
 def main() -> int:
@@ -507,28 +541,53 @@ def main() -> int:
     md_text = render_reconciliation_md(stratified, worst_case, eval_report=eval_report)
     args.reconciliation_md.write_text(md_text, encoding="utf-8")
 
-    # Abort if any sampled row failed live NEARAX evaluation before touching the golden fixture.
-    failed = [
-        row_out["id"]
-        for row_out in eval_report["rows"]
-        if row_out["orders"].get("r2", {}).get("status") != "ok"
-    ]
-    if failed:
+    # Verify EVERY r2 row before touching the golden fixture.
+    row_failures: list[str] = []
+    eval_rows = eval_report.get("rows", [])
+    if len(eval_rows) != len(sample):
         print(
-            f"Live NEARAX parity failed on {len(failed)} row(s): {failed[:10]}. "
+            f"Live NEARAX parity returned {len(eval_rows)} rows, expected {len(sample)}. "
+            "Refusing to overwrite golden fixture.",
+            file=sys.stderr,
+        )
+        return 1
+
+    for row_out in eval_rows:
+        rid = row_out.get("id")
+        r2 = row_out.get("orders", {}).get("r2", {})
+        if r2.get("status") != "ok":
+            row_failures.append(f"id={rid}: r2 status={r2.get('status')!r}")
+            continue
+        if r2.get("finite_boundary") is not True:
+            row_failures.append(f"id={rid}: finite_boundary={r2.get('finite_boundary')!r}")
+            continue
+        diffs = r2.get("diffs")
+        if not isinstance(diffs, dict):
+            row_failures.append(f"id={rid}: missing r2 diffs")
+            continue
+        for key in GOLDEN_EXPECTED_KEYS:
+            entry = diffs.get(key)
+            val = entry.get("computed") if isinstance(entry, dict) else None
+            if not _is_finite_number(val):
+                row_failures.append(f"id={rid}: non-finite or missing {key}={val!r}")
+                break
+
+    if row_failures:
+        print(
+            f"Live NEARAX parity failed on {len(row_failures)} row(s): {row_failures[:10]}. "
             "Refusing to overwrite golden fixture.",
             file=sys.stderr,
         )
         return 1
 
     # Emit 20-case golden fixture from the live NEARAX run, reserving all 6 nfp and both iota signs first.
-    out_by_id = {int(row_out["id"]): row_out for row_out in eval_report["rows"]}
+    out_by_id = {int(row_out["id"]): row_out for row_out in eval_rows}
     selected_golden = select_golden_20(sample)
     golden_cases = []
     for row_in in selected_golden:
         rid = int(row_in["id"])
         nfp = int(row_in["nfp"])
-        r2 = out_by_id[rid]["orders"].get("r2", {})
+        r2 = out_by_id[rid]["orders"]["r2"]
         golden_cases.append(
             {
                 "id": rid,
@@ -544,8 +603,8 @@ def main() -> int:
                     "B0": 1.0,
                 },
                 "expected": {
-                    k: r2["diffs"][k]["computed"]
-                    for k in ("axis_length", "iota", "max_elongation", "min_L_grad_B", "r_singularity", "B20_variation")
+                    k: float(r2["diffs"][k]["computed"])
+                    for k in GOLDEN_EXPECTED_KEYS
                 },
             }
         )
@@ -557,20 +616,40 @@ def main() -> int:
         "nphi": args.nphi,
         "cases": golden_cases,
     }
-    golden_nfps = {int(c["inputs"]["nfp"]) for c in golden_cases}
-    golden_iotas = [float(c["expected"]["iota"]) for c in golden_cases]
-    if golden_nfps != {1, 2, 3, 4, 5, 6} or not (
-        any(x < 0 for x in golden_iotas) and any(x > 0 for x in golden_iotas)
-    ):
+    try:
+        validate_golden_object(golden_obj)
+        serialized = json.dumps(golden_obj, indent=2, allow_nan=False) + "\n"
+    except (ValueError, KeyError, TypeError) as exc:
         print(
-            "Golden selection missing required nfp=1..6 or both iota signs. Refusing to write.",
+            f"Candidate golden fixture failed in-memory validation: {exc}. "
+            "Refusing to overwrite golden fixture.",
             file=sys.stderr,
         )
         return 1
+
     args.golden_json.parent.mkdir(parents=True, exist_ok=True)
-    args.golden_json.write_text(json.dumps(golden_obj, indent=2) + "\n", encoding="utf-8")
+    tmp_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=args.golden_json.parent,
+            prefix=f".{args.golden_json.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as tmp:
+            tmp_path = Path(tmp.name)
+            tmp.write(serialized)
+            tmp.flush()
+            os.fsync(tmp.fileno())
+        os.replace(tmp_path, args.golden_json)
+        tmp_path = None
+    finally:
+        if tmp_path is not None and tmp_path.exists():
+            tmp_path.unlink()
+
     validate_golden_fixture(args.golden_json)
-    print(f"NEARAX parity run completed: {len(eval_report['rows'])} rows evaluated.")
+    print(f"NEARAX parity run completed: {len(eval_rows)} rows evaluated.")
     return 0
 
 

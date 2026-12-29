@@ -37,7 +37,7 @@ export interface CatalogMeta {
   title: string;
   source_db: string;
   source_sha256: string;
-  generated_utc: string;
+  generated_utc?: string;
   row_count: number;
   id_mode: "contiguous_1_based" | "u32_column";
   endianness: "little";

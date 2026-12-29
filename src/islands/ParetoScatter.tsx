@@ -395,7 +395,11 @@ export default function ParetoScatter({
           display: "block",
           cursor: facetByNfp ? "default" : "crosshair",
         }}
-        aria-label={`2D scatter plot of ${yLabel} versus ${xLabel}. Click a point or use Left and Right arrow keys to step through matching configurations.`}
+        aria-label={
+          facetByNfp
+            ? `Faceted 2D scatter plot of ${yLabel} versus ${xLabel} across nfp 1 to 6. Turn off Facet nfp to click individual points, or use Left and Right arrow keys to step through matching configurations.`
+            : `2D scatter plot of ${yLabel} versus ${xLabel}. Click a point or use Left and Right arrow keys to step through matching configurations.`
+        }
       />
     </div>
   );

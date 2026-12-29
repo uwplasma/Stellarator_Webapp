@@ -576,10 +576,11 @@ export function buildFluxSurfaceMesh(
 ): FluxSurfaceMesh {
   const cap =
     maxRadiusOverride !== undefined && Number.isFinite(maxRadiusOverride) && maxRadiusOverride > 0
-      ? Math.max(0.02, maxRadiusOverride)
+      ? maxRadiusOverride
       : sol.geometricMaxRadius;
+  const minR = Math.min(0.02, 0.5 * cap);
   const defaultR = Math.min(0.1, 0.65 * cap);
-  const rEval = Math.max(0.02, Math.min(requestedRadius ?? defaultR, cap));
+  const rEval = Math.max(minR, Math.min(requestedRadius ?? defaultR, cap));
   const B0 = input.B0 ?? 1.0;
   const nfp = sol.nfp;
   const nPerPeriod = sol.nphi;

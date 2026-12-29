@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import argparse
 import array
-import datetime as dt
 import gzip
 import hashlib
 import json
@@ -453,7 +452,6 @@ def compile_catalog(db_path: Path, out_dir: Path, allow_new_db: bool = False) ->
         "title": "XGStels Near-Axis Quasisymmetric Stellarator Database",
         "source_db": db_path.name,
         "source_sha256": db_sha,
-        "generated_utc": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "row_count": row_count,
         "id_mode": "contiguous_1_based",
         "endianness": "little",
