@@ -106,11 +106,16 @@ function fmtArr(arr: number[]): string {
 /** Generate a runnable flat NEARAX Python script for Qsc (r1/r2/r3) or smooth Qic. */
 export function buildNearaxWave2Script(spec: NearaxScriptSpec): string {
   const isJorgeQi = spec.slug === "qi-nfp1-jorge-sf" || spec.slug === "qi-nfp1-jorge-nzs";
-  const mpolUse = isJorgeQi ? 12 : Math.max(spec.vmecMpol ?? 12, spec.mode === "qi" ? 12 : 8);
-  const ntorUse = isJorgeQi ? 60 : Math.max(spec.vmecNtor ?? 30, spec.mode === "qi" ? 30 : 12);
+  const isQhNfp5 = spec.slug === "qh-nfp5-r2";
+  const mpolUse = isJorgeQi || isQhNfp5 ? 12 : Math.max(spec.vmecMpol ?? 12, spec.mode === "qi" ? 12 : 8);
+  const ntorUse = isJorgeQi ? 60 : isQhNfp5 ? 30 : Math.max(spec.vmecNtor ?? 30, spec.mode === "qi" ? 30 : 12);
   const nthetaUse = Math.max(36, 2 * (mpolUse + 1));
   const nphi = isJorgeQi ? Math.max(spec.nphi ?? 151, 151) : (spec.nphi ?? 99);
-  const rEval = spec.evalRadius.toPrecision(5);
+  const effectiveRadius = isQhNfp5 ? Math.min(spec.evalRadius, 0.04) : spec.evalRadius;
+  const rEval = effectiveRadius.toPrecision(5);
+  const radiusNote = isQhNfp5
+    ? "# Uses r = 0.04 m (MPOL=12, NTOR=30) for a < 2% VMEC boundary (r = 0.06 m catalog reference has 37.5% fit error)\n"
+    : "";
 
   const guardBlock = `export = nax.to_vmec(
     solution,
@@ -231,7 +236,7 @@ import nearax as nax
 
 jax.config.update("jax_enable_x64", True)
 
-RADIUS = ${rEval}
+${radiusNote}RADIUS = ${rEval}
 MPOL, NTOR = ${mpolUse}, ${ntorUse}
 NTHETA = ${nthetaUse}
 MAX_BOUNDARY_REL_ERROR = 0.02

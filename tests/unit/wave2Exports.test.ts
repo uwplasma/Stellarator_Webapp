@@ -136,6 +136,30 @@ describe("NEARAX QA/QH/QI database schema and Wave 2 VMEC/VMEX/ESSOS exports", (
     expect(vmexR1).toContain('order="r1"');
     expect(vmexR1).not.toContain('order="r3"');
 
+    // Verify qh-nfp5-r2 NEARAX script uses r=0.04 and MPOL=12, NTOR=30 for < 2% boundary
+    const qh5 = catalog.entries.find((e) => e.slug === "qh-nfp5-r2")!;
+    const nearaxQh5 = buildNearaxWave2Script({
+      title: qh5.name,
+      slug: qh5.slug,
+      mode: "qs",
+      order: qh5.order,
+      nfp: qh5.nfp,
+      rc: qh5.inputs.rc,
+      zs: qh5.inputs.zs,
+      evalRadius: qh5.metrics.eval_radius,
+      etabar: qh5.inputs.etabar,
+      B0: qh5.inputs.B0,
+      I2: qh5.inputs.I2,
+      p2: qh5.inputs.p2,
+      B2c: qh5.inputs.B2c,
+      B2s: qh5.inputs.B2s,
+      vmecMpol: qh5.vmec_boundary.mpol,
+      vmecNtor: qh5.vmec_boundary.ntor,
+    });
+    expect(nearaxQh5).toContain("RADIUS = 0.040000");
+    expect(nearaxQh5).toContain("MPOL, NTOR = 12, 30");
+    expect(nearaxQh5).toContain("ntor_max=NTOR");
+
     // Verify QI p_buffer and delta preservation in VMEX and NEARAX exports
     const qiPlh = catalog.entries.find((e) => e.slug === "qi-nfp1-plh-buffer")!;
     const vmexPlh = buildVmexPythonScript({

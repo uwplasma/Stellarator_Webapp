@@ -73,6 +73,7 @@ const beta = getEntry("r2-section-5-3-beta");
 const qiPlh = getEntry("qi-nfp1-plh-buffer");
 const qiNzs = getEntry("qi-nfp1-jorge-nzs");
 const qiJorgeSf = getEntry("qi-nfp1-jorge-sf");
+const qh5 = getEntry("qh-nfp5-r2");
 
 const toSpec = (e: any) => ({{
   title: e.name,
@@ -107,6 +108,7 @@ fs.writeFileSync(path.join(outDir, "nearax_beta.py"), buildNearaxWave2Script(toS
 fs.writeFileSync(path.join(outDir, "nearax_qi_plh.py"), buildNearaxWave2Script(toSpec(qiPlh)));
 fs.writeFileSync(path.join(outDir, "nearax_qi_nzs.py"), buildNearaxWave2Script(toSpec(qiNzs)));
 fs.writeFileSync(path.join(outDir, "nearax_qi_jorge_sf.py"), buildNearaxWave2Script(toSpec(qiJorgeSf)));
+fs.writeFileSync(path.join(outDir, "nearax_qh_nfp5_r2.py"), buildNearaxWave2Script(toSpec(qh5)));
 const builderQi5 = QI_BUILDER_PRESETS.find((p) => p.slug === "qi-nfp5-smooth")!;
 fs.writeFileSync(
   path.join(outDir, "nearax_builder_qi_nfp5.py"),
@@ -249,6 +251,7 @@ fs.writeFileSync(
     qi_plh_iota: qiPlh.metrics.iota,
     qi_nzs_iota: qiNzs.metrics.iota,
     qi_jorge_sf_iota: qiJorgeSf.metrics.iota,
+    qh5_iota: qh5.metrics.iota,
     qi_nfp5_iota: solveNearAxisQi({{ nfp: builderQi5.nfp, rc: builderQi5.rc, zs: builderQi5.zs, B0_vals: [1.0, builderQi5.B0_1], d_over_curvature: builderQi5.d_over_curvature, d_svals: builderQi5.d_svals, omn_method: builderQi5.omn_method, k_buffer: builderQi5.k_buffer, p_buffer: builderQi5.p_buffer, delta: builderQi5.delta, nphi: 99 }}).iota,
     preset_decks: presetDecks,
     exportable_catalog_scripts: exportableCatalogScripts,
@@ -320,6 +323,7 @@ class TestLivePythonExports(unittest.TestCase):
             ("nearax_qi_nzs.py", self.meta["qi_nzs_iota"]),
             ("nearax_qi_jorge_sf.py", self.meta["qi_jorge_sf_iota"]),
             ("nearax_builder_qi_nfp5.py", self.meta["qi_nfp5_iota"]),
+            ("nearax_qh_nfp5_r2.py", self.meta["qh5_iota"]),
         ]:
             proc = subprocess.run(
                 [sys.executable, str(self.tmp_dir / script_name)],

@@ -650,7 +650,7 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
           </button>
           {mode === "qs" && (
             <>
-              <span style={{ borderLeft: "1px solid var(--rule-strong)", margin: "0 0.25rem" }} />
+              <span className="builder-tab-sep" aria-hidden="true" />
               <button
                 type="button"
                 className={`btn btn-sm ${qsOrder === "r1" ? "btn-active" : ""}`}

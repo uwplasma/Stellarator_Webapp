@@ -506,8 +506,12 @@ export default function NearaxDatabase({ baseUrl }: NearaxDatabaseProps) {
                       <span className="mono">
                         {(100 * relErr).toFixed(1)}% of r ({(1000 * maxErr).toFixed(2)} mm)
                       </span>{" "}
-                      at r = {b.r.toFixed(3)} m with ({b.mpol}, {b.ntor}) modes. Export the NEARAX
-                      script to regenerate this boundary in Python with higher toroidal resolution.
+                      at r = {b.r.toFixed(3)} m with ({b.mpol}, {b.ntor}) modes.{" "}
+                      {selected.slug === "qh-nfp5-r2"
+                        ? "The exported NEARAX .py script writes the VMEC boundary at r = 0.04 m with MPOL = 12, NTOR = 30 for < 2% surface error."
+                        : selected.slug === "qi-nfp1-jorge-sf" || selected.slug === "qi-nfp1-jorge-nzs"
+                          ? "The exported NEARAX .py script uses MPOL = 12, NTOR = 60, and nphi = 151 to achieve < 2% surface error."
+                          : "The exported NEARAX .py script uses MPOL = 12, NTOR = 30 to regenerate this boundary with < 2% surface error."}
                     </div>
                   )}
                   <div className="card">

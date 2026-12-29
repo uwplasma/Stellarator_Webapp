@@ -914,3 +914,13 @@ table.data-table tr.selected td {
   font-size: 0.82rem;
   margin-top: 0.3rem;
 }
+
+.builder-tab-sep {
+  border-left: 1px solid var(--rule-strong);
+  margin: 0 0.25rem;
+}
+@media (max-width: 760px) {
+  .builder-tab-sep {
+    display: none;
+  }
+}

@@ -702,7 +702,7 @@ export default function CoilSolverStudio({ baseUrl }: CoilSolverStudioProps) {
           {solveErrorMsg
             ? "Unavailable"
             : validFj
-              ? `${validFj.totalCoils} coils · ${validFj.iterations} L-BFGS iters · ${validFj.runtimeMs.toFixed(0)} ms${validFj.converged ? "" : " (check warnings)"}`
+              ? `${validFj.totalCoils} coils · ${validFj.iterations} L-BFGS iters · ${validFj.runtimeMs.toFixed(0)} ms${validFj.converged ? "" : validFj.warnings.length > 0 && validFj.warnings.every((w) => w.startsWith("L-BFGS ")) ? " (note)" : " (check warnings)"}`
               : validReg
                 ? `${validReg.totalCoils} coils · Cholesky · ${validReg.runtimeMs.toFixed(0)} ms`
                 : "Solving..."}
