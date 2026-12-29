@@ -894,9 +894,9 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
                   <span>radius r</span>
                   <input
                     type="range"
-                    min={0.02}
+                    min={0.01}
                     max={0.14}
-                    step={0.004}
+                    step={0.001}
                     value={minorRadius}
                     onChange={(e) => setMinorRadius(Number(e.target.value))}
                   />
@@ -1035,9 +1035,9 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
                   <span>radius r</span>
                   <input
                     type="range"
-                    min={0.015}
+                    min={0.01}
                     max={0.08}
-                    step={0.002}
+                    step={0.001}
                     value={qiRadius}
                     onChange={(e) => setQiRadius(Number(e.target.value))}
                   />

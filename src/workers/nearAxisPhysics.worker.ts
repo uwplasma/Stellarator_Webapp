@@ -65,12 +65,12 @@ self.onmessage = (ev: MessageEvent<SolveRequest>) => {
     const validityWarnings: string[] = [];
     if (sol.max_elongation > 20) {
       validityWarnings.push(
-        `Max elongation (${sol.max_elongation.toFixed(1)}) exceeds 20; the 1st-order expansion is strongly shaped here.`
+        `Max elongation (${sol.max_elongation.toFixed(1)}) exceeds 20. The 1st-order expansion is strongly shaped here.`
       );
     }
     if (msg.requestedRadius !== undefined && msg.requestedRadius > mesh.rEval + 1e-4) {
       validityWarnings.push(
-        `Requested radius r = ${msg.requestedRadius.toFixed(4)} m exceeds geometric limit; clamped to ${mesh.rEval.toFixed(4)} m.`
+        `Requested radius r = ${msg.requestedRadius.toFixed(4)} m exceeds geometric limit and was clamped to ${mesh.rEval.toFixed(4)} m.`
       );
     }
 
@@ -195,13 +195,13 @@ self.onmessage = (ev: MessageEvent<SolveRequest>) => {
   const validityWarnings: string[] = [];
   if (sol.max_elongation > 20) {
     validityWarnings.push(
-      `Max elongation (${sol.max_elongation.toFixed(1)}) exceeds 20; the near-axis expansion loses accuracy at high shaping.`
+      `Max elongation (${sol.max_elongation.toFixed(1)}) exceeds 20. The near-axis expansion loses accuracy at high shaping.`
     );
   }
   if (useR2 && r2Sol) {
     if (r2Sol.r_singularity < 0.02) {
       validityWarnings.push(
-        `r_singularity (${r2Sol.r_singularity.toFixed(4)} m) is below 0.02 m; the 2nd-order expansion breaks down very close to the axis.`
+        `r_singularity (${r2Sol.r_singularity.toFixed(4)} m) is below 0.02 m. The 2nd-order expansion breaks down very close to the axis.`
       );
     }
     if (
@@ -209,7 +209,7 @@ self.onmessage = (ev: MessageEvent<SolveRequest>) => {
       mesh.rEval >= 0.9 * r2Sol.r_singularity
     ) {
       validityWarnings.push(
-        `Radius is at or beyond 90% of r_singularity (${r2Sol.r_singularity.toFixed(4)} m); flux surfaces risk self-intersection.`
+        `Radius is at or beyond 90% of r_singularity (${r2Sol.r_singularity.toFixed(4)} m). Flux surfaces risk self-intersection.`
       );
     }
   }

@@ -101,13 +101,36 @@ describe("NEARAX QA/QH/QI database schema and Wave 2 VMEC/VMEX/ESSOS exports", (
     });
     expect(vmexScript).toContain("import vmex");
     expect(vmexScript).toContain("MPOL, NTOR = 12, 30");
+    expect(vmexScript).toContain("NTHETA = 36");
+    expect(vmexScript).toContain("ntor_max=NTOR");
     expect(vmexScript).toContain("MAX_BOUNDARY_REL_ERROR = 0.02");
+    expect(vmexScript).toContain("math.isfinite(rel_err)");
     expect(vmexScript).toContain("vmex.solve(");
+    expect(vmexScript).toContain("wout.aspect");
+    expect(vmexScript).toContain("wout.volume_p");
+    expect(vmexScript).not.toContain("to_vmex_problem");
     expect(vmexScript).not.toContain("eq.aspect");
     expect(vmexScript).not.toContain("eq.volume");
-    expect(vmexScript).toContain("q.aspect");
-    expect(vmexScript).toContain("q.volume");
     expect(vmexScript).toContain("opposite sign");
+
+    // Verify r1 entries preserve order="r1" instead of forcing order="r3"
+    const r1Entry = catalog.entries.find((e) => e.slug === "r1-section-5-2")!;
+    const vmexR1 = buildVmexPythonScript({
+      title: r1Entry.name,
+      slug: r1Entry.slug,
+      mode: "qs",
+      order: r1Entry.order,
+      nfp: r1Entry.nfp,
+      rc: r1Entry.inputs.rc,
+      zs: r1Entry.inputs.zs,
+      evalRadius: r1Entry.metrics.eval_radius,
+      etabar: r1Entry.inputs.etabar,
+      B0: r1Entry.inputs.B0,
+      vmecMpol: r1Entry.vmec_boundary.mpol,
+      vmecNtor: r1Entry.vmec_boundary.ntor,
+    });
+    expect(vmexR1).toContain('order="r1"');
+    expect(vmexR1).not.toContain('order="r3"');
 
     // Verify QI p_buffer and delta preservation in VMEX and NEARAX exports
     const qiPlh = catalog.entries.find((e) => e.slug === "qi-nfp1-plh-buffer")!;

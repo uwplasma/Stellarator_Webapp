@@ -37,7 +37,7 @@ export function validateVmecBoundary(
   if (boundary.toroidal_angle_converged === false) {
     return {
       ok: false,
-      reason: `VMEC toroidal-angle inversion did not converge at r = ${boundary.r.toFixed(4)} m; reduce minor radius r.`,
+      reason: `VMEC toroidal-angle inversion did not converge at r = ${boundary.r.toFixed(4)} m. Reduce minor radius r.`,
     };
   }
   const hasPointwise =

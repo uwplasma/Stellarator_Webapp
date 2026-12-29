@@ -507,7 +507,7 @@ export default function NearaxDatabase({ baseUrl }: NearaxDatabaseProps) {
                         {(100 * relErr).toFixed(1)}% of r ({(1000 * maxErr).toFixed(2)} mm)
                       </span>{" "}
                       at r = {b.r.toFixed(3)} m with ({b.mpol}, {b.ntor}) modes. Export the NEARAX
-                      script or open in the Live Builder at a smaller radius.
+                      script to regenerate this boundary in Python with higher toroidal resolution.
                     </div>
                   )}
                   <div className="card">

@@ -1,14 +1,16 @@
 """Live round-trip execution tests for TypeScript-generated NEARAX, VMEX, and ESSOS exports.
 
 Bundles and invokes the real TypeScript export functions from src/lib/wave2Exports.ts,
-src/lib/coilSolver.ts, and src/lib/fieldJetCoilSolver.ts via esbuild + Node, then executes
-the generated scripts and coil/boundary decks against live NEARAX, VMEX, and ESSOS.
+src/lib/vmecSurface.ts, src/lib/builderPresets.ts, src/lib/coilSolver.ts, and
+src/lib/fieldJetCoilSolver.ts via esbuild + Node, then executes the generated scripts
+and VMEC/coil decks against live NEARAX, VMEX, and ESSOS.
 """
 
 from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -51,6 +53,10 @@ import {{
   formatMakegridCoilsFile,
 }} from {json.dumps(str(ROOT / "src/lib/wave2Exports.ts"))};
 import {{ solveNearAxis }} from {json.dumps(str(ROOT / "src/lib/nearAxisMath.ts"))};
+import {{ solveNearAxisSecondOrder }} from {json.dumps(str(ROOT / "src/lib/nearAxisSecondOrder.ts"))};
+import {{ solveNearAxisQi }} from {json.dumps(str(ROOT / "src/lib/nearAxisQi.ts"))};
+import {{ fitVmecBoundaryFromNearAxis, validateVmecBoundary }} from {json.dumps(str(ROOT / "src/lib/vmecSurface.ts"))};
+import {{ QS_BUILDER_PRESETS, QI_BUILDER_PRESETS }} from {json.dumps(str(ROOT / "src/lib/builderPresets.ts"))};
 import {{ solveRegcoilCoils }} from {json.dumps(str(ROOT / "src/lib/coilSolver.ts"))};
 import {{
   buildFieldJetTargetFromNearAxis,
@@ -62,6 +68,7 @@ const catalog = JSON.parse(fs.readFileSync({json.dumps(str(ROOT / "public/data/n
 const getEntry = (slug: string) => catalog.entries.find((e: any) => e.slug === slug);
 
 const qa = getEntry("precise-qa");
+const qh = getEntry("precise-qh");
 const beta = getEntry("r2-section-5-3-beta");
 const qiPlh = getEntry("qi-nfp1-plh-buffer");
 const qiNzs = getEntry("qi-nfp1-jorge-nzs");
@@ -89,6 +96,7 @@ const toSpec = (e: any) => ({{
   k_buffer: e.inputs.k_buffer,
   p_buffer: e.inputs.p_buffer,
   delta: e.inputs.delta,
+  nphi: e.inputs.nphi,
   vmecMpol: e.vmec_boundary?.mpol,
   vmecNtor: e.vmec_boundary?.ntor,
 }});
@@ -98,114 +106,130 @@ fs.writeFileSync(path.join(outDir, "nearax_beta.py"), buildNearaxWave2Script(toS
 fs.writeFileSync(path.join(outDir, "nearax_qi_plh.py"), buildNearaxWave2Script(toSpec(qiPlh)));
 fs.writeFileSync(path.join(outDir, "nearax_qi_nzs.py"), buildNearaxWave2Script(toSpec(qiNzs)));
 
-// 2. VMEX script for precise-qa
-fs.writeFileSync(path.join(outDir, "vmex_precise_qa.py"), buildVmexPythonScript(toSpec(qa)));
+// 2. Builder 12/30 VMEX script for precise-qh (default Builder preset, order="r2", 12/30 modes)
+const builderQhPreset = QS_BUILDER_PRESETS.find((p) => p.slug === "precise-qh")!;
+fs.writeFileSync(
+  path.join(outDir, "vmex_builder_precise_qh_12_30.py"),
+  buildVmexPythonScript({{
+    title: builderQhPreset.label,
+    slug: builderQhPreset.slug,
+    mode: "qs",
+    order: "r2",
+    nfp: builderQhPreset.nfp,
+    rc: builderQhPreset.rc,
+    zs: builderQhPreset.zs,
+    evalRadius: builderQhPreset.openingRadius,
+    etabar: builderQhPreset.etabar,
+    B0: builderQhPreset.B0,
+    I2: builderQhPreset.I2,
+    p2: builderQhPreset.p2,
+    B2c: builderQhPreset.B2c,
+    B2s: builderQhPreset.B2s,
+    sigma0: builderQhPreset.sigma0,
+    vmecMpol: 12,
+    vmecNtor: 30,
+  }})
+);
 
-// 3. Field-jet coils + MAKEGRID coils.* + NEARAX+ESSOS script for precise-qa
+// 3. Site-exported VMEC decks for ALL 11 Builder presets (6 QS r2 + 5 QI r1)
+const presetDecks: Array<{{ slug: string; path: string; nfp: number; r: number }}> = [];
+for (const p of QS_BUILDER_PRESETS) {{
+  const inp = {{
+    nfp: p.nfp, rc: p.rc, zs: p.zs, etabar: p.etabar, B0: p.B0,
+    I2: p.I2, p2: p.p2, B2c: p.B2c, B2s: p.B2s, sigma0: p.sigma0, nphi: 51,
+  }};
+  const s1 = solveNearAxis(inp);
+  const s2 = solveNearAxisSecondOrder(s1, inp);
+  const b = fitVmecBoundaryFromNearAxis(s1, p.openingRadius, {{
+    r2: s2, rc: p.rc, zs: p.zs, B0: p.B0, I2: p.I2, p2: p.p2, mpol: 12, ntor: 30,
+  }});
+  const chk = validateVmecBoundary(b, 0.02);
+  if (!chk.ok) throw new Error(`Preset ${{p.slug}} failed TS validateVmecBoundary: ${{chk.reason}}`);
+  const deckPath = path.join(outDir, `input.preset_${{p.slug}}`);
+  fs.writeFileSync(deckPath, formatVmecInputNamelist(b, p.nfp, p.label));
+  presetDecks.push({{ slug: p.slug, path: deckPath, nfp: p.nfp, r: p.openingRadius }});
+}}
+for (const p of QI_BUILDER_PRESETS) {{
+  const s = solveNearAxisQi({{
+    nfp: p.nfp, rc: p.rc, zs: p.zs, B0_vals: [1.0, p.B0_1],
+    d_over_curvature: p.d_over_curvature, d_svals: p.d_svals,
+    omn_method: p.omn_method, k_buffer: p.k_buffer, p_buffer: p.p_buffer,
+    delta: p.delta, nphi: 61,
+  }});
+  const b = fitVmecBoundaryFromNearAxis(s, p.radius, {{ B0: 1.0, I2: 0.0, mpol: 12, ntor: 30 }});
+  const chk = validateVmecBoundary(b, 0.02);
+  if (!chk.ok) throw new Error(`Preset ${{p.slug}} failed TS validateVmecBoundary: ${{chk.reason}}`);
+  const deckPath = path.join(outDir, `input.preset_${{p.slug}}`);
+  fs.writeFileSync(deckPath, formatVmecInputNamelist(b, p.nfp, p.label));
+  presetDecks.push({{ slug: p.slug, path: deckPath, nfp: p.nfp, r: p.radius }});
+}}
+
+// 4. Every Catalog entry allowed by validateVmecBoundary(<= 2%) emits a VMEX script
+const exportableCatalogScripts: Array<{{ slug: string; path: string }}> = [];
+for (const e of catalog.entries) {{
+  const chk = validateVmecBoundary(e.vmec_boundary, 0.02);
+  if (chk.ok) {{
+    const sp = path.join(outDir, `vmex_cat_${{e.slug}}.py`);
+    fs.writeFileSync(sp, buildVmexPythonScript(toSpec(e)));
+    exportableCatalogScripts.push({{ slug: e.slug, path: sp }});
+  }}
+}}
+
+// 5. Field-jet coils + MAKEGRID coils.* + NEARAX+ESSOS script for precise-qa
 const qaSol = solveNearAxis({{
-  nfp: qa.nfp,
-  rc: qa.inputs.rc,
-  zs: qa.inputs.zs,
-  etabar: qa.inputs.etabar,
-  B0: qa.inputs.B0,
-  I2: 0.0,
-  nphi: 51,
+  nfp: qa.nfp, rc: qa.inputs.rc, zs: qa.inputs.zs,
+  etabar: qa.inputs.etabar, B0: qa.inputs.B0, I2: 0.0, nphi: 51,
 }});
 const fjTarget = buildFieldJetTargetFromNearAxis(qaSol, {{
-  name: qa.name,
-  slug: qa.slug,
-  B0: qa.inputs.B0,
-  etabar: qa.inputs.etabar,
-  I2: 0.0,
-  plasmaRadius: qa.metrics.eval_radius,
-  plasmaBoundary: qa.vmec_boundary,
-  nEval: 18,
+  name: qa.name, slug: qa.slug, B0: qa.inputs.B0, etabar: qa.inputs.etabar,
+  I2: 0.0, p2: 0.0, plasmaRadius: qa.metrics.eval_radius, plasmaBoundary: qa.vmec_boundary, nEval: 18,
 }});
 const fjRes = solveFieldJetCoils({{
-  target: fjTarget,
-  coilsPerHalfPeriod: 4,
-  coilRadius: 0.34,
-  fourierOrder: 4,
-  maxCurvatureTarget: 6.0,
-  curvatureWeight: 0.6,
-  clearanceWeight: 1.0,
-  maxIterations: 80,
+  target: fjTarget, coilsPerHalfPeriod: 4, coilRadius: 0.34, fourierOrder: 4,
+  maxCurvatureTarget: 6.0, curvatureWeight: 0.6, clearanceWeight: 1.0, maxIterations: 80,
 }});
 const fjMakegrid = formatMakegridCoilsFile(
   {{
-    status: "ok",
-    nfp: fjRes.nfp,
-    coilsPerHalfPeriod: fjRes.coilsPerHalfPeriod,
-    totalCoils: fjRes.totalCoils,
-    coilDistance: fjRes.coilRadius,
-    lambda: 0,
-    netPoloidalCurrentA: fjRes.coilCurrentA * fjRes.totalCoils,
-    coilCurrentA: fjRes.coilCurrentA,
-    baselineBnOverB: 0,
-    sheetBnOverB: 0,
-    coilBnOverB: fjRes.plasmaBnOverB ?? 0,
-    coilBnOverBRms: 0,
-    coilBnOverBMax: 0,
-    fB: 0,
-    fK: 0,
-    minCoilPlasmaDistance: fjRes.minCoilPlasmaDistance,
-    minCoilCoilDistance: fjRes.minCoilCoilDistance,
-    meanCoilLength: fjRes.meanCoilLength,
-    islandLoopCount: 0,
-    fallbackLoopCount: 0,
-    warnings: [],
-    numPotentialModes: 0,
-    runtimeMs: fjRes.runtimeMs,
-    windingBoundary: qa.vmec_boundary,
-    coils: fjRes.coils,
-    plasmaBnOverB: fjRes.plasmaBnOverBGrid,
-    plasmaGridNTheta: fjRes.plasmaGridNTheta,
-    plasmaGridNPhiPerPeriod: fjRes.plasmaGridNPhiPerPeriod,
+    status: "ok", nfp: fjRes.nfp, coilsPerHalfPeriod: fjRes.coilsPerHalfPeriod,
+    totalCoils: fjRes.totalCoils, coilDistance: fjRes.coilRadius, lambda: 0,
+    netPoloidalCurrentA: fjRes.coilCurrentA * fjRes.totalCoils, coilCurrentA: fjRes.coilCurrentA,
+    baselineBnOverB: 0, sheetBnOverB: 0, coilBnOverB: fjRes.plasmaBnOverB ?? 0,
+    coilBnOverBRms: 0, coilBnOverBMax: 0, fB: 0, fK: 0,
+    minCoilPlasmaDistance: fjRes.minCoilPlasmaDistance, minCoilCoilDistance: fjRes.minCoilCoilDistance,
+    meanCoilLength: fjRes.meanCoilLength, islandLoopCount: 0, fallbackLoopCount: 0, warnings: [],
+    numPotentialModes: 0, runtimeMs: fjRes.runtimeMs, windingBoundary: qa.vmec_boundary,
+    coils: fjRes.coils, plasmaBnOverB: fjRes.plasmaBnOverBGrid,
+    plasmaGridNTheta: fjRes.plasmaGridNTheta, plasmaGridNPhiPerPeriod: fjRes.plasmaGridNPhiPerPeriod,
   }},
   qa.slug
 );
 fs.writeFileSync(path.join(outDir, "coils.fieldjet"), fjMakegrid);
-fs.writeFileSync(
-  path.join(outDir, "essos_fieldjet_qa.py"),
-  buildNearaxEssosFieldJetScript(toSpec(qa), fjRes)
-);
+fs.writeFileSync(path.join(outDir, "essos_fieldjet_qa.py"), buildNearaxEssosFieldJetScript(toSpec(qa), fjRes));
 
-// 4. REGCOIL coils + input.* + ESSOS refinement script
+// 6. REGCOIL coils + input.* + ESSOS refinement script
 const regRes = solveRegcoilCoils({{
-  plasmaBoundary: qa.vmec_boundary,
-  nfp: qa.nfp,
-  coilDistance: 0.25,
-  coilsPerHalfPeriod: 4,
-  lambda: 1e-16,
-  B0: qa.inputs.B0,
+  plasmaBoundary: qa.vmec_boundary, nfp: qa.nfp, coilDistance: 0.25,
+  coilsPerHalfPeriod: 4, lambda: 1e-16, B0: qa.inputs.B0, axisG0: qa.metrics.G0,
 }});
-fs.writeFileSync(
-  path.join(outDir, "input.precise-qa"),
-  formatVmecInputNamelist(qa.vmec_boundary, qa.nfp, qa.name)
-);
-fs.writeFileSync(
-  path.join(outDir, "coils.precise-qa"),
-  formatMakegridCoilsFile(regRes, qa.slug)
-);
-fs.writeFileSync(
-  path.join(outDir, "refine_essos_qa.py"),
-  buildEssosVmexCoilScript(qa.name, qa.slug, regRes)
-);
+fs.writeFileSync(path.join(outDir, "input.precise-qa"), formatVmecInputNamelist(qa.vmec_boundary, qa.nfp, qa.name));
+fs.writeFileSync(path.join(outDir, "coils.precise-qa"), formatMakegridCoilsFile(regRes, qa.slug));
+fs.writeFileSync(path.join(outDir, "refine_essos_qa.py"), buildEssosVmexCoilScript(qa.name, qa.slug, regRes));
 
 fs.writeFileSync(
   {json.dumps(str(meta_json))},
   JSON.stringify({{
     qa_nfp: qa.nfp,
-    qa_iota: qa.metrics.iota,
+    qh_iota: qh.metrics.iota,
     beta_iota: beta.metrics.iota,
     qi_plh_iota: qiPlh.metrics.iota,
     qi_nzs_iota: qiNzs.metrics.iota,
+    preset_decks: presetDecks,
+    exportable_catalog_scripts: exportableCatalogScripts,
     fj_axis_pts: Array.from(fjTarget.axisPoints),
     fj_b_opt_mag: Array.from(fjRes.bOptimizedMag),
     fj_n_base: fjRes.coilsPerHalfPeriod,
     fj_order: fjRes.fourierOrder,
     reg_n_base: regRes.coilsPerHalfPeriod,
-    reg_coil_bn: regRes.coilBnOverB,
   }})
 );
 """,
@@ -282,9 +306,9 @@ class TestLivePythonExports(unittest.TestCase):
             self.assertAlmostEqual(got_iota, expected_iota, delta=1e-3, msg=script_name)
 
     @unittest.skipUnless(HAS_NEARAX and HAS_VMEX, "nearax and vmex required")
-    def test_exported_vmex_script_executes_full_solve(self) -> None:
+    def test_exported_builder_12_30_vmex_script_runs_end_to_end(self) -> None:
         proc = subprocess.run(
-            [sys.executable, str(self.tmp_dir / "vmex_precise_qa.py")],
+            [sys.executable, str(self.tmp_dir / "vmex_builder_precise_qh_12_30.py")],
             cwd=self.tmp_dir,
             env=self.env,
             check=True,
@@ -292,14 +316,59 @@ class TestLivePythonExports(unittest.TestCase):
             text=True,
         )
         out = proc.stdout
+        self.assertIn("Written VMEC boundary pointwise error:", out)
         self.assertIn("VMEX converged: True", out)
         self.assertIn("Aspect ratio:", out)
         self.assertIn("Plasma volume [m^3]:", out)
-        # Verify opposite sign convention note and numerical signs
         iotaf_line = [ln for ln in out.splitlines() if "VMEX edge iotaf" in ln][0]
         iotaf_val = float(iotaf_line.split(":")[-1].strip())
-        # precise-qa has positive NEARAX iota (+0.4226) and negative VMEC iotaf (-0.426)
-        self.assertLess(iotaf_val, 0.0)
+        # precise-qh has negative NEARAX iota (-1.2449) and positive VMEC iotaf (+1.25)
+        self.assertGreater(iotaf_val, 0.0)
+
+    @unittest.skipUnless(HAS_VMEX, "vmex required")
+    def test_every_builder_preset_vmec_deck_solves_in_vmex_first_stage(self) -> None:
+        import vmex
+
+        decks = self.meta["preset_decks"]
+        self.assertEqual(len(decks), 11)
+        for item in decks:
+            raw = Path(item["path"]).read_text(encoding="utf-8")
+            # Override NS_ARRAY / FTOL_ARRAY / NITER_ARRAY to first-stage (ns=17) solve
+            stage1 = re.sub(r"NS_ARRAY\s*=.*", "NS_ARRAY = 17", raw)
+            stage1 = re.sub(r"FTOL_ARRAY\s*=.*", "FTOL_ARRAY = 1.0e-10", stage1)
+            stage1 = re.sub(r"NITER_ARRAY\s*=.*", "NITER_ARRAY = 2000", stage1)
+            stage1_path = Path(item["path"] + ".stage1")
+            stage1_path.write_text(stage1, encoding="utf-8")
+            vi = vmex.VmecInput.from_file(stage1_path)
+            eq = vmex.solve(vi)
+            res = float(eq.fsqr + eq.fsqz + eq.fsql)
+            print(
+                f"[Preset VMEX] {item['slug']:20s} r={item['r']:.3f} "
+                f"conv={bool(eq.converged)} res={res:.2e} iotaf={float(eq.iotaf[-1]):+.4f}"
+            )
+            self.assertTrue(bool(eq.converged), f"Preset {item['slug']} did not converge in VMEX")
+
+    @unittest.skipUnless(HAS_NEARAX, "nearax required")
+    def test_every_exportable_catalog_entry_passes_its_own_vmex_script_guard(self) -> None:
+        scripts = self.meta["exportable_catalog_scripts"]
+        self.assertGreaterEqual(len(scripts), 14)
+        for item in scripts:
+            src = Path(item["path"]).read_text(encoding="utf-8")
+            # Execute Steps 1-3 (NEARAX construction, nax.to_vmec export, and 2% pointwise guard)
+            stop_idx = src.index('print("4. Solving fixed-boundary')
+            guard_script = self.tmp_dir / f"guard_{item['slug']}.py"
+            guard_script.write_text(src[:stop_idx], encoding="utf-8")
+            proc = subprocess.run(
+                [sys.executable, str(guard_script)],
+                cwd=self.tmp_dir,
+                env=self.env,
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            err_line = [ln for ln in proc.stdout.splitlines() if "Written VMEC boundary pointwise error:" in ln]
+            self.assertTrue(err_line, f"Missing guard line for {item['slug']}: {proc.stdout}")
+            print(f"[Catalog VMEX guard] {item['slug']:22s} {err_line[0]}")
 
     @unittest.skipUnless(HAS_ESSOS, "essos not installed")
     def test_exported_makegrid_and_essos_dofs_match_ts_biot_savart_and_load_surface(self) -> None:
@@ -312,7 +381,6 @@ class TestLivePythonExports(unittest.TestCase):
 
         jax.config.update("jax_enable_x64", True)
 
-        # Extract the exact load_base_coils_from_makegrid function from the generated ESSOS script
         refine_src = (self.tmp_dir / "refine_essos_qa.py").read_text(encoding="utf-8")
         fn_start = refine_src.index("def load_base_coils_from_makegrid(")
         fn_end = refine_src.index('print("1. Loading plasma boundary')
@@ -320,7 +388,6 @@ class TestLivePythonExports(unittest.TestCase):
         exec(refine_src[fn_start:fn_end], ns)
         load_fn = ns["load_base_coils_from_makegrid"]
 
-        # 1. Verify Field-Jet MAKEGRID coils.* loaded into ESSOS reproduce TS Biot-Savart |B| on axis
         dofs_fj, curr_fj = load_fn(
             self.tmp_dir / "coils.fieldjet", self.meta["fj_n_base"], self.meta["fj_order"]
         )
@@ -338,7 +405,6 @@ class TestLivePythonExports(unittest.TestCase):
             f"ESSOS vs TS Biot-Savart on-axis |B| mismatch: {rel_diff:.4e} (check odd=sin/even=cos!)",
         )
 
-        # 2. Verify REGCOIL input.* loads via SurfaceRZFourier.from_input_file and gives low <|B.n|>/<|B|>
         surface = SurfaceRZFourier.from_input_file(
             str(self.tmp_dir / "input.precise-qa"),
             ntheta=24,

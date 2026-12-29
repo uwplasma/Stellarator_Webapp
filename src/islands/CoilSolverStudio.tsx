@@ -270,7 +270,7 @@ function FieldJetDiagnosticsPlots({ res }: { res: FieldJetCoilResult }) {
             );
           })}
           <text x={pL + pw * 0.5} y={H - 6} textAnchor="middle" fontSize="9" fontFamily="ui-monospace, monospace" fill="#5a616d">
-            Coil arclength parameter s / L (base coils 1..{res.coilsPerHalfPeriod})
+            Coil arclength parameter s / L (base coils 1 to {res.coilsPerHalfPeriod})
           </text>
         </svg>
         <div style={{ marginTop: "0.35rem", fontSize: "0.75rem", color: "var(--ink-muted)" }}>
@@ -428,7 +428,7 @@ export default function CoilSolverStudio({ baseUrl }: CoilSolverStudioProps) {
   const boundaryErrorReason = boundaryCheck && !boundaryCheck.ok ? boundaryCheck.reason : null;
 
   const hasCurrent = Boolean(activePlasma && Math.abs(activePlasma.I2 ?? 0.0) > 1e-10);
-  const hasPressure = Boolean(activePlasma && Math.abs(activePlasma.p2 ?? 0.0) > 1e-6);
+  const hasPressure = Boolean(activePlasma && Math.abs(activePlasma.p2 ?? 0.0) > 1e-10);
   const fjBlockedReason =
     method === "field-jet" && activePlasma
       ? hasCurrent || hasPressure

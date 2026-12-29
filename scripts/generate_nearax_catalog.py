@@ -292,7 +292,7 @@ def build_catalog() -> list[dict[str, Any]]:
             "nphi": 99,
             "eval_radius": 0.07,
             "reference": "Landreman, J. Plasma Phys. 88, 905880616 (2022)",
-            "summary": "Three-period finite-beta QH configuration (p2 = -2e6 Pa/m^2) with a deep vacuum magnetic well (d2V/dpsi2 < 0).",
+            "summary": "Three-period finite-beta QH configuration (p2 = -2e6 Pa/m^2) with a deep magnetic well (d2V/dpsi2 < 0) and negative Mercier stability (DMerc * r^2 = -1.73).",
         },
         {
             "slug": "precise-qh",

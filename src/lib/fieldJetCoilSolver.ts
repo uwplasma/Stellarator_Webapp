@@ -966,7 +966,6 @@ export function solveFieldJetCoils(input: FieldJetCoilInput): FieldJetCoilResult
         break;
       }
       if (staleCount >= 25) {
-        lbfgsConverged = true;
         break;
       }
     } else {
@@ -1165,7 +1164,7 @@ export function solveFieldJetCoils(input: FieldJetCoilInput): FieldJetCoilResult
   const warnings: string[] = [];
   if (curBRel > 0.03) {
     warnings.push(
-      `On-axis |B| error ${(100 * curBRel).toFixed(2)}% exceeds 3% target; try more coils/hp or higher Fourier order.`
+      `On-axis |B| error ${(100 * curBRel).toFixed(2)}% exceeds 3% target. Try more coils/hp or higher Fourier order.`
     );
   }
   if (curGradBRel > 0.15) {
@@ -1180,27 +1179,31 @@ export function solveFieldJetCoils(input: FieldJetCoilInput): FieldJetCoilResult
   }
   if (minCcDist < 0.05) {
     warnings.push(
-      `Minimum coil-to-coil gap ${(1000 * minCcDist).toFixed(1)} mm is below 50 mm; increase clearance weight or reduce coils/hp.`
+      `Minimum coil-to-coil gap ${(1000 * minCcDist).toFixed(1)} mm is below 50 mm. Increase clearance weight or reduce coils/hp.`
     );
   }
   if (minCpDist < 0.05) {
     warnings.push(
-      `Minimum coil-to-plasma gap ${(1000 * minCpDist).toFixed(1)} mm is below 50 mm; increase coil radius.`
+      `Minimum coil-to-plasma gap ${(1000 * minCpDist).toFixed(1)} mm is below 50 mm. Increase coil radius.`
     );
   }
   if (maxCurv > kappaMax + 0.05) {
     warnings.push(
-      `Peak coil curvature ${maxCurv.toFixed(2)} /m exceeds target kappa_max = ${kappaMax.toFixed(1)} /m; increase curvature weight.`
+      `Peak coil curvature ${maxCurv.toFixed(2)} /m exceeds target kappa_max = ${kappaMax.toFixed(1)} /m. Increase curvature weight.`
     );
   }
   if (!lbfgsConverged) {
     if (itersDone >= maxIter) {
       warnings.push(
-        `L-BFGS reached the ${maxIter}-iteration cap before full stationarity; refine further in ESSOS if tighter tolerances are required.`
+        `L-BFGS reached the ${maxIter}-iteration cap before full stationarity. Refine further in ESSOS if tighter tolerances are required.`
+      );
+    } else if (staleCount >= 25) {
+      warnings.push(
+        `L-BFGS stalled at iteration ${itersDone} before full stationarity. Refine further in ESSOS if tighter tolerances are required.`
       );
     } else {
       warnings.push(
-        `L-BFGS line search stopped at iteration ${itersDone} before full stationarity; refine further in ESSOS if tighter tolerances are required.`
+        `L-BFGS line search stopped at iteration ${itersDone} before full stationarity. Refine further in ESSOS if tighter tolerances are required.`
       );
     }
   }

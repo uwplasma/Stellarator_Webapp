@@ -244,7 +244,7 @@ function formatQiOmnKwargs(spec: NearaxScriptSpec): string {
     k_buffer=${kBuf},`;
 }
 
-/** Generate a runnable VMEX fixed-boundary equilibrium solve script (order="r3" for QS). */
+/** Generate a runnable VMEX fixed-boundary equilibrium solve script using the configuration order and checked modes. */
 export function buildVmexPythonScript(spec: NearaxScriptSpec): string {
   if (spec.mode === "qs") {
     if (Math.abs(spec.sigma0 ?? 0.0) > 1e-12) {
@@ -255,12 +255,11 @@ export function buildVmexPythonScript(spec: NearaxScriptSpec): string {
     }
   }
   const rEval = spec.evalRadius.toPrecision(5);
-  const nphi = spec.nphi ?? 71;
-  const vmexOrder = spec.mode === "qs" ? "r3" : "r1";
+  const nphi = spec.nphi ?? (spec.mode === "qi" ? 99 : 71);
+  const vmexOrder = spec.mode === "qi" ? "r1" : spec.order;
   const mpolUse = spec.vmecMpol ?? 12;
   const ntorUse = spec.vmecNtor ?? 30;
-  const qsSurfacesLine =
-    spec.mode === "qi" ? "    qs_surfaces=()," : "    qs_surfaces=(0.25, 0.5, 0.75, 1.0),";
+  const nthetaUse = Math.max(36, 2 * (mpolUse + 1));
 
   const nearaxBlock =
     spec.mode === "qi"
@@ -295,8 +294,7 @@ ${formatQiOmnKwargs(spec)}
 """Solve a fixed-boundary 3D MHD equilibrium in VMEX from ${spec.title}.
 
 Uses NEARAX order="${vmexOrder}" boundary initialization and VMEX fixed-boundary equilibrium solve.
-Note: VMEC/VMEX iotaf and iota_vmec use the opposite sign convention to NEARAX iota;
-res.quantities.iota is sign-aligned with NEARAX.
+Note: VMEC/VMEX iotaf uses the opposite sign convention to NEARAX iota.
 
 Install NEARAX and VMEX:
     pip install git+https://github.com/uwplasma/NEARAX.git
@@ -320,6 +318,7 @@ jax.config.update("jax_enable_x64", True)
 
 RADIUS = ${rEval}
 MPOL, NTOR = ${mpolUse}, ${ntorUse}
+NTHETA = ${nthetaUse}
 MAX_BOUNDARY_REL_ERROR = 0.02
 NS = 25
 FTOL = 1.0e-12
@@ -329,55 +328,50 @@ INPUT_PATH = Path("input.${spec.slug}")
 print("1. Constructing near-axis equilibrium with NEARAX (order=${vmexOrder})...")
 ${nearaxBlock}
 
-print("2. Verifying VMEC boundary reconstruction accuracy (< 2% of r)...")
-b_check = nax.vmec_boundary(solution, RADIUS, ntheta=36, mpol=MPOL, ntor=NTOR, newton_iterations=8)
-rel_err_ub = math.hypot(
-    float(b_check.maximum_R_reconstruction_error),
-    float(b_check.maximum_Z_reconstruction_error),
-) / RADIUS
-if (not bool(b_check.toroidal_angle_converged)) or rel_err_ub > MAX_BOUNDARY_REL_ERROR:
-    raise RuntimeError(
-        f"VMEC boundary error {100.0 * rel_err_ub:.2f}% exceeds 2% limit at r={RADIUS} "
-        f"(mpol={MPOL}, ntor={NTOR}). Reduce RADIUS or increase MPOL/NTOR."
-    )
-
-print("3. Writing VMEC fixed-boundary deck:", INPUT_PATH)
+print("2. Writing VMEC fixed-boundary deck:", INPUT_PATH)
 export = nax.to_vmec(
     solution,
     INPUT_PATH,
     r=RADIUS,
+    ntheta=NTHETA,
     mpol=MPOL,
     ntor=NTOR,
+    ntor_max=NTOR,
+    newton_iterations=8,
     parameters={"ns_array": (NS,), "ftol_array": (FTOL,), "niter_array": (MAX_ITERATIONS,)},
 )
+
+print("3. Verifying written VMEC boundary accuracy (< 2% of r, pointwise)...")
+b = export.boundary
+ntheta_b, nphi_b = b.R.shape
+theta_b = np.linspace(0.0, 2.0 * np.pi, ntheta_b, endpoint=False)
+phi_b = np.linspace(0.0, 2.0 * np.pi / ${spec.nfp}, nphi_b, endpoint=False)
+m_arr = np.arange(b.mpol + 1)
+n_arr = np.arange(-b.ntor, b.ntor + 1)
+c_r = np.asarray(b.RBC) - 1j * np.asarray(b.RBS)
+c_z = np.asarray(b.ZBC) - 1j * np.asarray(b.ZBS)
+e_t = np.exp(1j * theta_b[:, None] * m_arr[None, :])
+e_p = np.exp(-1j * (n_arr[:, None] * ${spec.nfp}) * phi_b[None, :])
+R_fit = np.real(e_t @ (c_r.T @ e_p))
+Z_fit = np.real(e_t @ (c_z.T @ e_p))
+max_pt_err = float(np.max(np.hypot(R_fit - np.asarray(b.R), Z_fit - np.asarray(b.Z))))
+rel_err = max_pt_err / RADIUS
+print(f"Written VMEC boundary pointwise error: {100.0 * rel_err:.3f}% of r ({1000.0 * max_pt_err:.3f} mm)")
+if (not bool(b.toroidal_angle_converged)) or (not math.isfinite(rel_err)) or rel_err > MAX_BOUNDARY_REL_ERROR:
+    raise RuntimeError(
+        f"Written VMEC boundary error {100.0 * rel_err:.2f}% exceeds 2% limit at r={RADIUS} "
+        f"(mpol={MPOL}, ntor={NTOR}). Reduce RADIUS or increase MPOL/NTOR."
+    )
 
 print("4. Solving fixed-boundary 3D MHD equilibrium with VMEX...")
 vmec_input = vmex.VmecInput.from_file(export.path)
 eq = vmex.solve(vmec_input)
+wout = vmex.wout_from_result(vmec_input, eq)
 print("VMEX converged:", bool(eq.converged))
 print("VMEX force residual:", float(eq.fsqr + eq.fsqz + eq.fsql))
 print("VMEX edge iotaf (VMEC sign, opposite to NEARAX iota):", float(eq.iotaf[-1]))
-
-print("5. Evaluating differentiable VMEX equilibrium quantities...")
-problem = nax.to_vmex_problem(
-    solution,
-    r=RADIUS,
-${qsSurfacesLine}
-    mpol=MPOL,
-    ntor=NTOR,
-    ns_array=(13,),
-    ftol=1.0e-9,
-    max_iterations=2000,
-    multigrid=False,
-)
-res = problem.solve()
-q = res.quantities
-print("Aspect ratio:", float(q.aspect))
-print("Plasma volume [m^3]:", float(q.volume))
-print("NEARAX-sign iota(s):", np.asarray(q.iota))
-print("VMEC-sign iota_vmec(s):", np.asarray(q.iota_vmec))
-print("VMEX magnetic well:", float(q.magnetic_well))
-print("VMEX quasisymmetry:", np.asarray(q.quasisymmetry))
+print("Aspect ratio:", float(wout.aspect))
+print("Plasma volume [m^3]:", float(wout.volume_p))
 `;
 }
 
