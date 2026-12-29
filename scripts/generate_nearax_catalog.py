@@ -81,6 +81,14 @@ def compact_vmec_boundary(sol: Any, radius: float, mpol: int = 8, ntor: int = 12
         "zaxis_cs": [round(float(-v), 8) for v in np.asarray(sol.axis.zs)],
         "max_R_error": float(b.maximum_R_reconstruction_error),
         "max_Z_error": float(b.maximum_Z_reconstruction_error),
+        "max_reconstruction_error": float(
+            math.hypot(float(b.maximum_R_reconstruction_error), float(b.maximum_Z_reconstruction_error))
+        ),
+        "rel_reconstruction_error": float(
+            math.hypot(float(b.maximum_R_reconstruction_error), float(b.maximum_Z_reconstruction_error))
+            / max(float(radius), 1.0e-12)
+        ),
+        "toroidal_angle_converged": bool(b.toroidal_angle_converged),
         "modes": modes,
     }
 
@@ -168,7 +176,7 @@ def build_catalog() -> list[dict[str, Any]]:
             "order": "r1",
             "nphi": 71,
             "eval_radius": 0.06,
-            "reference": "Landreman & Sengupta, J. Plasma Phys. 85, 815850601 (2019), sec. 5.1",
+            "reference": "Landreman, Sengupta & Plunk, J. Plasma Phys. 85, 905850103 (2019), sec. 5.1",
             "summary": "Classic 1st-order 3-period quasiaxisymmetric benchmark with circular cross-section scale.",
         },
         {
@@ -235,7 +243,7 @@ def build_catalog() -> list[dict[str, Any]]:
             "order": "r1",
             "nphi": 71,
             "eval_radius": 0.05,
-            "reference": "Landreman & Sengupta, J. Plasma Phys. 85, 815850601 (2019), sec. 5.2",
+            "reference": "Landreman, Sengupta & Plunk, J. Plasma Phys. 85, 905850103 (2019), sec. 5.2",
             "summary": "Classic 1st-order 4-period quasihelically symmetric benchmark with strong rotational transform.",
         },
         {
@@ -291,7 +299,7 @@ def build_catalog() -> list[dict[str, Any]]:
             "nphi": 99,
             "eval_radius": 0.07,
             "reference": "Landreman & Paul, Phys. Rev. Lett. 128, 035001 (2022)",
-            "summary": "Four-period precise QH configuration achieving a vacuum magnetic well alongside tight quasisymmetry.",
+            "summary": "Near-axis fit of the Landreman-Paul precise QH+well stellarator; on axis the near-axis expansion gives d2V/dpsi2 = +1.88 (slight hill), while the full 3D equilibrium achieves a magnetic well.",
         },
         {
             "slug": "qh-nfp5-r2",
@@ -469,7 +477,7 @@ def build_catalog() -> list[dict[str, Any]]:
             "slug": "qi-nfp4-smooth",
             "name": "Smooth QI (nfp=4, simple-fourier)",
             "reference": "NEARAX smooth QI construction (nfp=4, simple-fourier k=4)",
-            "summary": "Four-period smooth quasi-isodynamic configuration with mirror ratio 1.25 and clean VMEC boundary.",
+            "summary": "Four-period smooth quasi-isodynamic configuration with mirror ratio 1.25 and poloidally closed |B| contours.",
             "eval_radius": 0.025,
             "kw": dict(
                 nfp=4,
@@ -487,7 +495,7 @@ def build_catalog() -> list[dict[str, Any]]:
             "slug": "qi-nfp5-smooth",
             "name": "Smooth QI (nfp=5, simple-fourier)",
             "reference": "NEARAX smooth QI construction (nfp=5, simple-fourier k=4)",
-            "summary": "Five-period smooth quasi-isodynamic configuration with W7-X-like fivefold toroidal symmetry.",
+            "summary": "Five-period smooth quasi-isodynamic configuration with fivefold toroidal symmetry.",
             "eval_radius": 0.022,
             "kw": dict(
                 nfp=5,

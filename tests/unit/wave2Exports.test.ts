@@ -99,6 +99,49 @@ describe("NEARAX QA/QH/QI database schema and Wave 2 VMEC/VMEX/ESSOS exports", (
     });
     expect(vmexScript).toContain("import vmex");
     expect(vmexScript).toContain("vmex.solve(");
+    expect(vmexScript).not.toContain("eq.aspect");
+    expect(vmexScript).not.toContain("eq.volume");
+    expect(vmexScript).toContain("q.aspect");
+    expect(vmexScript).toContain("q.volume");
+    expect(vmexScript).toContain("opposite sign");
+
+    // Verify QI p_buffer and delta preservation in VMEX and NEARAX exports
+    const qiPlh = catalog.entries.find((e) => e.slug === "qi-nfp1-plh-buffer")!;
+    const vmexPlh = buildVmexPythonScript({
+      title: qiPlh.name,
+      slug: qiPlh.slug,
+      mode: "qi",
+      order: "r1",
+      nfp: qiPlh.nfp,
+      rc: qiPlh.inputs.rc,
+      zs: qiPlh.inputs.zs,
+      evalRadius: qiPlh.metrics.eval_radius,
+      B0_vals: qiPlh.inputs.B0_vals,
+      d_over_curvature: qiPlh.inputs.d_over_curvature,
+      d_svals: qiPlh.inputs.d_svals,
+      omn_method: qiPlh.inputs.omn_method,
+      delta: qiPlh.inputs.delta,
+    });
+    expect(vmexPlh).toContain("delta=");
+
+    const qiNzs = catalog.entries.find((e) => e.slug === "qi-nfp1-jorge-nzs")!;
+    const vmexNzs = buildVmexPythonScript({
+      title: qiNzs.name,
+      slug: qiNzs.slug,
+      mode: "qi",
+      order: "r1",
+      nfp: qiNzs.nfp,
+      rc: qiNzs.inputs.rc,
+      zs: qiNzs.inputs.zs,
+      evalRadius: qiNzs.metrics.eval_radius,
+      B0_vals: qiNzs.inputs.B0_vals,
+      d_over_curvature: qiNzs.inputs.d_over_curvature,
+      d_svals: qiNzs.inputs.d_svals,
+      omn_method: qiNzs.inputs.omn_method,
+      k_buffer: qiNzs.inputs.k_buffer,
+      p_buffer: qiNzs.inputs.p_buffer,
+    });
+    expect(vmexNzs).toContain("p_buffer=");
 
     const coilRes = solveRegcoilCoils({
       plasmaBoundary: qa.vmec_boundary,
@@ -110,7 +153,10 @@ describe("NEARAX QA/QH/QI database schema and Wave 2 VMEC/VMEX/ESSOS exports", (
     expect(coilRes.status).toBe("ok");
     const essosScript = buildEssosVmexCoilScript(qa.name, qa.slug, coilRes);
     expect(essosScript).toContain("from essos.coils import Coils, Curves");
+    expect(essosScript).toContain("SurfaceRZFourier.from_input_file(");
+    expect(essosScript).not.toContain("from_vmec_input");
+    expect(essosScript).toContain("2 * m - 1] = 2.0 * np.mean(xyz[:, axis] * np.sin(m * t))");
+    expect(essosScript).toContain("2 * m] = 2.0 * np.mean(xyz[:, axis] * np.cos(m * t))");
     expect(essosScript).toContain("BdotN_over_B");
-    expect(essosScript).toContain("import vmex");
   });
 });

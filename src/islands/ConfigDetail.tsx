@@ -303,7 +303,7 @@ export default function ConfigDetail({ baseUrl }: ConfigDetailProps) {
                   <td className="mono">{row.r_singularity.toFixed(5)}</td>
                 </tr>
                 <tr>
-                  <td>B20_variation (T)</td>
+                  <td>B20_variation (T/m^2)</td>
                   <td className="mono">{row.B20_variation.toFixed(5)}</td>
                 </tr>
                 <tr>

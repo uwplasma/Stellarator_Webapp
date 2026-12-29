@@ -12,6 +12,10 @@ interface NearaxCatalogEntry {
   name: string;
   family: "QA" | "QH" | "QI";
   nfp: number;
+  inputs: {
+    B0?: number;
+    B0_vals?: number[];
+  };
   vmec_boundary: VmecBoundaryData;
 }
 
@@ -144,5 +148,81 @@ describe("In-browser REGCOIL winding-surface current-potential coil solver", () 
     expect(makegrid).toContain("begin filament");
     expect(makegrid).toContain("precise_qa_coil_1");
     expect(makegrid.trim().endsWith("end")).toBe(true);
+  });
+
+  it("sets exact axis poloidal current G = oint B0 dl / mu0 so Biot-Savart mean |B|/B0 on axis is ~1", () => {
+    const cases = [
+      { slug: "precise-qa", dist: 0.25, nHp: 4, tol: 0.06 },
+      { slug: "precise-qh", dist: 0.22, nHp: 4, tol: 0.06 },
+      { slug: "qh-nfp5-r2", dist: 0.16, nHp: 4, tol: 0.10 },
+      { slug: "qi-nfp2-smooth", dist: 0.22, nHp: 4, tol: 0.08 },
+    ];
+    const MU0_OVER_4PI = 1.0e-7;
+    const TWO_PI = 2.0 * Math.PI;
+
+    for (const c of cases) {
+      const entry = getEntry(c.slug);
+      const b0 = entry.inputs.B0 ?? entry.inputs.B0_vals?.[0] ?? 1.0;
+      const res = solveRegcoilCoils({
+        plasmaBoundary: entry.vmec_boundary,
+        nfp: entry.nfp,
+        coilDistance: c.dist,
+        coilsPerHalfPeriod: c.nHp,
+        lambda: 1e-16,
+        B0: b0,
+        B0Vals: entry.inputs.B0_vals,
+      });
+      expect(res.status, `${c.slug}: ${res.reason}`).toBe("ok");
+
+      // Evaluate Biot-Savart |B| along 24 magnetic-axis points over one field period
+      const rc = entry.vmec_boundary.raxis_cc;
+      const zsNeg = entry.vmec_boundary.zaxis_cs;
+      const nSample = 24;
+      let sumRatio = 0.0;
+      for (let ip = 0; ip < nSample; ip++) {
+        const phi = (TWO_PI * ip) / (entry.nfp * nSample);
+        let R = 0.0;
+        for (let k = 0; k < rc.length; k++) R += rc[k] * Math.cos(k * entry.nfp * phi);
+        let Z = 0.0;
+        for (let k = 1; k < zsNeg.length; k++) Z += -zsNeg[k] * Math.sin(k * entry.nfp * phi);
+        const px = R * Math.cos(phi);
+        const py = R * Math.sin(phi);
+        const pz = Z;
+
+        let bx = 0.0, by = 0.0, bz = 0.0;
+        for (const coil of res.coils) {
+          const pts = coil.points;
+          const nSeg = pts.length / 3;
+          const pref = MU0_OVER_4PI * coil.currentA;
+          for (let s = 0; s < nSeg; s++) {
+            const s1 = (s + 1) % nSeg;
+            const x0 = pts[s * 3], y0 = pts[s * 3 + 1], z0 = pts[s * 3 + 2];
+            const x1 = pts[s1 * 3], y1 = pts[s1 * 3 + 1], z1 = pts[s1 * 3 + 2];
+            const dx = px - 0.5 * (x0 + x1);
+            const dy = py - 0.5 * (y0 + y1);
+            const dz = pz - 0.5 * (z0 + z1);
+            const r2 = dx * dx + dy * dy + dz * dz;
+            const invR3 = 1.0 / (r2 * Math.sqrt(r2));
+            const lx = pref * (x1 - x0);
+            const ly = pref * (y1 - y0);
+            const lz = pref * (z1 - z0);
+            bx += (ly * dz - lz * dy) * invR3;
+            by += (lz * dx - lx * dz) * invR3;
+            bz += (lx * dy - ly * dx) * invR3;
+          }
+        }
+        let b0Local = b0;
+        if (entry.inputs.B0_vals && entry.inputs.B0_vals.length > 0) {
+          b0Local = 0.0;
+          for (let k = 0; k < entry.inputs.B0_vals.length; k++) {
+            b0Local += entry.inputs.B0_vals[k] * Math.cos(k * entry.nfp * phi);
+          }
+        }
+        sumRatio += Math.hypot(bx, by, bz) / Math.abs(b0Local);
+      }
+      const meanRatio = sumRatio / nSample;
+      console.log(`[REGCOIL |B|/B0] ${c.slug.padEnd(18)} mean(|B|/B0) = ${meanRatio.toFixed(4)}`);
+      expect(Math.abs(meanRatio - 1.0), `${c.slug} mean(|B|/B0)=${meanRatio}`).toBeLessThan(c.tol);
+    }
   });
 });

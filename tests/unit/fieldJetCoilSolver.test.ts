@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 import { solveNearAxis } from "../../src/lib/nearAxisMath";
+import { solveNearAxisQi } from "../../src/lib/nearAxisQi";
 import {
   buildFieldJetTargetFromNearAxis,
   solveFieldJetCoils,
@@ -150,5 +151,113 @@ describe("Near-axis plasma-coil field-jet filament optimizer", () => {
     });
 
     expect(tight.maxCurvature).toBeLessThanOrEqual(loose.maxCurvature + 0.05);
+  });
+
+  it("matches NEARAX Qic.B_axis and Qic.grad_B_axis to < 1e-10 across all 7 QI catalog presets", () => {
+    const goldenPath = path.resolve(process.cwd(), "tests/fixtures/nearax_qi_gradb_golden_v1.json");
+    const golden = JSON.parse(fs.readFileSync(goldenPath, "utf8")) as {
+      cases: Array<{
+        slug: string;
+        label: string;
+        inputs: Parameters<typeof solveNearAxisQi>[0];
+        expected: {
+          iota: number;
+          B_axis: number[];
+          grad_B_axis: number[];
+        };
+      }>;
+    };
+    expect(golden.cases.length).toBeGreaterThanOrEqual(5);
+
+    for (const c of golden.cases) {
+      const sol = solveNearAxisQi(c.inputs);
+      expect(sol.status, `${c.slug}: ${sol.reason}`).toBe("ok");
+      let maxBErr = 0.0;
+      for (let i = 0; i < sol.B_axis.length; i++) {
+        maxBErr = Math.max(maxBErr, Math.abs(sol.B_axis[i] - c.expected.B_axis[i]));
+      }
+      let maxGradErr = 0.0;
+      let gradNorm = 0.0;
+      for (let i = 0; i < sol.grad_B_axis.length; i++) {
+        maxGradErr = Math.max(maxGradErr, Math.abs(sol.grad_B_axis[i] - c.expected.grad_B_axis[i]));
+        gradNorm = Math.max(gradNorm, Math.abs(c.expected.grad_B_axis[i]));
+      }
+      const relGradErr = maxGradErr / Math.max(gradNorm, 1.0);
+      console.log(
+        `[QI grad_B_axis parity] ${c.slug.padEnd(20)} B_err=${maxBErr.toExponential(2)} gradB_rel=${relGradErr.toExponential(2)}`
+      );
+      expect(maxBErr, `${c.slug} B_axis`).toBeLessThan(1e-10);
+      expect(relGradErr, `${c.slug} grad_B_axis`).toBeLessThan(1e-10);
+    }
+  });
+
+  it("rejects finite-current (I2 != 0) targets cleanly and converges precise-qh well below 1% |B| error", () => {
+    const betaEntry = getEntry("r2-section-5-3-beta");
+    const betaSol = solveNearAxis({
+      rc: betaEntry.inputs.rc,
+      zs: betaEntry.inputs.zs,
+      nfp: betaEntry.nfp,
+      etabar: betaEntry.inputs.etabar ?? 1.0,
+      B0: betaEntry.inputs.B0 ?? 1.0,
+      I2: betaEntry.inputs.I2 ?? 0.0,
+      nphi: 51,
+    });
+    const betaTarget = buildFieldJetTargetFromNearAxis(betaSol, {
+      name: betaEntry.name,
+      slug: betaEntry.slug,
+      B0: betaEntry.inputs.B0 ?? 1.0,
+      etabar: betaEntry.inputs.etabar ?? 1.0,
+      I2: betaEntry.inputs.I2 ?? 0.0,
+      plasmaRadius: betaEntry.metrics.eval_radius,
+    });
+    const betaRes = solveFieldJetCoils({
+      target: betaTarget,
+      coilsPerHalfPeriod: 4,
+      coilRadius: 0.34,
+      fourierOrder: 4,
+      maxCurvatureTarget: 6.0,
+      curvatureWeight: 0.5,
+      clearanceWeight: 1.0,
+    });
+    expect(betaRes.status).toBe("infeasible");
+    expect(betaRes.reason).toContain("I2");
+
+    const qh = getEntry("precise-qh");
+    const qhSol = solveNearAxis({
+      rc: qh.inputs.rc,
+      zs: qh.inputs.zs,
+      nfp: qh.nfp,
+      etabar: qh.inputs.etabar ?? 1.0,
+      B0: qh.inputs.B0 ?? 1.0,
+      nphi: 51,
+    });
+    const qhTarget = buildFieldJetTargetFromNearAxis(qhSol, {
+      name: qh.name,
+      slug: qh.slug,
+      B0: qh.inputs.B0 ?? 1.0,
+      etabar: qh.inputs.etabar ?? 1.0,
+      I2: 0.0,
+      plasmaRadius: qh.metrics.eval_radius,
+      plasmaBoundary: qh.vmec_boundary,
+      nEval: 18,
+    });
+    const qhRes = solveFieldJetCoils({
+      target: qhTarget,
+      coilsPerHalfPeriod: 3,
+      coilRadius: 0.30,
+      fourierOrder: 4,
+      maxCurvatureTarget: 6.5,
+      curvatureWeight: 0.5,
+      clearanceWeight: 1.0,
+      maxIterations: 260,
+    });
+    expect(qhRes.status).toBe("ok");
+    expect(qhRes.finalBRelError).toBeLessThan(0.01);
+    expect(Array.isArray(qhRes.warnings)).toBe(true);
+    console.log(
+      `[FieldJet precise-qh 260] B_err=${(100 * qhRes.finalBRelError).toFixed(2)}% ` +
+        `gradB=${(100 * qhRes.finalGradBRelError).toFixed(1)}% converged=${qhRes.converged} ` +
+        `iters=${qhRes.iterations} t=${qhRes.runtimeMs.toFixed(1)}ms`
+    );
   });
 });

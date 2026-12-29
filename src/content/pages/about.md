@@ -1,6 +1,6 @@
 ---
 title: "About UWPlasma and Methods"
-subtitle: "Group overview, verification methodology, data provenance, and citation status."
+subtitle: "Group overview, client-side solver verification, data provenance, and licensing."
 updated: "2026-12-29"
 ---
 
@@ -8,12 +8,13 @@ updated: "2026-12-29"
 
 UWPlasma is a fusion theory and computational plasma physics group in the Department of Physics at the University of Wisconsin-Madison. Our research spans stellarator optimization, differentiable plasma physics in JAX, kinetic turbulence, neoclassical transport, and fusion blanket modeling.
 
-## Catalog Data and Solver Verification
+## Solvers, Verification, and Scope
 
-- **XGStels Catalog Compilation:** All 245,028 rows of `XGStels.db` across all six field periods (`nfp = 1..6`) and both signs of `iota` (164,168 negative and 80,860 non-negative) are compiled into compact binary columns and 1,000-row blocks. All nine near-axis input parameters and signed `iota` preserve IEEE-754 `Float32` precision (`<= 6e-8` relative error), and all stored diagnostic columns round-trip within `<= 2.5e-4` relative error.
-- **Browser 1st-Order Physics Solver:** The interactive browser solver (`src/lib/nearAxisMath.ts`) implements the exact 1st-order Garren-Boozer near-axis equations in `Float64`. Continuous integration verifies 1st-order `iota` (`<= 1e-6` absolute error), `axis_length` (`<= 1e-6` relative error), and `iota` sign agreement across 20 representative `XGStels.db` configurations covering `nfp = 1..6` and both signs of `iota`. Displayed 2nd-order quantities (`r_singularity`, `B20_variation`, `beta`, `DMerc_times_r2`, and `L_grad_grad_B`) are read directly from `XGStels.db` rather than approximated in the browser.
-- **NEARAX 100-Row Reconciliation:** A deterministic 100-row stratified and worst-case parity harness (`scripts/verify_nearax_parity.py`) is checked in continuous integration in dry-run mode. Live 100-row CPU execution against `NEARAX` is pending on a host with `NEARAX` installed (see `RECONCILIATION.md`).
+- **Client-Side Near-Axis Physics Solvers (`src/lib/nearAxisMath.ts`, `src/lib/nearAxisSecondOrder.ts`, `src/lib/nearAxisQi.ts`):** The Live Builder solves 1st-order and 2nd-order quasisymmetric (`Qsc`) and 1st-order smooth quasi-isodynamic (`Qic`) periodic near-axis equations in `Float64` TypeScript inside a Web Worker. Automated unit tests verify `Qsc` 1st-order and 2nd-order outputs (`iota`, `sigma`, `B20`, `d2V/dpsi2`, `DMerc * r^2`, `r_singularity`, `B_axis`, `grad_B_axis`) and `Qic` outputs (`iota`, `sigma`, `L_grad_B`, `B_axis`, `grad_B_axis`) against `NEARAX` reference fixtures to `< 1e-6` (with median agreement `< 1e-12` on tested `r2` benchmarks).
+- **Modular Coil Studio (`src/lib/fieldJetCoilSolver.ts`, `src/lib/coilSolver.ts`):** Filament optimization matches the vacuum on-axis magnetic field and field gradient (`B_0`, `grad B_0`, restricted to zero-current vacuum configurations with `I2 = 0`) using analytic reverse-mode gradients and L-BFGS, with explicit convergence and clearance warnings. Winding-surface current-potential optimization (`REGCOIL`) uses the exact axis integral `G = (oint B_0 dl) / mu_0` and dense Cholesky least squares with periodic Marching Squares filament extraction.
+- **VMEC Boundary Reconstruction:** Live near-axis boundaries are fitted directly to the evaluated 1st-order or 2nd-order flux surface with periodic cubic interpolation and damped Newton cylindrical-angle inversion. Surface reconstruction error is measured explicitly; exports are blocked when toroidal-angle inversion fails or reconstruction error exceeds 2% of minor radius `r`.
+- **XGStels Catalog (`app/backend/XGStels.db`, `public/data/xgstels-v1/`):** All 245,028 quasisymmetric near-axis rows across 1 to 6 field periods (164,168 negative and 80,860 non-negative `iota`) are compiled into columnar typed arrays and 1,000-row binary chunks verified against the pinned source SQLite database (`scripts/build_catalog.py`).
 
-## Licensing and Data Citation
+## Licensing and Data Attribution
 
-Portal source code lives at `github.com/uwplasma/Stellarator_Webapp` and is released under the **MIT License** (`LICENSE`). Curated portal data packs and compiled catalog data are licensed under **CC-BY-4.0** for public reuse with attribution (including curated `XGStels.db` starter configurations and external reference stellarator cases such as QUASR, NCSX, W7-X, and HSX). The canonical paper citation for `XGStels.db` will be added here once finalized. For full 2nd-order and 3rd-order near-axis optimization or guiding-center particle tracing, export a configuration from the catalog and run `NEARAX`, `VMEX`, or `ESSOS` locally in Python.
+Portal source code lives at `github.com/uwplasma/Stellarator_Webapp` and is released under the **MIT License** (`LICENSE`). The curated NEARAX 20-configuration database (`public/data/nearax-db-v1/catalog.json`, combining BSD-2-Clause `pyQSC` paper presets and published QI benchmarks with full citations) and compiled `XGStels` catalog data (`public/data/xgstels-v1/`) are licensed under **CC-BY-4.0** for public reuse with attribution. For 3rd-order near-axis optimization, free-boundary MHD, or guiding-center particle tracing, export a runnable Python script for `NEARAX`, `VMEX`, or `ESSOS`.

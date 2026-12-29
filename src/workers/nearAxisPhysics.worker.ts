@@ -17,7 +17,7 @@ import {
   buildSecondOrderFluxSurfaceMesh,
   buildSecondOrderBoozerHeatmap,
 } from "../lib/nearAxisSecondOrder";
-import { fitVmecBoundaryFromNearAxis } from "../lib/vmecSurface";
+import { fitVmecBoundaryFromNearAxis, validateVmecBoundary } from "../lib/vmecSurface";
 import { buildFieldJetTargetFromNearAxis } from "../lib/fieldJetCoilSolver";
 
 interface SolveRequest {
@@ -50,18 +50,34 @@ self.onmessage = (ev: MessageEvent<SolveRequest>) => {
 
     const mesh = buildQiFluxSurfaceMesh(sol, msg.requestedRadius, 36);
     const boozer = msg.includeBoozer ? buildQiBoozerHeatmap(sol, mesh.rEval) : null;
-    const vmecBoundary = msg.includeVmecBoundary
+    const rawVmec = msg.includeVmecBoundary
       ? fitVmecBoundaryFromNearAxis(sol, mesh.rEval, {
           B0: msg.qiInput.B0_vals?.[0] ?? 1.0,
           I2: msg.qiInput.I2 ?? 0.0,
-          mpol: 6,
-          ntor: 10,
+          mpol: 8,
+          ntor: 14,
         })
       : null;
+    const vmecCheck = rawVmec ? validateVmecBoundary(rawVmec, 0.02) : null;
+    const vmecBoundary = rawVmec && vmecCheck?.ok ? rawVmec : null;
+    const vmecBoundaryError = rawVmec && vmecCheck && !vmecCheck.ok ? vmecCheck.reason : null;
+
+    const validityWarnings: string[] = [];
+    if (sol.max_elongation > 20) {
+      validityWarnings.push(
+        `Max elongation (${sol.max_elongation.toFixed(1)}) exceeds 20; the 1st-order expansion is strongly shaped here.`
+      );
+    }
+    if (msg.requestedRadius !== undefined && msg.requestedRadius > mesh.rEval + 1e-4) {
+      validityWarnings.push(
+        `Requested radius r = ${msg.requestedRadius.toFixed(4)} m exceeds geometric limit; clamped to ${mesh.rEval.toFixed(4)} m.`
+      );
+    }
 
     const fieldJetTarget = buildFieldJetTargetFromNearAxis(sol, {
       name: `Smooth QI (nfp=${sol.nfp})`,
       slug: `builder_qi_nfp${sol.nfp}`,
+      I2: msg.qiInput.I2 ?? 0.0,
       plasmaRadius: mesh.rEval,
       plasmaBoundary: vmecBoundary ?? undefined,
       nEval: 18,
@@ -115,6 +131,8 @@ self.onmessage = (ev: MessageEvent<SolveRequest>) => {
       mesh,
       boozer,
       vmecBoundary,
+      vmecBoundaryError,
+      validityWarnings,
       fieldJetTarget,
     });
     return;
@@ -134,7 +152,16 @@ self.onmessage = (ev: MessageEvent<SolveRequest>) => {
 
   const wantR2 = msg.order === "r2";
   const r2Sol = wantR2 ? solveNearAxisSecondOrder(sol, msg.input) : null;
-  const useR2 = Boolean(r2Sol && r2Sol.status === "ok");
+  if (wantR2 && (!r2Sol || r2Sol.status !== "ok")) {
+    self.postMessage({
+      requestId: msg.requestId,
+      status: "infeasible",
+      reason: r2Sol?.reason || "2nd-order near-axis solve failed",
+      runtimeMs: performance.now() - t0,
+    });
+    return;
+  }
+  const useR2 = Boolean(wantR2 && r2Sol && r2Sol.status === "ok");
 
   const mesh =
     useR2 && r2Sol
@@ -147,23 +174,55 @@ self.onmessage = (ev: MessageEvent<SolveRequest>) => {
       : buildBoozerHeatmap(sol, msg.input, mesh.rEval)
     : null;
 
-  const vmecBoundary = msg.includeVmecBoundary
+  const rawVmec = msg.includeVmecBoundary
     ? fitVmecBoundaryFromNearAxis(sol, mesh.rEval, {
+        r2: useR2 ? r2Sol : null,
         rc: msg.input.rc,
         zs: msg.input.zs,
         B0: msg.input.B0 ?? 1.0,
         I2: msg.input.I2 ?? 0.0,
         p2: msg.input.p2 ?? 0.0,
-        mpol: 6,
-        ntor: 10,
+        mpol: 8,
+        ntor: 14,
       })
     : null;
+  const vmecCheck = rawVmec ? validateVmecBoundary(rawVmec, 0.02) : null;
+  const vmecBoundary = rawVmec && vmecCheck?.ok ? rawVmec : null;
+  const vmecBoundaryError = rawVmec && vmecCheck && !vmecCheck.ok ? vmecCheck.reason : null;
+
+  const validityWarnings: string[] = [];
+  if (sol.max_elongation > 20) {
+    validityWarnings.push(
+      `Max elongation (${sol.max_elongation.toFixed(1)}) exceeds 20; the near-axis expansion loses accuracy at high shaping.`
+    );
+  }
+  if (useR2 && r2Sol) {
+    if (r2Sol.r_singularity < 0.02) {
+      validityWarnings.push(
+        `r_singularity (${r2Sol.r_singularity.toFixed(4)} m) is below 0.02 m; the 2nd-order expansion breaks down very close to the axis.`
+      );
+    }
+    if (
+      (msg.requestedRadius !== undefined && msg.requestedRadius >= 0.9 * r2Sol.r_singularity) ||
+      mesh.rEval >= 0.9 * r2Sol.r_singularity
+    ) {
+      validityWarnings.push(
+        `Radius is at or beyond 90% of r_singularity (${r2Sol.r_singularity.toFixed(4)} m); flux surfaces risk self-intersection.`
+      );
+    }
+  }
+  if (msg.requestedRadius !== undefined && msg.requestedRadius > mesh.rEval + 1e-4) {
+    validityWarnings.push(
+      `Requested radius r = ${msg.requestedRadius.toFixed(4)} m was clamped to ${mesh.rEval.toFixed(4)} m inside the regularity bound.`
+    );
+  }
 
   const fieldJetTarget = buildFieldJetTargetFromNearAxis(sol, {
     name: `QS (nfp=${sol.nfp})`,
     slug: `builder_qs_nfp${sol.nfp}`,
     B0: msg.input.B0 ?? 1.0,
     etabar: msg.input.etabar,
+    I2: msg.input.I2 ?? 0.0,
     plasmaRadius: mesh.rEval,
     plasmaBoundary: vmecBoundary ?? undefined,
     nEval: 18,
@@ -227,6 +286,8 @@ self.onmessage = (ev: MessageEvent<SolveRequest>) => {
     mesh,
     boozer,
     vmecBoundary,
+    vmecBoundaryError,
+    validityWarnings,
     fieldJetTarget,
   });
 };

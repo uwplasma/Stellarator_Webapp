@@ -1,7 +1,7 @@
 /**
- * Wave 2.5 script and data exporters: NEARAX (Qsc r1/r2/r3 and smooth Qic),
- * VMEC input.*, VMEX r3 equilibrium + optimization script, MAKEGRID coils.*,
- * NEARAX + ESSOS field-jet coil optimization script, and ESSOS + VMEX refinement script.
+ * Script and data exporters for NEARAX (Qsc r1/r2/r3 and smooth Qic),
+ * VMEC input.*, VMEX fixed-boundary equilibrium script, MAKEGRID coils.*,
+ * NEARAX + ESSOS vacuum field-jet coil optimization script, and ESSOS coil refinement script.
  */
 
 import type { QiOmnMethod } from "./nearAxisQi";
@@ -215,18 +215,38 @@ if solution.order in ("r2", "r3"):
     print("r_singularity [m]:", float(solution.r_singularity))
     print("d2V/dpsi2:", float(solution.d2_volume_d_psi2))
     print("DMerc * r^2:", float(solution.DMerc_times_r2))
-    print("B20_variation [T]:", float(solution.B20_variation))
+    print("B20_variation [T/m^2]:", float(solution.B20_variation))
 
 export = nax.to_vmec(solution, VMEC_OUTPUT, r=RADIUS, mpol=8, ntor=12)
 print("Wrote VMEC boundary:", export.path)
 `;
 }
 
-/** Generate a runnable VMEX fixed-boundary run + differentiable optimization script (order="r3" for QS). */
+function formatQiOmnKwargs(spec: NearaxScriptSpec): string {
+  const method = spec.omn_method ?? "simple-fourier";
+  const kBuf = spec.k_buffer ?? 4;
+  const pBuf = spec.p_buffer ?? kBuf + 1;
+  const delta = spec.delta ?? (0.2 * Math.PI) / spec.nfp;
+  if (method === "buffer") {
+    return `    omn_method="buffer",
+    delta=${delta.toPrecision(8)},`;
+  }
+  if (method === "non-zone-smoother") {
+    return `    omn_method="non-zone-smoother",
+    k_buffer=${kBuf},
+    p_buffer=${pBuf},`;
+  }
+  return `    omn_method="${method}",
+    k_buffer=${kBuf},`;
+}
+
+/** Generate a runnable VMEX fixed-boundary equilibrium solve script (order="r3" for QS). */
 export function buildVmexPythonScript(spec: NearaxScriptSpec): string {
   const rEval = spec.evalRadius.toPrecision(5);
   const nphi = spec.nphi ?? 71;
   const vmexOrder = spec.mode === "qs" ? "r3" : "r1";
+  const qsSurfacesLine =
+    spec.mode === "qi" ? "    qs_surfaces=()," : "    qs_surfaces=(0.25, 0.5, 0.75, 1.0),";
 
   const nearaxBlock =
     spec.mode === "qi"
@@ -237,8 +257,9 @@ export function buildVmexPythonScript(spec: NearaxScriptSpec): string {
     B0_vals=${fmtArr(spec.B0_vals ?? [1.0, 0.12])},
     d_over_curvature=${(spec.d_over_curvature ?? 0.6).toPrecision(10)},
     d_svals=${fmtArr(spec.d_svals ?? [0.0])},
-    omn_method="${spec.omn_method ?? "simple-fourier"}",
-    k_buffer=${spec.k_buffer ?? 4},
+${formatQiOmnKwargs(spec)}
+    sigma0=${(spec.sigma0 ?? 0.0).toPrecision(8)},
+    I2=${(spec.I2 ?? 0.0).toPrecision(8)},
     nphi=${nphi},
 )`
       : `solution = nax.Qsc(
@@ -251,14 +272,17 @@ export function buildVmexPythonScript(spec: NearaxScriptSpec): string {
     p2=${(spec.p2 ?? 0.0).toPrecision(10)},
     B2c=${(spec.B2c ?? 0.0).toPrecision(10)},
     B2s=${(spec.B2s ?? 0.0).toPrecision(10)},
+    sigma0=${(spec.sigma0 ?? 0.0).toPrecision(10)},
     order="${vmexOrder}",
     nphi=${nphi},
 )`;
 
   return `#!/usr/bin/env python3
-"""Run and optimize a fixed-boundary 3D MHD equilibrium in VMEX from ${spec.title}.
+"""Solve a fixed-boundary 3D MHD equilibrium in VMEX from ${spec.title}.
 
-Uses NEARAX order="${vmexOrder}" boundary initialization and VMEX differentiable equilibrium solve.
+Uses NEARAX order="${vmexOrder}" boundary initialization and VMEX fixed-boundary equilibrium solve.
+Note: VMEC/VMEX iotaf and iota_vmec use the opposite sign convention to NEARAX iota;
+res.quantities.iota is sign-aligned with NEARAX.
 
 Install NEARAX and VMEX:
     pip install git+https://github.com/uwplasma/NEARAX.git
@@ -302,16 +326,15 @@ export = nax.to_vmec(
 print("3. Solving fixed-boundary 3D MHD equilibrium with VMEX...")
 vmec_input = vmex.VmecInput.from_file(export.path)
 eq = vmex.solve(vmec_input)
+print("VMEX converged:", bool(eq.converged))
 print("VMEX force residual:", float(eq.fsqr + eq.fsqz + eq.fsql))
-print("Aspect ratio:", float(eq.aspect))
-print("Plasma volume [m^3]:", float(eq.volume))
-print("Edge rotational transform iota:", float(eq.iotaf[-1]))
+print("VMEX edge iotaf (VMEC sign, opposite to NEARAX iota):", float(eq.iotaf[-1]))
 
-print("4. Differentiable VMEX problem wrapper (ready for gradient-based optimization)...")
+print("4. Evaluating differentiable VMEX equilibrium quantities...")
 problem = nax.to_vmex_problem(
     solution,
     r=RADIUS,
-    qs_surfaces=(0.25, 0.5, 0.75, 1.0),
+${qsSurfacesLine}
     mpol=4,
     ntor=4,
     ns_array=(13,),
@@ -320,9 +343,13 @@ problem = nax.to_vmex_problem(
     multigrid=False,
 )
 res = problem.solve()
-print("VMEX iota(s):", np.asarray(res.quantities.iota))
-print("VMEX magnetic well:", float(res.quantities.magnetic_well))
-print("VMEX quasisymmetry:", np.asarray(res.quantities.quasisymmetry))
+q = res.quantities
+print("Aspect ratio:", float(q.aspect))
+print("Plasma volume [m^3]:", float(q.volume))
+print("NEARAX-sign iota(s):", np.asarray(q.iota))
+print("VMEC-sign iota_vmec(s):", np.asarray(q.iota_vmec))
+print("VMEX magnetic well:", float(q.magnetic_well))
+print("VMEX quasisymmetry:", np.asarray(q.quasisymmetry))
 `;
 }
 
@@ -348,8 +375,9 @@ export function buildNearaxEssosFieldJetScript(
     B0_vals=${fmtArr(spec.B0_vals ?? [1.0, 0.12])},
     d_over_curvature=${(spec.d_over_curvature ?? 0.6).toPrecision(10)},
     d_svals=${fmtArr(spec.d_svals ?? [0.0])},
-    omn_method="${spec.omn_method ?? "simple-fourier"}",
-    k_buffer=${spec.k_buffer ?? 4},
+${formatQiOmnKwargs(spec)}
+    sigma0=${(spec.sigma0 ?? 0.0).toPrecision(8)},
+    I2=0.0,
     nphi=71,
 )`
       : `nearax_sol = nax.Qsc(
@@ -358,15 +386,17 @@ export function buildNearaxEssosFieldJetScript(
     zs=${fmtArr(spec.zs)},
     etabar=${(spec.etabar ?? 1.0).toPrecision(10)},
     B0=${(spec.B0 ?? 1.0).toPrecision(10)},
-    I2=${(spec.I2 ?? 0.0).toPrecision(10)},
+    I2=0.0,
     p2=${(spec.p2 ?? 0.0).toPrecision(10)},
     B2c=${(spec.B2c ?? 0.0).toPrecision(10)},
+    B2s=${(spec.B2s ?? 0.0).toPrecision(10)},
+    sigma0=${(spec.sigma0 ?? 0.0).toPrecision(10)},
     order="r3",
     nphi=71,
 )`;
 
   return `#!/usr/bin/env python3
-"""Optimize modular filament coils directly against the NEARAX on-axis field jet in ESSOS.
+"""Optimize modular filament coils against the NEARAX vacuum on-axis field (B_0, grad B_0) in ESSOS.
 
 Configuration: ${spec.title} (nfp = ${nfp}, ${result.totalCoils} modular coils, order = ${order})
 Browser Field-Jet L-BFGS result:
@@ -470,7 +500,7 @@ export function buildEssosVmexCoilScript(
   const maxLen = (1.15 * coilResult.meanCoilLength).toFixed(3);
 
   return `#!/usr/bin/env python3
-"""Refine browser REGCOIL modular coils in ESSOS and verify free-boundary MHD in VMEX.
+"""Refine browser REGCOIL modular coils in ESSOS against the fixed-boundary plasma surface.
 
 Configuration: ${title} (nfp = ${nfp}, ${coilResult.totalCoils} modular coils)
 Browser REGCOIL baseline: <|B.n|>/<|B|> = ${(100 * coilResult.baselineBnOverB).toFixed(2)}% -> ${(100 * coilResult.coilBnOverB).toFixed(2)}%
@@ -497,7 +527,6 @@ from scipy.optimize import minimize
 from essos.coils import Coils, Curves
 from essos.fields import BiotSavart
 from essos.surfaces import BdotN_over_B, SurfaceRZFourier
-import vmex
 
 jax.config.update("jax_enable_x64", True)
 
@@ -539,14 +568,14 @@ def load_base_coils_from_makegrid(path: Path, n_base: int, order: int) -> tuple[
         for axis in range(3):
             dofs[i, axis, 0] = np.mean(xyz[:, axis])
             for m in range(1, order + 1):
-                dofs[i, axis, 2 * m - 1] = 2.0 * np.mean(xyz[:, axis] * np.cos(m * t))
-                dofs[i, axis, 2 * m] = 2.0 * np.mean(xyz[:, axis] * np.sin(m * t))
+                # ESSOS Curves convention: odd slot (2*m - 1) = sin(2*pi*m*t), even slot (2*m) = cos(2*pi*m*t)
+                dofs[i, axis, 2 * m - 1] = 2.0 * np.mean(xyz[:, axis] * np.sin(m * t))
+                dofs[i, axis, 2 * m] = 2.0 * np.mean(xyz[:, axis] * np.cos(m * t))
     return dofs, currents
 
 
 print("1. Loading plasma boundary from", INPUT_FILE)
-vmec_in = vmex.VmecInput.from_file(INPUT_FILE)
-surface = SurfaceRZFourier.from_vmec_input(str(INPUT_FILE), ntheta=28, nphi=28, range_torus="half period")
+surface = SurfaceRZFourier.from_input_file(str(INPUT_FILE), ntheta=28, nphi=28, range_torus="half period")
 
 print("2. Initializing ESSOS coils from browser REGCOIL filaments:", COILS_FILE)
 dofs_init, currents_init = load_base_coils_from_makegrid(COILS_FILE, COILS_PER_HALF_PERIOD, FOURIER_ORDER)

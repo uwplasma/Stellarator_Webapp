@@ -47,6 +47,10 @@ export interface NearAxisQiResult extends NearAxisResult {
   X1s: Float64Array;
   alpha: Float64Array;
   window: Float64Array;
+  /** Exact Cartesian B on axis, flat (nphi * 3) [T], matching NEARAX Qic.B_axis. */
+  B_axis: Float64Array;
+  /** Exact Cartesian grad B on axis, flat (nphi * 9) row-major [comp][deriv] [T/m], matching NEARAX Qic.grad_B_axis. */
+  grad_B_axis: Float64Array;
   effectiveRc: number[];
   effectiveZs: number[];
   omn_method: QiOmnMethod;
@@ -303,6 +307,8 @@ function emptyQiResult(nfp: number, nphi: number, omnMethod: QiOmnMethod, reason
     binormalR: z,
     binormalPhi: z,
     binormalZ: z,
+    B_axis: z,
+    grad_B_axis: z,
     effectiveRc: [1.0],
     effectiveZs: [0.0],
     omn_method: omnMethod,
@@ -755,6 +761,8 @@ export function solveNearAxisQi(input: NearAxisQiInput): NearAxisQiResult {
   }
 
   const L_grad_B = new Float64Array(nphi);
+  const B_axis = new Float64Array(nphi * 3);
+  const grad_B_axis = new Float64Array(nphi * 9);
   let minLGradB = Number.POSITIVE_INFINITY;
   for (let i = 0; i < nphi; i++) {
     const area = B0Ref / B0Profile[i];
@@ -777,6 +785,41 @@ export function solveNearAxisQi(input: NearAxisQiInput): NearAxisQiResult {
     const lgb = B0Profile[i] * Math.sqrt(2.0 / frob2);
     L_grad_B[i] = lgb;
     if (lgb < minLGradB) minLGradB = lgb;
+
+    // Assemble exact Cartesian B_axis and grad_B_axis matching NEARAX first_order.py
+    const cp = Math.cos(phi[i]);
+    const sp = Math.sin(phi[i]);
+    const tv0 = tangentR[i] * cp - tangentPhi[i] * sp;
+    const tv1 = tangentR[i] * sp + tangentPhi[i] * cp;
+    const tv2 = tangentZ[i];
+    const nv0 = normalR[i] * cp - normalPhi[i] * sp;
+    const nv1 = normalR[i] * sp + normalPhi[i] * cp;
+    const nv2 = normalZ[i];
+    const bv0 = binormalR[i] * cp - binormalPhi[i] * sp;
+    const bv1 = binormalR[i] * sp + binormalPhi[i] * cp;
+    const bv2 = binormalZ[i];
+
+    const signedB0 = sG * B0Profile[i];
+    B_axis[i * 3] = signedB0 * tv0;
+    B_axis[i * 3 + 1] = signedB0 * tv1;
+    B_axis[i * 3 + 2] = signedB0 * tv2;
+
+    const tArr = [tv0, tv1, tv2];
+    const nArr = [nv0, nv1, nv2];
+    const bArr = [bv0, bv1, bv2];
+    const gBase = i * 9;
+    for (let r = 0; r < 3; r++) {
+      for (let c = 0; c < 3; c++) {
+        grad_B_axis[gBase + r * 3 + c] =
+          nn * nArr[c] * nArr[r] +
+          bn * bArr[c] * nArr[r] +
+          nb * nArr[c] * bArr[r] +
+          bb * bArr[c] * bArr[r] +
+          tn * tArr[c] * nArr[r] +
+          nt * nArr[c] * tArr[r] +
+          tt * tArr[c] * tArr[r];
+      }
+    }
   }
 
   // Untwist by alpha = iotaN * phase + pi * (0.5 - helicity)
@@ -819,7 +862,7 @@ export function solveNearAxisQi(input: NearAxisQiInput): NearAxisQiResult {
     if (ak > maxCurv) maxCurv = ak;
   }
   const geometricMaxRadius = Math.max(
-    0.015,
+    1e-4,
     Math.min(0.12, (0.45 * minR0) / Math.max(maxExtentPerR, 1e-3), 0.35 / Math.max(maxCurv, 1e-3))
   );
 
@@ -863,6 +906,8 @@ export function solveNearAxisQi(input: NearAxisQiInput): NearAxisQiResult {
     binormalR,
     binormalPhi,
     binormalZ,
+    B_axis,
+    grad_B_axis,
     effectiveRc: rc,
     effectiveZs: zs,
     omn_method: omnMethod,

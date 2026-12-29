@@ -7,13 +7,13 @@ const baseUrl = import.meta.env.BASE_URL;
 
 <BaseLayout
   title="NEARAX Database"
-  description="Curated NEARAX database spanning QA, QH, and smooth QI stellarators across nfp = 1..5 and orders r1, r2, r3 with 3D surfaces, Boozer |B| contours, and VMEC/VMEX exports."
+  description="Curated NEARAX database spanning QA, QH, and smooth QI stellarators across 1 to 5 field periods and expansion orders r1 to r3 with 3D surfaces, Boozer |B| contours, and VMEC/VMEX exports."
 >
   <header class="page-header">
     <p class="page-kicker">Curated Benchmarks · CC-BY-4.0</p>
     <h1 class="page-title">General Near-Axis Database</h1>
     <p class="page-lead">
-      Twenty QA, QH, and smooth QI configurations generated with NEARAX across nfp = 1..5 and orders r1, r2, and r3, with 3D VMEC surfaces, Boozer |B| contours, magnetic well diagnostics, and direct VMEC and VMEX exports.
+      Twenty QA, QH, and smooth QI configurations generated with NEARAX across 1 to 5 field periods and radial expansion orders r1 to r3, with 3D VMEC surfaces, Boozer |B| contours, magnetic well diagnostics, boundary reconstruction errors, and direct VMEC and VMEX exports.
     </p>
   </header>
   <NearaxDatabase client:load baseUrl={baseUrl} />

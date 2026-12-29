@@ -1,4 +1,5 @@
 import type { BoozerHeatmap, FluxSurfaceMesh } from "./nearAxisMath";
+import type { NearaxDatabaseEntry } from "./wave2Exports";
 
 export interface BuilderSolveInputs {
   nfp: number;
@@ -115,5 +116,103 @@ export function selectCurrentBuilderResult<TSolution>(
     mesh: null,
     boozer: null,
     infeasibleReason: accepted.reason,
+  };
+}
+
+/** Update harmonic indices 1..3 inside a full axis array without truncating higher harmonics (4..N) or index 0. */
+export function mergeQsAxisHarmonics(
+  full: readonly number[],
+  h1: number,
+  h2: number,
+  h3: number,
+  defaultZero: number
+): number[] {
+  const out = full.length > 0 ? [...full] : [defaultZero];
+  while (out.length < 4) out.push(0.0);
+  out[1] = h1;
+  out[2] = h2;
+  out[3] = h3;
+  return out;
+}
+
+/** Extract full, untruncated QS or QI builder inputs from a NEARAX database entry. */
+export function extractFullNearaxBuilderInputs(entry: NearaxDatabaseEntry) {
+  const inp = entry.inputs;
+  const rc = [...inp.rc];
+  const zs = [...inp.zs];
+  if (entry.mode === "qi") {
+    return {
+      mode: "qi" as const,
+      nfp: entry.nfp,
+      rc,
+      zs,
+      B0_vals: inp.B0_vals ? [...inp.B0_vals] : [inp.B0 ?? 1.0, 0.12],
+      d_over_curvature: inp.d_over_curvature ?? 0.6,
+      d_svals: inp.d_svals ? [...inp.d_svals] : [0.0],
+      omn_method: inp.omn_method ?? ("simple-fourier" as const),
+      k_buffer: inp.k_buffer ?? 4,
+      p_buffer: inp.p_buffer ?? (inp.k_buffer ?? 4) + 1,
+      delta: inp.delta ?? (0.2 * Math.PI) / entry.nfp,
+      sigma0: inp.sigma0 ?? 0.0,
+      I2: inp.I2 ?? 0.0,
+      evalRadius: entry.metrics.eval_radius,
+    };
+  }
+  return {
+    mode: "qs" as const,
+    order: entry.order === "r1" ? ("r1" as const) : ("r2" as const),
+    nfp: entry.nfp,
+    rc,
+    zs,
+    etabar: inp.etabar ?? 1.0,
+    B0: inp.B0 ?? 1.0,
+    I2: inp.I2 ?? 0.0,
+    p2: inp.p2 ?? 0.0,
+    B2c: inp.B2c ?? 0.0,
+    B2s: inp.B2s ?? 0.0,
+    sigma0: inp.sigma0 ?? 0.0,
+    evalRadius: entry.metrics.eval_radius,
+  };
+}
+
+export interface AcceptedCoilWorkerResult<TResult> {
+  requestId: number;
+  key: string;
+  method: "field-jet" | "regcoil";
+  result: TResult;
+}
+
+export interface ReconciledCoilResult<TResult> {
+  /** True only when the accepted reply matches currentKey and succeeded. */
+  isCurrent: boolean;
+  /** True when a solve is still in flight for currentKey. */
+  isSolving: boolean;
+  /** Non-null ONLY when accepted matches currentKey (never stale coils under a new target!). */
+  currentResult: TResult | null;
+  /** True only when currentResult matches currentKey and has status === "ok". */
+  canExport: boolean;
+}
+
+/** Reconcile coil worker responses against the active (target, method, parameters) key.
+ *  Never returns stale coils from a different target or method, and disables exports until matching success.
+ */
+export function selectCurrentCoilResult<TResult extends { status: "ok" | "infeasible" }>(
+  accepted: AcceptedCoilWorkerResult<TResult> | null,
+  currentKey: string,
+  expectedMethod: "field-jet" | "regcoil"
+): ReconciledCoilResult<TResult> {
+  if (!accepted || accepted.key !== currentKey || accepted.method !== expectedMethod) {
+    return {
+      isCurrent: false,
+      isSolving: true,
+      currentResult: null,
+      canExport: false,
+    };
+  }
+  return {
+    isCurrent: true,
+    isSolving: false,
+    currentResult: accepted.result,
+    canExport: accepted.result.status === "ok",
   };
 }

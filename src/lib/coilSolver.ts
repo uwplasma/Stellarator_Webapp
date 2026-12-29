@@ -23,6 +23,8 @@ export interface CoilSolveInput {
   lambda: number;
   /** Reference on-axis magnetic field [T] for setting net poloidal current G. */
   B0?: number;
+  /** Optional cosine harmonics B0(phi) = sum_k B0Vals[k] cos(k nfp phi) for QI axis integral. */
+  B0Vals?: number[];
   /** Poloidal Fourier cutoff for single-valued current potential Phi. */
   mpolPhi?: number;
   /** Toroidal Fourier cutoff for single-valued current potential Phi. */
@@ -321,16 +323,65 @@ function potentialModes(nfp: number, mpol: number, ntor: number): { xm: Float64A
   return { xm, xnNfp };
 }
 
+/** Compute exact magnetic-axis integral oint B0(phi) dl [T*m] from VMEC axis Fourier harmonics. */
+export function computeAxisB0LineIntegral(
+  plasmaBoundary: VmecBoundaryData,
+  nfp: number,
+  B0: number,
+  B0Vals?: number[],
+  fallbackMeanR = 1.0
+): number {
+  const rc = plasmaBoundary.raxis_cc ?? [];
+  const zsNeg = plasmaBoundary.zaxis_cs ?? [];
+  if (rc.length === 0) {
+    return TWO_PI * fallbackMeanR * B0;
+  }
+  const nAxis = 256;
+  const period = TWO_PI / nfp;
+  const dPhi = period / nAxis;
+  let integralOnePeriod = 0.0;
+
+  for (let i = 0; i < nAxis; i++) {
+    const phi = i * dPhi;
+    let R = 0.0;
+    let dRdPhi = 0.0;
+    for (let k = 0; k < rc.length; k++) {
+      const ang = k * nfp * phi;
+      R += rc[k] * Math.cos(ang);
+      if (k > 0) dRdPhi -= rc[k] * (k * nfp) * Math.sin(ang);
+    }
+    let dZdPhi = 0.0;
+    for (let k = 1; k < zsNeg.length; k++) {
+      // VMEC ZAXIS_CS stores -zs[k], so Z(phi) = sum (-zaxis_cs[k]) * sin(k * nfp * phi)
+      const zsK = -zsNeg[k];
+      dZdPhi += zsK * (k * nfp) * Math.cos(k * nfp * phi);
+    }
+    let b0Phi = B0;
+    if (B0Vals && B0Vals.length > 0) {
+      b0Phi = 0.0;
+      for (let k = 0; k < B0Vals.length; k++) {
+        b0Phi += B0Vals[k] * Math.cos(k * nfp * phi);
+      }
+    }
+    const dlDphi = Math.hypot(dRdPhi, R, dZdPhi);
+    integralOnePeriod += b0Phi * dlDphi * dPhi;
+  }
+  return nfp * integralOnePeriod;
+}
+
 function operatorCacheKey(
   boundary: VmecBoundaryData,
   nfp: number,
   coilDistance: number,
   B0: number,
   mpolPhi: number,
-  ntorPhi: number
+  ntorPhi: number,
+  B0Vals?: number[]
 ): string {
   const firstModes = boundary.modes.slice(0, 8).map((m) => m.join(",")).join("|");
-  return `${nfp}:${boundary.r.toFixed(6)}:${boundary.modes.length}:${firstModes}:${coilDistance.toFixed(5)}:${B0.toFixed(5)}:${mpolPhi}:${ntorPhi}`;
+  const axKey = `${(boundary.raxis_cc ?? []).slice(0, 6).join(",")}/${(boundary.zaxis_cs ?? []).slice(0, 6).join(",")}`;
+  const b0Key = B0Vals ? B0Vals.map((v) => v.toFixed(5)).join(",") : B0.toFixed(5);
+  return `${nfp}:${boundary.r.toFixed(6)}:${boundary.modes.length}:${firstModes}:${axKey}:${coilDistance.toFixed(5)}:${b0Key}:${mpolPhi}:${ntorPhi}`;
 }
 
 function assembleOperators(
@@ -339,9 +390,10 @@ function assembleOperators(
   coilDistance: number,
   B0: number,
   mpolPhi: number,
-  ntorPhi: number
+  ntorPhi: number,
+  B0Vals?: number[]
 ): { ok: true; ops: CachedOperators } | { ok: false; reason: string } {
-  const key = operatorCacheKey(plasmaBoundary, nfp, coilDistance, B0, mpolPhi, ntorPhi);
+  const key = operatorCacheKey(plasmaBoundary, nfp, coilDistance, B0, mpolPhi, ntorPhi, B0Vals);
   if (lastOperatorCache && lastOperatorCache.key === key) {
     return { ok: true, ops: lastOperatorCache };
   }
@@ -363,9 +415,15 @@ function assembleOperators(
   const { xm, xnNfp } = potentialModes(nfp, mpolPhi, ntorPhi);
   const M = xm.length;
 
-  // Net poloidal current G = (axis length * B0) / mu_0 ~ 2*pi*R0*B0 / mu_0
-  const axisLenApprox = TWO_PI * pGrid.meanMajorRadius;
-  const netCurrentG = (axisLenApprox * B0) / MU0;
+  // Exact net poloidal current G = (oint B0 dl) / mu_0 integrated along the magnetic axis
+  const b0DlIntegral = computeAxisB0LineIntegral(
+    plasmaBoundary,
+    nfp,
+    B0,
+    B0Vals,
+    pGrid.meanMajorRadius
+  );
+  const netCurrentG = b0DlIntegral / MU0;
 
   // Angle-space cell sizes over one period (full torus has nfp copies)
   const cellW = (TWO_PI / nThetaW) * (TWO_PI / (nfp * nPhiW));
@@ -1130,7 +1188,7 @@ export function solveRegcoilCoils(input: CoilSolveInput): CoilSolveResult {
     plasmaGridNPhiPerPeriod: 0,
   });
 
-  const opRes = assembleOperators(input.plasmaBoundary, nfp, input.coilDistance, B0, mpolPhi, ntorPhi);
+  const opRes = assembleOperators(input.plasmaBoundary, nfp, input.coilDistance, B0, mpolPhi, ntorPhi, input.B0Vals);
   if (!opRes.ok) return empty(opRes.reason);
   const ops = opRes.ops;
   const M = ops.M;

@@ -541,7 +541,7 @@ export default function CatalogExplorer({ baseUrl }: CatalogExplorerProps) {
               { key: "beta", label: "beta (stored 2nd order)" },
               { key: "r_singularity", label: "r_singularity (m)" },
               { key: "max_elongation", label: "max_elongation" },
-              { key: "B20_variation", label: "B20_variation (T)" },
+              { key: "B20_variation", label: "B20_variation (T/m^2)" },
               { key: "DMerc_times_r2", label: "DMerc * r^2" },
               { key: "min_L_grad_B", label: "min_L_grad_B (m)" },
             ].map((item) => (

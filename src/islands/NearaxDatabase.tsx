@@ -433,7 +433,7 @@ export default function NearaxDatabase({ baseUrl }: NearaxDatabaseProps) {
                   </div>
                 </div>
                 <div className="stat-card">
-                  <div className="stat-label">B20 Variation (T)</div>
+                  <div className="stat-label">B20 Variation (T/m^2)</div>
                   <div className="stat-value">
                     {selected.metrics.B20_variation !== null
                       ? selected.metrics.B20_variation.toFixed(4)
@@ -455,13 +455,43 @@ export default function NearaxDatabase({ baseUrl }: NearaxDatabaseProps) {
               </div>
             )}
 
-            <div className="card">
-              <FluxSurface3D
-                mesh={mesh}
-                height={500}
-                title={`${selected.name} — ${selected.order.toUpperCase()} VMEC Surface (${selected.vmec_boundary.modes.length} Fourier modes)`}
-              />
-            </div>
+            {(() => {
+              const b = selected.vmec_boundary;
+              const maxErr =
+                b.max_reconstruction_error ??
+                Math.hypot(b.max_R_error ?? 0, b.max_Z_error ?? 0);
+              const relErr =
+                b.rel_reconstruction_error ?? (b.r > 0 ? maxErr / b.r : 0);
+              const highErr = relErr > 0.02;
+              return (
+                <>
+                  {highErr && (
+                    <div
+                      className="alert-banner"
+                      style={{
+                        borderLeftColor: "var(--warn)",
+                        background: "#fdf7ee",
+                        color: "#6b3b09",
+                      }}
+                    >
+                      <strong>High VMEC boundary truncation error:</strong> max surface error is{" "}
+                      <span className="mono">
+                        {(100 * relErr).toFixed(1)}% of r ({(1000 * maxErr).toFixed(2)} mm)
+                      </span>{" "}
+                      at r = {b.r.toFixed(3)} m with ({b.mpol}, {b.ntor}) modes. Use a smaller
+                      radius in NEARAX/VMEX for tight equilibrium solves.
+                    </div>
+                  )}
+                  <div className="card">
+                    <FluxSurface3D
+                      mesh={mesh}
+                      height={500}
+                      title={`${selected.name} — ${selected.order.toUpperCase()} VMEC Surface (${b.modes.length} modes · max fit err ${(100 * relErr).toFixed(2)}% of r)`}
+                    />
+                  </div>
+                </>
+              );
+            })()}
 
             <p style={{ margin: 0, fontSize: "0.78rem", color: "var(--ink-muted)" }}>
               Data license: {payload.license}. {payload.attribution}

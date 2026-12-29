@@ -5,6 +5,7 @@
 
 import type { BoozerHeatmap, FluxSurfaceMesh, NearAxisResult } from "./nearAxisMath";
 import type { NearAxisQiResult } from "./nearAxisQi";
+import type { NearAxisSecondOrderResult } from "./nearAxisSecondOrder";
 
 export interface VmecBoundaryData {
   r: number;
@@ -18,8 +19,40 @@ export interface VmecBoundaryData {
   zaxis_cs: number[];
   max_R_error?: number;
   max_Z_error?: number;
+  /** Maximum Euclidean surface reconstruction error hypot(dR, dZ) [m]. */
+  max_reconstruction_error?: number;
+  /** Relative surface reconstruction error max_reconstruction_error / r. */
+  rel_reconstruction_error?: number;
+  /** Whether Newton toroidal-angle inversion converged across all surface sample points. */
+  toroidal_angle_converged?: boolean;
   /** Compact modes: [m, n, rbc, zbs] for stellarator-symmetric or [m, n, rbc, zbs, rbs, zbc]. */
   modes: number[][];
+}
+
+/** Validate a fitted VMEC boundary against Newton convergence and relative reconstruction error tolerance. */
+export function validateVmecBoundary(
+  boundary: VmecBoundaryData,
+  maxRelError = 0.02
+): { ok: true } | { ok: false; reason: string } {
+  if (boundary.toroidal_angle_converged === false) {
+    return {
+      ok: false,
+      reason: `VMEC toroidal-angle inversion did not converge at r = ${boundary.r.toFixed(4)} m; reduce minor radius r.`,
+    };
+  }
+  const maxErr =
+    boundary.max_reconstruction_error ??
+    Math.hypot(boundary.max_R_error ?? 0, boundary.max_Z_error ?? 0);
+  const relErr =
+    boundary.rel_reconstruction_error ??
+    (boundary.r > 0 ? maxErr / boundary.r : Number.POSITIVE_INFINITY);
+  if (!Number.isFinite(relErr) || relErr > maxRelError) {
+    return {
+      ok: false,
+      reason: `VMEC boundary reconstruction error is ${(100 * relErr).toFixed(2)}% of r (${(1000 * maxErr).toFixed(2)} mm > ${(100 * maxRelError).toFixed(0)}% limit); reduce minor radius r.`,
+    };
+  }
+  return { ok: true };
 }
 
 export interface EvaluatedSurfaceGrid {
@@ -362,13 +395,15 @@ export function buildVmecFluxSurfaceMesh(
 }
 
 /**
- * Convert a live 1st-order TS near-axis solution (QS or smooth QI) at radius rEval
- * into a uniform-cylindrical VMEC Fourier boundary via Newton angle inversion + 2D DFT.
+ * Convert a live 1st-order or 2nd-order TS near-axis solution (QS or smooth QI) at radius rEval
+ * into a uniform-cylindrical VMEC Fourier boundary via periodic cubic interpolation,
+ * damped Newton cylindrical-angle inversion, 2D DFT, and explicit surface-error verification.
  */
 export function fitVmecBoundaryFromNearAxis(
   sol: NearAxisResult | NearAxisQiResult,
   rEval: number,
   options?: {
+    r2?: NearAxisSecondOrderResult | null;
     rc?: number[];
     zs?: number[];
     B0?: number;
@@ -382,45 +417,70 @@ export function fitVmecBoundaryFromNearAxis(
 ): VmecBoundaryData {
   const nfp = sol.nfp;
   const period = TWO_PI / nfp;
-  const mpol = options?.mpol ?? 6;
-  const ntor = options?.ntor ?? 10;
-  const nTheta = options?.nTheta ?? 32;
-  const nPhi = options?.nPhi ?? 32;
+  const mpol = options?.mpol ?? 8;
+  const ntor = options?.ntor ?? 14;
+  const nTheta = options?.nTheta ?? 40;
+  const nPhi = options?.nPhi ?? 40;
   const B0 = options?.B0 ?? 1.0;
   const I2 = options?.I2 ?? 0.0;
   const p2 = options?.p2 ?? 0.0;
 
   const isQi = "mode" in sol && sol.mode === "qi";
   const qiSol = isQi ? (sol as NearAxisQiResult) : null;
+  const r2Sol = !isQi && options?.r2 && options.r2.status === "ok" ? options.r2 : null;
   const nSrc = sol.nphi;
+  const r2Sq = rEval * rEval;
 
-  // Periodic cubic-linear interpolator on sol.phi
+  // Periodic Catmull-Rom cubic interpolation (C1 smooth, O(h^4) accurate, O(1) evaluation)
   const samplePeriodic = (arr: Float64Array, phiQuery: number): number => {
-    let q = phiQuery % period;
-    if (q < 0) q += period;
-    // Shift relative to sol.phi[0]
-    const rel = ((q - sol.phi[0]) % period + period) % period;
+    const rel = (((phiQuery - sol.phi[0]) % period) + period) % period;
     const u = (rel / period) * nSrc;
-    const i0 = Math.floor(u) % nSrc;
-    const i1 = (i0 + 1) % nSrc;
+    const i1 = Math.floor(u) % nSrc;
     const t = u - Math.floor(u);
-    return arr[i0] * (1.0 - t) + arr[i1] * t;
+    const i0 = (i1 - 1 + nSrc) % nSrc;
+    const i2 = (i1 + 1) % nSrc;
+    const i3 = (i1 + 2) % nSrc;
+    const p0 = arr[i0];
+    const p1 = arr[i1];
+    const p2v = arr[i2];
+    const p3 = arr[i3];
+    const t2 = t * t;
+    const t3 = t2 * t;
+    return (
+      0.5 *
+      (2.0 * p1 +
+        (-p0 + p2v) * t +
+        (2.0 * p0 - 5.0 * p1 + 4.0 * p2v - p3) * t2 +
+        (-p0 + 3.0 * p1 - 3.0 * p2v + p3) * t3)
+    );
   };
 
   // Sample unwrapped varphi for QI (varphi increases by period across one period)
   const sampleVarphi = (phiQuery: number): number => {
     if (!qiSol) return phiQuery;
-    let q = phiQuery % period;
-    if (q < 0) q += period;
-    const rel = ((q - sol.phi[0]) % period + period) % period;
+    const rel = (((phiQuery - sol.phi[0]) % period) + period) % period;
     const u = (rel / period) * nSrc;
-    const i0 = Math.floor(u) % nSrc;
-    const i1 = (i0 + 1) % nSrc;
+    const i1 = Math.floor(u) % nSrc;
     const t = u - Math.floor(u);
-    const v0 = qiSol.varphi[i0];
-    let v1 = qiSol.varphi[i1];
-    if (i1 < i0) v1 += period;
-    return v0 * (1.0 - t) + v1 * t;
+    const i0 = (i1 - 1 + nSrc) % nSrc;
+    const i2 = (i1 + 1) % nSrc;
+    const i3 = (i1 + 2) % nSrc;
+    let v0 = qiSol.varphi[i0];
+    const v1 = qiSol.varphi[i1];
+    let v2 = qiSol.varphi[i2];
+    let v3 = qiSol.varphi[i3];
+    if (i0 > i1) v0 -= period;
+    if (i2 < i1) v2 += period;
+    if (i3 < i2 || i3 < i1) v3 += period;
+    const t2 = t * t;
+    const t3 = t2 * t;
+    return (
+      0.5 *
+      (2.0 * v1 +
+        (-v0 + v2) * t +
+        (2.0 * v0 - 5.0 * v1 + 4.0 * v2 - v3) * t2 +
+        (-v0 + 3.0 * v1 - 3.0 * v2 + v3) * t3)
+    );
   };
 
   const evalCylPoint = (phi0: number, theta: number): { R: number; Z: number; phiCyl: number } => {
@@ -435,6 +495,8 @@ export function fitVmecBoundaryFromNearAxis(
 
     let X: number;
     let Y: number;
+    let Zt = 0.0;
+
     if (qiSol) {
       const vp = sampleVarphi(phi0);
       const helical = theta - (qiSol.iota - qiSol.iotaN) * vp;
@@ -443,48 +505,92 @@ export function fitVmecBoundaryFromNearAxis(
       X = rEval * (samplePeriodic(qiSol.X1c, phi0) * c + samplePeriodic(qiSol.X1s, phi0) * s);
       Y = rEval * (samplePeriodic(qiSol.Y1c, phi0) * c + samplePeriodic(qiSol.Y1s, phi0) * s);
     } else {
-      // Untwist QS helical angle theta -> vartheta = theta - helicity * phi0 (note sol.helicity = N = H*nfp in nearAxisMath)
+      // Untwist QS helical angle theta -> vartheta = theta - helicity * phi0
       const vartheta = theta - sol.helicity * phi0;
-      const c = Math.cos(vartheta);
-      const s = Math.sin(vartheta);
-      X = rEval * samplePeriodic(sol.X1c, phi0) * c;
-      Y = rEval * (samplePeriodic(sol.Y1c, phi0) * c + samplePeriodic(sol.Y1s, phi0) * s);
+      const c1 = Math.cos(vartheta);
+      const s1 = Math.sin(vartheta);
+      X = rEval * samplePeriodic(sol.X1c, phi0) * c1;
+      Y = rEval * (samplePeriodic(sol.Y1c, phi0) * c1 + samplePeriodic(sol.Y1s, phi0) * s1);
+      if (r2Sol) {
+        const c2 = Math.cos(2.0 * vartheta);
+        const s2 = Math.sin(2.0 * vartheta);
+        X +=
+          r2Sq *
+          (samplePeriodic(r2Sol.X20, phi0) +
+            samplePeriodic(r2Sol.X2c, phi0) * c2 +
+            samplePeriodic(r2Sol.X2s, phi0) * s2);
+        Y +=
+          r2Sq *
+          (samplePeriodic(r2Sol.Y20, phi0) +
+            samplePeriodic(r2Sol.Y2c, phi0) * c2 +
+            samplePeriodic(r2Sol.Y2s, phi0) * s2);
+        Zt =
+          r2Sq *
+          (samplePeriodic(r2Sol.Z20, phi0) +
+            samplePeriodic(r2Sol.Z2c, phi0) * c2 +
+            samplePeriodic(r2Sol.Z2s, phi0) * s2);
+      }
     }
 
-    const dR = X * nR + Y * bR;
-    const dP = X * nP + Y * bP;
-    const dZ = X * nZ + Y * bZ;
+    let dR = X * nR + Y * bR;
+    let dP = X * nP + Y * bP;
+    let dZ = X * nZ + Y * bZ;
+    if (Zt !== 0.0) {
+      dR += Zt * samplePeriodic(sol.tangentR, phi0);
+      dP += Zt * samplePeriodic(sol.tangentPhi, phi0);
+      dZ += Zt * samplePeriodic(sol.tangentZ, phi0);
+    }
+
     const Rloc = R0 + dR;
     const R = Math.hypot(Rloc, dP);
     const dPhi = Math.atan2(dP, Rloc);
     return { R, Z: Z0 + dZ, phiCyl: phi0 + dPhi };
   };
 
-  // Sample (R, Z) on uniform cylindrical (theta, phi_target) via Newton inversion of phiCyl(phi0) = phi_target
+  // Sample (R, Z) on uniform cylindrical (theta, phi_target) via damped Newton inversion of phiCyl(phi0) = phi_target
   const Rgrid = new Float64Array(nTheta * nPhi);
   const Zgrid = new Float64Array(nTheta * nPhi);
-  const eps = 1e-5;
+  const eps = 1e-6;
+  let maxNewtonResidual = 0.0;
+  let toroidalAngleConverged = true;
 
   for (let ip = 0; ip < nPhi; ip++) {
     const phiTarget = (period * ip) / nPhi;
     for (let it = 0; it < nTheta; it++) {
       const theta = (TWO_PI * it) / nTheta;
       let phi0 = phiTarget;
-      for (let iter = 0; iter < 6; iter++) {
+      let residual = Number.POSITIVE_INFINITY;
+      for (let iter = 0; iter < 14; iter++) {
         const pt = evalCylPoint(phi0, theta);
         let diff = pt.phiCyl - phiTarget;
         while (diff > Math.PI) diff -= TWO_PI;
         while (diff < -Math.PI) diff += TWO_PI;
-        if (Math.abs(diff) < 1e-11) break;
+        residual = Math.abs(diff);
+        if (residual < 1e-11) break;
         const ptPlus = evalCylPoint(phi0 + eps, theta);
-        let dPhi = ptPlus.phiCyl - pt.phiCyl;
+        const ptMinus = evalCylPoint(phi0 - eps, theta);
+        let dPhi = ptPlus.phiCyl - ptMinus.phiCyl;
         while (dPhi > Math.PI) dPhi -= TWO_PI;
         while (dPhi < -Math.PI) dPhi += TWO_PI;
-        const deriv = dPhi / eps;
-        if (Math.abs(deriv) < 1e-4) break;
-        phi0 -= diff / deriv;
+        const deriv = dPhi / (2.0 * eps);
+        if (!Number.isFinite(deriv) || deriv <= 1e-4) {
+          toroidalAngleConverged = false;
+          break;
+        }
+        let step = diff / deriv;
+        const maxStep = 0.35 * period;
+        if (Math.abs(step) > maxStep) step = Math.sign(step) * maxStep;
+        phi0 -= step;
       }
       const finalPt = evalCylPoint(phi0, theta);
+      let finalDiff = finalPt.phiCyl - phiTarget;
+      while (finalDiff > Math.PI) finalDiff -= TWO_PI;
+      while (finalDiff < -Math.PI) finalDiff += TWO_PI;
+      const absDiff = Math.abs(finalDiff);
+      if (absDiff > maxNewtonResidual) maxNewtonResidual = absDiff;
+      if (!Number.isFinite(absDiff) || absDiff > 1e-6 || !Number.isFinite(finalPt.R) || finalPt.R <= 0) {
+        toroidalAngleConverged = false;
+      }
       Rgrid[it * nPhi + ip] = finalPt.R;
       Zgrid[it * nPhi + ip] = finalPt.Z;
     }
@@ -518,6 +624,32 @@ export function fitVmecBoundaryFromNearAxis(
     }
   }
 
+  // Measure actual surface reconstruction error against the sampled (Rgrid, Zgrid) surface
+  let maxRErr = 0.0;
+  let maxZErr = 0.0;
+  let maxReconErr = 0.0;
+  for (let it = 0; it < nTheta; it++) {
+    const t = (TWO_PI * it) / nTheta;
+    for (let ip = 0; ip < nPhi; ip++) {
+      const p = (period * ip) / nPhi;
+      let rFit = 0.0;
+      let zFit = 0.0;
+      for (let k = 0; k < modes.length; k++) {
+        const row = modes[k];
+        const ang = row[0] * t - row[1] * nfp * p;
+        rFit += row[2] * Math.cos(ang);
+        zFit += row[3] * Math.sin(ang);
+      }
+      const idx = it * nPhi + ip;
+      const dR = Math.abs(Rgrid[idx] - rFit);
+      const dZ = Math.abs(Zgrid[idx] - zFit);
+      const dE = Math.hypot(dR, dZ);
+      if (dR > maxRErr) maxRErr = dR;
+      if (dZ > maxZErr) maxZErr = dZ;
+      if (dE > maxReconErr) maxReconErr = dE;
+    }
+  }
+
   const rcUse = qiSol ? qiSol.effectiveRc : (options?.rc ?? [1.0]);
   const zsUse = qiSol ? qiSol.effectiveZs : (options?.zs ?? [0.0]);
   const phiedge = Math.PI * B0 * rEval * rEval;
@@ -534,6 +666,11 @@ export function fitVmecBoundaryFromNearAxis(
     pressure_axis: pressureAxis,
     raxis_cc: rcUse.map((v) => Number(v.toFixed(8))),
     zaxis_cs: zsUse.map((v) => Number((-v).toFixed(8))),
+    max_R_error: maxRErr,
+    max_Z_error: maxZErr,
+    max_reconstruction_error: maxReconErr,
+    rel_reconstruction_error: rEval > 0 ? maxReconErr / rEval : Number.POSITIVE_INFINITY,
+    toroidal_angle_converged: toroidalAngleConverged && maxNewtonResidual < 1e-6,
     modes,
   };
 }

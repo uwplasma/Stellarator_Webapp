@@ -536,7 +536,7 @@ export function solveNearAxis(input: NearAxisInput): NearAxisResult {
     if (lgb < minLGradB) minLGradB = lgb;
   }
 
-  const geometricMaxRadius = Math.max(0.025, Math.min(0.25, geoMaxR));
+  const geometricMaxRadius = Math.max(1e-4, Math.min(0.25, geoMaxR));
 
   return {
     status: "ok",

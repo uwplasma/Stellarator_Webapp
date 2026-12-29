@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import type { CoilFilament } from "../lib/coilSolver";
+import { buildFieldJetTargetFromNearAxis } from "../lib/fieldJetCoilSolver";
 import type { BoozerHeatmap } from "../lib/nearAxisMath";
+import { solveNearAxis } from "../lib/nearAxisMath";
+import { solveNearAxisQi } from "../lib/nearAxisQi";
 import { buildVmecFluxSurfaceMesh } from "../lib/vmecSurface";
 import type { NearaxDatabaseEntry } from "../lib/wave2Exports";
 import FluxSurface3D from "./FluxSurface3D";
@@ -10,9 +13,9 @@ interface HeroStellarator3DProps {
 }
 
 const HERO_CHOICES = [
-  { slug: "precise-qh", label: "Precise QH (nfp = 4)", nHp: 3, dist: 0.22 },
-  { slug: "precise-qa", label: "Precise QA (nfp = 2)", nHp: 4, dist: 0.25 },
-  { slug: "qi-nfp2-smooth", label: "Smooth QI (nfp = 2)", nHp: 4, dist: 0.22 },
+  { slug: "precise-qa", label: "Precise QA (nfp = 2)", nHp: 4, radius: 0.34, kMax: 5.5 },
+  { slug: "precise-qh", label: "Precise QH (nfp = 4)", nHp: 3, radius: 0.30, kMax: 6.0 },
+  { slug: "qi-nfp2-smooth", label: "Smooth QI (nfp = 2)", nHp: 4, radius: 0.32, kMax: 6.0 },
 ];
 
 export default function HeroStellarator3D({ baseUrl }: HeroStellarator3DProps) {
@@ -57,10 +60,61 @@ export default function HeroStellarator3D({ baseUrl }: HeroStellarator3DProps) {
   useEffect(() => {
     if (!activeEntry) return;
     let active = true;
+    setCoils(null);
+
+    const target = (() => {
+      if (activeEntry.mode === "qi") {
+        const sol = solveNearAxisQi({
+          nfp: activeEntry.nfp,
+          rc: activeEntry.inputs.rc,
+          zs: activeEntry.inputs.zs,
+          B0_vals: activeEntry.inputs.B0_vals ?? [1.0, 0.14],
+          d_over_curvature: activeEntry.inputs.d_over_curvature ?? 0.6,
+          d_svals: activeEntry.inputs.d_svals ?? [0.0],
+          omn_method: activeEntry.inputs.omn_method ?? "simple-fourier",
+          k_buffer: activeEntry.inputs.k_buffer ?? 4,
+          p_buffer: activeEntry.inputs.p_buffer ?? 5,
+          delta: activeEntry.inputs.delta,
+          nphi: 51,
+        });
+        if (sol.status !== "ok") return null;
+        return buildFieldJetTargetFromNearAxis(sol, {
+          name: activeEntry.name,
+          slug: activeEntry.slug,
+          I2: activeEntry.inputs.I2 ?? 0.0,
+          plasmaRadius: activeEntry.metrics.eval_radius,
+          nEval: 18,
+        });
+      }
+      const sol = solveNearAxis({
+        nfp: activeEntry.nfp,
+        rc: activeEntry.inputs.rc,
+        zs: activeEntry.inputs.zs,
+        etabar: activeEntry.inputs.etabar ?? 1.0,
+        B0: activeEntry.inputs.B0 ?? 1.0,
+        I2: activeEntry.inputs.I2 ?? 0.0,
+        nphi: 51,
+      });
+      if (sol.status !== "ok") return null;
+      return buildFieldJetTargetFromNearAxis(sol, {
+        name: activeEntry.name,
+        slug: activeEntry.slug,
+        B0: activeEntry.inputs.B0 ?? 1.0,
+        etabar: activeEntry.inputs.etabar ?? 1.0,
+        I2: activeEntry.inputs.I2 ?? 0.0,
+        plasmaRadius: activeEntry.metrics.eval_radius,
+        nEval: 18,
+      });
+    })();
+
+    if (!target) return;
+
     const worker = new Worker(new URL("../workers/coilSolver.worker.ts", import.meta.url), {
       type: "module",
     });
-    worker.onmessage = (ev: MessageEvent<{ result?: { status?: string; coils?: CoilFilament[] } }>) => {
+    worker.onmessage = (
+      ev: MessageEvent<{ result?: { status?: string; coils?: CoilFilament[] } }>
+    ) => {
       if (!active) return;
       if (ev.data.result?.status === "ok" && ev.data.result.coils) {
         setCoils(ev.data.result.coils);
@@ -69,23 +123,23 @@ export default function HeroStellarator3D({ baseUrl }: HeroStellarator3DProps) {
     };
     worker.postMessage({
       requestId: 1,
-      input: {
-        plasmaBoundary: activeEntry.vmec_boundary,
-        nfp: activeEntry.nfp,
-        coilDistance: choice.dist,
+      method: "field-jet",
+      fieldJetInput: {
+        target,
         coilsPerHalfPeriod: choice.nHp,
-        lambda: 1e-16,
-        B0: activeEntry.inputs.B0 ?? 1.0,
-        mpolPhi: 4,
-        ntorPhi: 4,
-        nSegments: 64,
+        coilRadius: choice.radius,
+        fourierOrder: 4,
+        maxCurvatureTarget: choice.kMax,
+        curvatureWeight: 0.9,
+        clearanceWeight: 1.2,
+        maxIterations: 180,
       },
     });
     return () => {
       active = false;
       worker.terminate();
     };
-  }, [activeEntry, choice.dist, choice.nHp]);
+  }, [activeEntry, choice.nHp, choice.radius, choice.kMax]);
 
   return (
     <div>

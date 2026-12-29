@@ -102,8 +102,8 @@ export default function DiagnosticChart({
     yUnit = "T";
   } else if (effectiveKey === "B20" && series.r2) {
     curves = [{ values: series.r2.B20, color: "#c5050c", label: "B20(phi)" }];
-    refLine = { value: series.r2.B20_mean, label: `mean ${series.r2.B20_mean.toFixed(3)} T` };
-    yUnit = "T";
+    refLine = { value: series.r2.B20_mean, label: `mean ${series.r2.B20_mean.toFixed(3)} T/m^2` };
+    yUnit = "T/m^2";
   } else if (effectiveKey === "r_sing" && series.r2) {
     curves = [{ values: series.r2.r_singularity_vs_varphi, color: "#1d3e6a", label: "r_sing(phi)" }];
     if (activeRadius !== undefined) {

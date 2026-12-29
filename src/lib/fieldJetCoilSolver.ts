@@ -3,9 +3,9 @@
  *
  * Optimizes stellarator-symmetric modular filament coils (Fourier curves expanded by nfp and
  * stellarator symmetry, matching uwplasma/ESSOS optimize_coils_for_nearaxis.py) directly around
- * a near-axis magnetic axis so the coils' on-axis magnetic field B_coils(phi) and field gradient
- * grad B_coils(phi) match the near-axis target field jet (B_ext, grad B_ext), subject to smooth
- * max-curvature, length, and coil-coil / coil-plasma clearance penalties.
+ * a vacuum (I2 = 0) near-axis magnetic axis so the coils' on-axis magnetic field B_coils(phi)
+ * and field gradient grad B_coils(phi) match the vacuum on-axis field (B_0, grad B_0), subject
+ * to smooth max-curvature, length, and coil-coil / coil-plasma clearance penalties.
  */
 
 import type { CoilFilament } from "./coilSolver";
@@ -29,10 +29,12 @@ export interface NearAxisFieldJetTarget {
   axisNormals: Float64Array;
   /** Flat (nEval * 3) Cartesian axis binormal unit vectors. */
   axisBinormals: Float64Array;
-  /** Flat (nEval * 3) target external B on axis [T]. */
+  /** Flat (nEval * 3) target vacuum B_0 on axis [T]. */
   BTarget: Float64Array;
-  /** Flat (nEval * 9) target external grad B on axis [T/m], row-major [comp][deriv]. */
+  /** Flat (nEval * 9) target vacuum grad B_0 on axis [T/m], row-major [comp][deriv]. */
   gradBTarget: Float64Array;
+  /** On-axis toroidal current coefficient I2 [T/m]; filament optimization requires vacuum I2 = 0. */
+  I2?: number;
   /** Plasma minor radius [m]. */
   plasmaRadius: number;
   /** Optional plasma VMEC boundary for discrete B.n/|B| and coil-plasma clearance checks. */
@@ -62,6 +64,10 @@ export interface FieldJetCoilInput {
 export interface FieldJetCoilResult {
   status: "ok" | "infeasible";
   reason?: string;
+  /** True only when optimizer met quality and clearance thresholds cleanly. */
+  converged: boolean;
+  /** Plain-language quality/clearance warnings when thresholds are exceeded. */
+  warnings: string[];
   nfp: number;
   coilsPerHalfPeriod: number;
   totalCoils: number;
@@ -121,6 +127,7 @@ export function buildFieldJetTargetFromNearAxis(
     slug: string;
     B0?: number;
     etabar?: number;
+    I2?: number;
     plasmaRadius: number;
     plasmaBoundary?: VmecBoundaryData;
     nEval?: number;
@@ -131,56 +138,15 @@ export function buildFieldJetTargetFromNearAxis(
   const isQi = "mode" in sol && sol.mode === "qi";
   const qiSol = isQi ? (sol as NearAxisQiResult) : null;
   const B0Ref = qiSol ? qiSol.B0Profile[0] : (options.B0 ?? 1.0);
+  const I2Val = options.I2 ?? 0.0;
 
-  // Compute full-grid B_axis and grad_B_axis
+  // Use exact Cartesian B_axis and grad_B_axis matching NEARAX first_order.py for both QS and QI
   let BFull: Float64Array;
   let gradBFull: Float64Array;
 
   if (qiSol) {
-    // Assemble exact QI Cartesian B_axis and grad_B_axis (matching NEARAX first_order.py)
-    BFull = new Float64Array(nSrc * 3);
-    gradBFull = new Float64Array(nSrc * 9);
-    for (let i = 0; i < nSrc; i++) {
-      const cp = Math.cos(qiSol.phi[i]);
-      const sp = Math.sin(qiSol.phi[i]);
-      const tX = qiSol.tangentR[i] * cp - qiSol.tangentPhi[i] * sp;
-      const tY = qiSol.tangentR[i] * sp + qiSol.tangentPhi[i] * cp;
-      const tZ = qiSol.tangentZ[i];
-      const nX = qiSol.normalR[i] * cp - qiSol.normalPhi[i] * sp;
-      const nY = qiSol.normalR[i] * sp + qiSol.normalPhi[i] * cp;
-      const nZ = qiSol.normalZ[i];
-      const bX = qiSol.binormalR[i] * cp - qiSol.binormalPhi[i] * sp;
-      const bY = qiSol.binormalR[i] * sp + qiSol.binormalPhi[i] * cp;
-      const bZ = qiSol.binormalZ[i];
-
-      const B0i = qiSol.B0Profile[i];
-      BFull[i * 3] = B0i * tX;
-      BFull[i * 3 + 1] = B0i * tY;
-      BFull[i * 3 + 2] = B0i * tZ;
-
-      // Approximate leading symmetric grad B from curvature + B0'(l) + torsion for QI target
-      const ip = (i + 1) % nSrc;
-      const im = (i - 1 + nSrc) % nSrc;
-      const dPhi = (TWO_PI / qiSol.nfp) / nSrc;
-      const dB0dl = (qiSol.B0Profile[ip] - qiSol.B0Profile[im]) / (2.0 * dPhi * qiSol.d_l_d_phi[i]);
-      const tn = B0i * qiSol.curvature[i];
-      const tt = dB0dl;
-      const nn = -0.5 * tt;
-      const bb = -0.5 * tt;
-      const t = [tX, tY, tZ];
-      const nv = [nX, nY, nZ];
-      const bv = [bX, bY, bZ];
-      const base = i * 9;
-      for (let r = 0; r < 3; r++) {
-        for (let c = 0; c < 3; c++) {
-          gradBFull[base + r * 3 + c] =
-            nn * nv[c] * nv[r] +
-            bb * bv[c] * bv[r] +
-            tn * (t[c] * nv[r] + nv[c] * t[r]) +
-            tt * t[c] * t[r];
-        }
-      }
-    }
+    BFull = qiSol.B_axis;
+    gradBFull = qiSol.grad_B_axis;
   } else {
     const jet = computeAxisFieldJetQs(sol, {
       rc: [1.0],
@@ -188,6 +154,7 @@ export function buildFieldJetTargetFromNearAxis(
       nfp: sol.nfp,
       etabar: options.etabar ?? 1.0,
       B0: B0Ref,
+      I2: I2Val,
     });
     BFull = jet.B_axis;
     gradBFull = jet.grad_B_axis;
@@ -240,6 +207,7 @@ export function buildFieldJetTargetFromNearAxis(
     axisBinormals,
     BTarget,
     gradBTarget,
+    I2: I2Val,
     plasmaRadius: options.plasmaRadius,
     plasmaBoundary: options.plasmaBoundary,
   };
@@ -260,7 +228,45 @@ export function solveFieldJetCoils(input: FieldJetCoilInput): FieldJetCoilResult
   const wCurv = Math.max(0.0, input.curvatureWeight);
   const wClear = Math.max(0.0, input.clearanceWeight);
   const wGradB = input.gradBWeight ?? 0.35;
-  const maxIter = input.maxIterations ?? 45;
+  const maxIter = Math.max(20, Math.min(600, input.maxIterations ?? 260));
+
+  // Vacuum-only guard: near-axis vacuum on-axis field (B_0, grad B_0) equals total field only when I2 = 0
+  if (Math.abs(target.I2 ?? 0.0) > 1e-10) {
+    return {
+      status: "infeasible",
+      reason: `Near-axis vacuum field-jet filament optimization requires zero on-axis toroidal current (I2 = 0), but this configuration has I2 = ${(target.I2 ?? 0).toPrecision(4)}. Switch to Winding-Surface (REGCOIL) mode or choose a vacuum stellarator.`,
+      converged: false,
+      warnings: ["Finite-current equilibrium (I2 != 0): vacuum field-jet mode unavailable."],
+      nfp,
+      coilsPerHalfPeriod: nBase,
+      totalCoils: 2 * nfp * nBase,
+      fourierOrder: M,
+      coilRadius,
+      maxCurvatureTarget: kappaMax,
+      initialBRelError: Number.NaN,
+      finalBRelError: Number.NaN,
+      initialGradBRelError: Number.NaN,
+      finalGradBRelError: Number.NaN,
+      finalJetError: Number.NaN,
+      plasmaBnOverB: null,
+      maxCurvature: Number.NaN,
+      meanCoilLength: Number.NaN,
+      minCoilPlasmaDistance: Number.NaN,
+      minCoilCoilDistance: Number.NaN,
+      coilCurrentA: 0,
+      iterations: 0,
+      runtimeMs: performance.now() - t0,
+      phiAxis: new Float64Array(0),
+      bTargetMag: new Float64Array(0),
+      bInitialMag: new Float64Array(0),
+      bOptimizedMag: new Float64Array(0),
+      baseCoilCurvatures: [],
+      coils: [],
+      plasmaBnOverBGrid: new Float32Array(0),
+      plasmaGridNTheta: 0,
+      plasmaGridNPhiPerPeriod: 0,
+    };
+  }
 
   const nEval = target.phi.length;
   const nSeg = 32; // quadrature segments during optimization
@@ -840,11 +846,16 @@ export function solveFieldJetCoils(input: FieldJetCoilInput): FieldJetCoilResult
   let curBRel = initEval.bRelErr;
   let curGradBRel = initEval.gradBRelErr;
   let itersDone = 0;
+  let lbfgsConverged = false;
+  let staleCount = 0;
 
   for (let iter = 0; iter < maxIter; iter++) {
     let gNorm2 = 0.0;
     for (let i = 0; i < nDofs; i++) gNorm2 += g[i] * g[i];
-    if (gNorm2 < 1e-12) break;
+    if (gNorm2 < 1e-12) {
+      lbfgsConverged = true;
+      break;
+    }
 
     // Two-loop L-BFGS recursion
     qVec.set(g);
@@ -930,12 +941,26 @@ export function solveFieldJetCoils(input: FieldJetCoilInput): FieldJetCoilResult
       rhoHist.push(1.0 / sy);
     }
 
+    const relDrop = (curLoss - trialEval.loss) / Math.max(curLoss, 1e-12);
     x.set(xTrial);
     g.set(gTrial);
     curLoss = trialEval.loss;
     curBRel = trialEval.bRelErr;
     curGradBRel = trialEval.gradBRelErr;
     itersDone = iter + 1;
+
+    if (relDrop < 1e-5) {
+      staleCount++;
+      if (staleCount >= 12 && curBRel < 0.008 && curGradBRel < 0.08) {
+        lbfgsConverged = true;
+        break;
+      }
+      if (staleCount >= 25) {
+        break;
+      }
+    } else {
+      staleCount = 0;
+    }
   }
 
   // Re-evaluate final solution to populate BPred cleanly
@@ -1125,8 +1150,39 @@ export function solveFieldJetCoils(input: FieldJetCoilInput): FieldJetCoilResult
     minCpDist = Math.max(0, Math.sqrt(minAx2) - target.plasmaRadius);
   }
 
+  const minCcDist = Math.sqrt(minCcD2);
+  const warnings: string[] = [];
+  if (curBRel > 0.03) {
+    warnings.push(
+      `On-axis |B| error ${(100 * curBRel).toFixed(2)}% exceeds 3% target; try more coils/hp or higher Fourier order.`
+    );
+  }
+  if (curGradBRel > 0.15) {
+    warnings.push(
+      `On-axis grad B error ${(100 * curGradBRel).toFixed(1)}% exceeds 15% target.`
+    );
+  }
+  if (plasmaBnOverB !== null && plasmaBnOverB > 0.05) {
+    warnings.push(
+      `Plasma surface <|B.n|>/<|B|> = ${(100 * plasmaBnOverB).toFixed(2)}% exceeds 5% target.`
+    );
+  }
+  if (minCcDist < 0.05) {
+    warnings.push(
+      `Minimum coil-to-coil gap ${(1000 * minCcDist).toFixed(1)} mm is below 50 mm; increase clearance weight or reduce coils/hp.`
+    );
+  }
+  if (minCpDist < 0.05) {
+    warnings.push(
+      `Minimum coil-to-plasma gap ${(1000 * minCpDist).toFixed(1)} mm is below 50 mm; increase coil radius.`
+    );
+  }
+  const converged = warnings.length === 0 && (lbfgsConverged || (curBRel <= 0.03 && curGradBRel <= 0.15));
+
   return {
     status: "ok",
+    converged,
+    warnings,
     nfp,
     coilsPerHalfPeriod: nBase,
     totalCoils,
@@ -1142,7 +1198,7 @@ export function solveFieldJetCoils(input: FieldJetCoilInput): FieldJetCoilResult
     maxCurvature: maxCurv,
     meanCoilLength: lenSum / totalCoils,
     minCoilPlasmaDistance: minCpDist,
-    minCoilCoilDistance: Math.sqrt(minCcD2),
+    minCoilCoilDistance: minCcDist,
     coilCurrentA: finalCurrentA,
     iterations: itersDone,
     runtimeMs: performance.now() - t0,
