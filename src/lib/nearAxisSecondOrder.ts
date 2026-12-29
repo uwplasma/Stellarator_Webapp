@@ -197,6 +197,16 @@ export function solveNearAxisSecondOrder(
   const p2 = input.p2 ?? 0.0;
   const B2c = input.B2c ?? 0.0;
   const B2s = input.B2s ?? 0.0;
+  if (input.sigma0 !== undefined && (!Number.isFinite(input.sigma0) || Math.abs(input.sigma0) > 1e-12)) {
+    return emptyR2(
+      "Non-zero sigma0 breaks stellarator symmetry and is not supported by the stellarator-symmetric 2nd-order QS solver."
+    );
+  }
+  if (!Number.isFinite(B2s) || Math.abs(B2s) > 1e-12) {
+    return emptyR2(
+      "Non-zero B2s breaks stellarator symmetry and is not supported by the stellarator-symmetric 2nd-order QS solver."
+    );
+  }
   const sG = 1.0;
   const spsi = 1.0;
   const Bbar = spsi * B0;

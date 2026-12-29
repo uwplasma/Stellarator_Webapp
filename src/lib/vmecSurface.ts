@@ -40,16 +40,22 @@ export function validateVmecBoundary(
       reason: `VMEC toroidal-angle inversion did not converge at r = ${boundary.r.toFixed(4)} m; reduce minor radius r.`,
     };
   }
-  const maxErr =
-    boundary.max_reconstruction_error ??
-    Math.hypot(boundary.max_R_error ?? 0, boundary.max_Z_error ?? 0);
+  const hasPointwise =
+    boundary.max_reconstruction_error !== undefined &&
+    Number.isFinite(boundary.max_reconstruction_error);
+  const maxErr = hasPointwise
+    ? (boundary.max_reconstruction_error as number)
+    : Math.hypot(boundary.max_R_error ?? 0, boundary.max_Z_error ?? 0);
   const relErr =
     boundary.rel_reconstruction_error ??
     (boundary.r > 0 ? maxErr / boundary.r : Number.POSITIVE_INFINITY);
   if (!Number.isFinite(relErr) || relErr > maxRelError) {
+    const errLabel = hasPointwise
+      ? "pointwise surface error"
+      : "upper-bound surface error <= hypot(max_R_error, max_Z_error)";
     return {
       ok: false,
-      reason: `VMEC boundary reconstruction error is ${(100 * relErr).toFixed(2)}% of r (${(1000 * maxErr).toFixed(2)} mm > ${(100 * maxRelError).toFixed(0)}% limit); reduce minor radius r.`,
+      reason: `VMEC boundary ${errLabel} is ${(100 * relErr).toFixed(2)}% of r (${(1000 * maxErr).toFixed(2)} mm > ${(100 * maxRelError).toFixed(0)}% limit). Reduce minor radius r or increase Fourier modes.`,
     };
   }
   return { ok: true };
@@ -417,10 +423,10 @@ export function fitVmecBoundaryFromNearAxis(
 ): VmecBoundaryData {
   const nfp = sol.nfp;
   const period = TWO_PI / nfp;
-  const mpol = options?.mpol ?? 8;
-  const ntor = options?.ntor ?? 14;
-  const nTheta = options?.nTheta ?? 40;
-  const nPhi = options?.nPhi ?? 40;
+  const mpol = options?.mpol ?? 12;
+  const ntor = options?.ntor ?? 30;
+  const nTheta = options?.nTheta ?? 36;
+  const nPhi = options?.nPhi ?? 68;
   const B0 = options?.B0 ?? 1.0;
   const I2 = options?.I2 ?? 0.0;
   const p2 = options?.p2 ?? 0.0;

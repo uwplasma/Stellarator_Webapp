@@ -8,7 +8,11 @@ import {
 } from "../lib/fieldJetCoilSolver";
 import { solveNearAxis, type BoozerHeatmap } from "../lib/nearAxisMath";
 import { solveNearAxisQi } from "../lib/nearAxisQi";
-import { buildVmecFluxSurfaceMesh, type VmecBoundaryData } from "../lib/vmecSurface";
+import {
+  buildVmecFluxSurfaceMesh,
+  validateVmecBoundary,
+  type VmecBoundaryData,
+} from "../lib/vmecSurface";
 import { triggerTextDownload } from "../lib/exportFormats";
 import {
   selectCurrentCoilResult,
@@ -48,7 +52,9 @@ interface SavedBuilderSurface {
   nfp: number;
   B0: number;
   B0Vals?: number[];
+  G0?: number;
   I2?: number;
+  p2?: number;
   boundary: VmecBoundaryData;
   scriptSpec?: NearaxScriptSpec;
   fieldJetTarget?: SerializedFieldJet | null;
@@ -80,6 +86,7 @@ function entryToFieldJetTarget(e: NearaxDatabaseEntry): NearAxisFieldJetTarget |
       name: e.name,
       slug: e.slug,
       I2: e.inputs.I2 ?? 0.0,
+      p2: e.inputs.p2 ?? 0.0,
       plasmaRadius: e.metrics.eval_radius,
       plasmaBoundary: e.vmec_boundary,
       nEval: 18,
@@ -101,6 +108,7 @@ function entryToFieldJetTarget(e: NearaxDatabaseEntry): NearAxisFieldJetTarget |
     B0: e.inputs.B0 ?? 1.0,
     etabar: e.inputs.etabar ?? 1.0,
     I2: e.inputs.I2 ?? 0.0,
+    p2: e.inputs.p2 ?? 0.0,
     plasmaRadius: e.metrics.eval_radius,
     plasmaBoundary: e.vmec_boundary,
     nEval: 18,
@@ -131,6 +139,8 @@ function entryToSpec(e: NearaxDatabaseEntry): NearaxScriptSpec {
     k_buffer: e.inputs.k_buffer,
     p_buffer: e.inputs.p_buffer,
     delta: e.inputs.delta,
+    vmecMpol: e.vmec_boundary.mpol,
+    vmecNtor: e.vmec_boundary.ntor,
   };
 }
 
@@ -363,6 +373,7 @@ export default function CoilSolverStudio({ baseUrl }: CoilSolverStudioProps) {
           BTarget: Float64Array.from(s.BTarget),
           gradBTarget: Float64Array.from(s.gradBTarget),
           I2: builderSurface.I2 ?? builderSurface.scriptSpec?.I2 ?? 0.0,
+          p2: builderSurface.p2 ?? builderSurface.scriptSpec?.p2 ?? 0.0,
           plasmaRadius: s.plasmaRadius,
           plasmaBoundary: builderSurface.boundary,
         };
@@ -373,7 +384,9 @@ export default function CoilSolverStudio({ baseUrl }: CoilSolverStudioProps) {
         nfp: builderSurface.nfp,
         B0: builderSurface.B0,
         B0Vals: builderSurface.B0Vals ?? builderSurface.scriptSpec?.B0_vals,
+        axisG0: builderSurface.G0,
         I2: builderSurface.I2 ?? builderSurface.scriptSpec?.I2 ?? 0.0,
+        p2: builderSurface.p2 ?? builderSurface.scriptSpec?.p2 ?? 0.0,
         boundary: builderSurface.boundary,
         boozer: null as BoozerHeatmap | null,
         fieldJetTarget: fj,
@@ -395,7 +408,9 @@ export default function CoilSolverStudio({ baseUrl }: CoilSolverStudioProps) {
       nfp: found.nfp,
       B0: found.inputs.B0 ?? found.inputs.B0_vals?.[0] ?? 1.0,
       B0Vals: found.inputs.B0_vals,
+      axisG0: found.metrics.G0,
       I2: found.inputs.I2 ?? 0.0,
+      p2: found.inputs.p2 ?? 0.0,
       boundary: found.vmec_boundary,
       boozer,
       fieldJetTarget: entryToFieldJetTarget(found),
@@ -408,15 +423,30 @@ export default function CoilSolverStudio({ baseUrl }: CoilSolverStudioProps) {
     return buildVmecFluxSurfaceMesh(activePlasma.boundary, activePlasma.nfp, activePlasma.boozer, 40, 32);
   }, [activePlasma]);
 
-  const isFiniteCurrent = Boolean(activePlasma && Math.abs(activePlasma.I2 ?? 0.0) > 1e-10);
+  const boundaryCheck = activePlasma ? validateVmecBoundary(activePlasma.boundary, 0.02) : null;
+  const boundaryValid = Boolean(boundaryCheck?.ok);
+  const boundaryErrorReason = boundaryCheck && !boundaryCheck.ok ? boundaryCheck.reason : null;
+
+  const hasCurrent = Boolean(activePlasma && Math.abs(activePlasma.I2 ?? 0.0) > 1e-10);
+  const hasPressure = Boolean(activePlasma && Math.abs(activePlasma.p2 ?? 0.0) > 1e-6);
   const fjBlockedReason =
     method === "field-jet" && activePlasma
-      ? isFiniteCurrent
-        ? `Vacuum on-axis field-jet filament optimization requires zero on-axis toroidal current (I2 = 0), while ${activePlasma.name} has I2 = ${(activePlasma.I2 ?? 0).toPrecision(4)}. Switch to Winding-Surface (REGCOIL) mode or choose a vacuum stellarator.`
+      ? hasCurrent || hasPressure
+        ? `Vacuum on-axis field-jet filament optimization requires a vacuum equilibrium (I2 = 0 and p2 = 0), while ${activePlasma.name} has ${[
+            hasCurrent ? `I2 = ${(activePlasma.I2 ?? 0).toPrecision(4)}` : "",
+            hasPressure ? `p2 = ${(activePlasma.p2 ?? 0).toExponential(2)} Pa/m^2` : "",
+          ]
+            .filter(Boolean)
+            .join(" and ")}. Switch to Winding-Surface (REGCOIL) mode or choose a vacuum stellarator.`
         : !activePlasma.fieldJetTarget
           ? `No near-axis field-jet target is available for ${activePlasma.name}. Switch to Winding-Surface (REGCOIL) mode.`
           : null
       : null;
+  const regBlockedReason =
+    method === "regcoil" && activePlasma && boundaryErrorReason
+      ? `Winding-surface (REGCOIL) mode blocked because the stored VMEC boundary exceeds the 2% surface fit limit: ${boundaryErrorReason} Use Near-Axis Field-Jet mode (axis-only) or reduce minor radius in the Live Builder.`
+      : null;
+  const activeBlockedReason = fjBlockedReason ?? regBlockedReason;
 
   const currentRequestKey = activePlasma
     ? JSON.stringify(
@@ -486,7 +516,7 @@ export default function CoilSolverStudio({ baseUrl }: CoilSolverStudioProps) {
 
   useEffect(() => {
     if (!activePlasma || !workerRef.current || !currentRequestKey) return;
-    if (method === "field-jet" && fjBlockedReason) {
+    if (activeBlockedReason) {
       reqIdRef.current += 1;
       reqKeyMapRef.current.clear();
       return;
@@ -516,6 +546,7 @@ export default function CoilSolverStudio({ baseUrl }: CoilSolverStudioProps) {
       coilsPerHalfPeriod,
       lambda: Math.pow(10, log10Lambda),
       B0: activePlasma.B0,
+      axisG0: activePlasma.axisG0,
       B0Vals: activePlasma.B0Vals,
       mpolPhi: potentialOrder,
       ntorPhi: potentialOrder,
@@ -525,7 +556,7 @@ export default function CoilSolverStudio({ baseUrl }: CoilSolverStudioProps) {
   }, [
     activePlasma,
     method,
-    fjBlockedReason,
+    activeBlockedReason,
     currentRequestKey,
     coilsPerHalfPeriod,
     coilRadius,
@@ -550,15 +581,17 @@ export default function CoilSolverStudio({ baseUrl }: CoilSolverStudioProps) {
   const fjReconciled = selectCurrentCoilResult(acceptedFj, currentRequestKey, "field-jet");
   const regReconciled = selectCurrentCoilResult(acceptedReg, currentRequestKey, "regcoil");
   const isSolving =
-    !fjBlockedReason && (method === "field-jet" ? fjReconciled.isSolving : regReconciled.isSolving);
+    !activeBlockedReason && (method === "field-jet" ? fjReconciled.isSolving : regReconciled.isSolving);
   const validFj =
-    method === "field-jet" && !fjBlockedReason && fjReconciled.canExport
+    method === "field-jet" && !activeBlockedReason && fjReconciled.canExport
       ? fjReconciled.currentResult
       : null;
   const validReg =
-    method === "regcoil" && regReconciled.canExport ? regReconciled.currentResult : null;
+    method === "regcoil" && !activeBlockedReason && regReconciled.canExport
+      ? regReconciled.currentResult
+      : null;
   const solveErrorMsg =
-    fjBlockedReason ??
+    activeBlockedReason ??
     (method === "field-jet" &&
     fjReconciled.isCurrent &&
     fjReconciled.currentResult?.status === "infeasible"
@@ -611,6 +644,8 @@ export default function CoilSolverStudio({ baseUrl }: CoilSolverStudioProps) {
           minCoilCoilDistance: validFj.minCoilCoilDistance,
           meanCoilLength: validFj.meanCoilLength,
           islandLoopCount: 0,
+          fallbackLoopCount: 0,
+          warnings: [],
           numPotentialModes: 0,
           runtimeMs: validFj.runtimeMs,
           windingBoundary: activePlasma.boundary,
@@ -936,9 +971,9 @@ export default function CoilSolverStudio({ baseUrl }: CoilSolverStudioProps) {
               <button
                 type="button"
                 className="btn btn-sm"
-                disabled={!activePlasma}
+                disabled={!activePlasma || !boundaryValid}
                 onClick={() => {
-                  if (!activePlasma) return;
+                  if (!activePlasma || !boundaryValid) return;
                   triggerTextDownload(
                     `input.${activePlasma.slug}`,
                     formatVmecInputNamelist(activePlasma.boundary, activePlasma.nfp, activePlasma.name),
@@ -1023,6 +1058,15 @@ export default function CoilSolverStudio({ baseUrl }: CoilSolverStudioProps) {
           {solveErrorMsg && (
             <div className="alert-banner">{solveErrorMsg}</div>
           )}
+          {!solveErrorMsg && method === "field-jet" && boundaryErrorReason && (
+            <div
+              className="alert-banner"
+              style={{ borderLeftColor: "var(--warn)", background: "#fdf7ee", color: "#6b3b09" }}
+            >
+              <strong>Stored VMEC boundary note:</strong> {boundaryErrorReason} VMEC download and
+              REGCOIL are disabled for this entry, while axis-only Field-Jet optimization remains valid.
+            </div>
+          )}
           {validFj && (!validFj.converged || validFj.warnings.length > 0) && (
             <div
               className="alert-banner"
@@ -1032,6 +1076,14 @@ export default function CoilSolverStudio({ baseUrl }: CoilSolverStudioProps) {
               {validFj.warnings.length > 0
                 ? validFj.warnings.join(" ")
                 : "L-BFGS reached its iteration limit before full gradient convergence."}
+            </div>
+          )}
+          {validReg && validReg.warnings.length > 0 && (
+            <div
+              className="alert-banner"
+              style={{ borderLeftColor: "var(--warn)", background: "#fdf7ee", color: "#6b3b09" }}
+            >
+              <strong>REGCOIL quality warning:</strong> {validReg.warnings.join(" ")}
             </div>
           )}
           {validFj && (

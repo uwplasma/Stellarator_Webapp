@@ -23,7 +23,9 @@ export interface CoilSolveInput {
   lambda: number;
   /** Reference on-axis magnetic field [T] for setting net poloidal current G. */
   B0?: number;
-  /** Optional cosine harmonics B0(phi) = sum_k B0Vals[k] cos(k nfp phi) for QI axis integral. */
+  /** Exact NEARAX Boozer current function G0 = (1/2pi) oint B0(varphi) dl [T*m] (preferred for QI). */
+  axisG0?: number;
+  /** Optional cosine harmonics B0(phi) fallback when axisG0 is not provided. */
   B0Vals?: number[];
   /** Poloidal Fourier cutoff for single-valued current potential Phi. */
   mpolPhi?: number;
@@ -76,6 +78,10 @@ export interface CoilSolveResult {
   meanCoilLength: number;
   /** Number of non-poloidal island loops discarded during contour extraction. */
   islandLoopCount: number;
+  /** Number of base modular coils that fell back to planar poloidal cuts. */
+  fallbackLoopCount: number;
+  /** Plain-language quality, clearance, and contour warnings. */
+  warnings: string[];
   /** Number of Fourier modes in single-valued potential Phi. */
   numPotentialModes: number;
   /** Wall-clock runtime [ms]. */
@@ -376,12 +382,18 @@ function operatorCacheKey(
   B0: number,
   mpolPhi: number,
   ntorPhi: number,
+  axisG0?: number,
   B0Vals?: number[]
 ): string {
   const firstModes = boundary.modes.slice(0, 8).map((m) => m.join(",")).join("|");
   const axKey = `${(boundary.raxis_cc ?? []).slice(0, 6).join(",")}/${(boundary.zaxis_cs ?? []).slice(0, 6).join(",")}`;
-  const b0Key = B0Vals ? B0Vals.map((v) => v.toFixed(5)).join(",") : B0.toFixed(5);
-  return `${nfp}:${boundary.r.toFixed(6)}:${boundary.modes.length}:${firstModes}:${axKey}:${coilDistance.toFixed(5)}:${b0Key}:${mpolPhi}:${ntorPhi}`;
+  const gKey =
+    axisG0 !== undefined && Number.isFinite(axisG0)
+      ? `G0=${axisG0.toPrecision(12)}`
+      : B0Vals
+        ? B0Vals.map((v) => v.toFixed(5)).join(",")
+        : B0.toFixed(5);
+  return `${nfp}:${boundary.r.toFixed(6)}:${boundary.modes.length}:${firstModes}:${axKey}:${coilDistance.toFixed(5)}:${gKey}:${mpolPhi}:${ntorPhi}`;
 }
 
 function assembleOperators(
@@ -391,9 +403,19 @@ function assembleOperators(
   B0: number,
   mpolPhi: number,
   ntorPhi: number,
+  axisG0?: number,
   B0Vals?: number[]
 ): { ok: true; ops: CachedOperators } | { ok: false; reason: string } {
-  const key = operatorCacheKey(plasmaBoundary, nfp, coilDistance, B0, mpolPhi, ntorPhi, B0Vals);
+  const key = operatorCacheKey(
+    plasmaBoundary,
+    nfp,
+    coilDistance,
+    B0,
+    mpolPhi,
+    ntorPhi,
+    axisG0,
+    B0Vals
+  );
   if (lastOperatorCache && lastOperatorCache.key === key) {
     return { ok: true, ops: lastOperatorCache };
   }
@@ -415,14 +437,11 @@ function assembleOperators(
   const { xm, xnNfp } = potentialModes(nfp, mpolPhi, ntorPhi);
   const M = xm.length;
 
-  // Exact net poloidal current G = (oint B0 dl) / mu_0 integrated along the magnetic axis
-  const b0DlIntegral = computeAxisB0LineIntegral(
-    plasmaBoundary,
-    nfp,
-    B0,
-    B0Vals,
-    pGrid.meanMajorRadius
-  );
+  // Exact net poloidal current G = (2*pi*G0)/mu_0 = (oint B0(varphi) dl) / mu_0
+  const b0DlIntegral =
+    axisG0 !== undefined && Number.isFinite(axisG0) && Math.abs(axisG0) > 0
+      ? TWO_PI * Math.abs(axisG0)
+      : computeAxisB0LineIntegral(plasmaBoundary, nfp, B0, B0Vals, pGrid.meanMajorRadius);
   const netCurrentG = b0DlIntegral / MU0;
 
   // Angle-space cell sizes over one period (full torus has nfp copies)
@@ -668,7 +687,7 @@ function extractModularCoils(
   netCurrentG: number,
   coilsPerHalfPeriod: number,
   nSegments: number
-): { coils: CoilFilament[]; islandLoopCount: number } {
+): { coils: CoilFilament[]; islandLoopCount: number; fallbackLoopCount: number } {
   const period = TWO_PI / nfp;
   const nT = 64;
   const nZ = 128; // covers [-0.5 period, +1.5 period] -> 2 full periods
@@ -761,6 +780,7 @@ function extractModularCoils(
 
   const baseCoils: Float32Array[] = [];
   let islandLoopCount = 0;
+  let fallbackLoopCount = 0;
 
   for (let k = 0; k < coilsPerHalfPeriod; k++) {
     const level = (k + 0.5) / (2 * coilsPerHalfPeriod);
@@ -877,6 +897,7 @@ function extractModularCoils(
     }
 
     if (!bestLoop) {
+      fallbackLoopCount++;
       // Fallback: constant-phi poloidal circle at level * period
       const fallbackPts = new Float32Array(nSegments * 3);
       const ph = level * period;
@@ -1000,7 +1021,7 @@ function extractModularCoils(
     }
   }
 
-  return { coils, islandLoopCount };
+  return { coils, islandLoopCount, fallbackLoopCount };
 }
 
 /** Evaluate discrete Biot-Savart magnetic field of all modular coils on one period of plasma. */
@@ -1179,6 +1200,8 @@ export function solveRegcoilCoils(input: CoilSolveInput): CoilSolveResult {
     minCoilCoilDistance: Number.NaN,
     meanCoilLength: Number.NaN,
     islandLoopCount: 0,
+    fallbackLoopCount: 0,
+    warnings: [],
     numPotentialModes: 0,
     runtimeMs: performance.now() - t0,
     windingBoundary: input.plasmaBoundary,
@@ -1188,7 +1211,16 @@ export function solveRegcoilCoils(input: CoilSolveInput): CoilSolveResult {
     plasmaGridNPhiPerPeriod: 0,
   });
 
-  const opRes = assembleOperators(input.plasmaBoundary, nfp, input.coilDistance, B0, mpolPhi, ntorPhi, input.B0Vals);
+  const opRes = assembleOperators(
+    input.plasmaBoundary,
+    nfp,
+    input.coilDistance,
+    B0,
+    mpolPhi,
+    ntorPhi,
+    input.axisG0,
+    input.B0Vals
+  );
   if (!opRes.ok) return empty(opRes.reason);
   const ops = opRes.ops;
   const M = ops.M;
@@ -1230,7 +1262,7 @@ export function solveRegcoilCoils(input: CoilSolveInput): CoilSolveResult {
   fK = Math.max(0.0, fK);
 
   // Extract clean closed 3D modular coil filaments
-  const { coils, islandLoopCount } = extractModularCoils(
+  const { coils, islandLoopCount, fallbackLoopCount } = extractModularCoils(
     ops.windingBoundary,
     nfp,
     ops.xm,
@@ -1279,6 +1311,32 @@ export function solveRegcoilCoils(input: CoilSolveInput): CoilSolveResult {
   meanLen /= Math.max(1, coils.length);
 
   const minCoilCoilDistance = computeMinCoilCoilDistance(coils, 2 * coilsPerHalfPeriod);
+  const warnings: string[] = [];
+  if (bs.meanAbsBnOverB > 0.05) {
+    warnings.push(
+      `Discrete normal-field error ${(100 * bs.meanAbsBnOverB).toFixed(2)}% exceeds 5% target.`
+    );
+  }
+  if (minCoilCoilDistance < 0.05) {
+    warnings.push(
+      `Minimum coil-to-coil gap ${(1000 * minCoilCoilDistance).toFixed(1)} mm is below 50 mm.`
+    );
+  }
+  if (bs.minCoilPlasmaDist < 0.05) {
+    warnings.push(
+      `Minimum coil-to-plasma gap ${(1000 * bs.minCoilPlasmaDist).toFixed(1)} mm is below 50 mm.`
+    );
+  }
+  if (islandLoopCount > 0) {
+    warnings.push(
+      `${islandLoopCount} closed island loop(s) were discarded during contour extraction (increase lambda for smoother coils).`
+    );
+  }
+  if (fallbackLoopCount > 0) {
+    warnings.push(
+      `${fallbackLoopCount} modular coil(s) fell back to planar poloidal cuts because no single-winding contour existed at those levels.`
+    );
+  }
 
   return {
     status: "ok",
@@ -1300,6 +1358,8 @@ export function solveRegcoilCoils(input: CoilSolveInput): CoilSolveResult {
     minCoilCoilDistance,
     meanCoilLength: meanLen,
     islandLoopCount,
+    fallbackLoopCount,
+    warnings,
     numPotentialModes: M,
     runtimeMs: performance.now() - t0,
     windingBoundary: ops.windingBoundary,

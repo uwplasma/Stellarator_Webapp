@@ -44,6 +44,8 @@ export interface NearAxisQiResult extends NearAxisResult {
   mode: "qi";
   varphi: Float64Array;
   B0Profile: Float64Array;
+  /** Exact Boozer poloidal current function G0 = (sG / 2pi) oint B0 dl [T*m], matching NEARAX Qic.G0. */
+  G0: number;
   X1s: Float64Array;
   alpha: Float64Array;
   window: Float64Array;
@@ -284,6 +286,7 @@ function emptyQiResult(nfp: number, nphi: number, omnMethod: QiOmnMethod, reason
     phi: z,
     varphi: z,
     B0Profile: z,
+    G0: 0,
     R0: z,
     Z0: z,
     d_l_d_phi: z,
@@ -760,6 +763,13 @@ export function solveNearAxisQi(input: NearAxisQiInput): NearAxisQiResult {
     dB0[i] = sb;
   }
 
+  // Exact G0 = sG * mean(abs_G0_over_B0 * B0) = (sG * nfp / 2pi) * int_0^(2pi/nfp) B0(varphi(phi)) (dl/dphi) dphi
+  let g0Sum = 0.0;
+  for (let i = 0; i < nphi; i++) {
+    g0Sum += absG0OverB0[i] * B0Profile[i];
+  }
+  const G0 = (sG * g0Sum) / nphi;
+
   const L_grad_B = new Float64Array(nphi);
   const B_axis = new Float64Array(nphi * 3);
   const grad_B_axis = new Float64Array(nphi * 9);
@@ -883,6 +893,7 @@ export function solveNearAxisQi(input: NearAxisQiInput): NearAxisQiResult {
     phi,
     varphi,
     B0Profile,
+    G0,
     R0,
     Z0,
     d_l_d_phi,

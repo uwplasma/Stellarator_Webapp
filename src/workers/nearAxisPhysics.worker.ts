@@ -54,8 +54,8 @@ self.onmessage = (ev: MessageEvent<SolveRequest>) => {
       ? fitVmecBoundaryFromNearAxis(sol, mesh.rEval, {
           B0: msg.qiInput.B0_vals?.[0] ?? 1.0,
           I2: msg.qiInput.I2 ?? 0.0,
-          mpol: 8,
-          ntor: 14,
+          mpol: 12,
+          ntor: 30,
         })
       : null;
     const vmecCheck = rawVmec ? validateVmecBoundary(rawVmec, 0.02) : null;
@@ -78,6 +78,7 @@ self.onmessage = (ev: MessageEvent<SolveRequest>) => {
       name: `Smooth QI (nfp=${sol.nfp})`,
       slug: `builder_qi_nfp${sol.nfp}`,
       I2: msg.qiInput.I2 ?? 0.0,
+      p2: 0.0,
       plasmaRadius: mesh.rEval,
       plasmaBoundary: vmecBoundary ?? undefined,
       nEval: 18,
@@ -127,6 +128,7 @@ self.onmessage = (ev: MessageEvent<SolveRequest>) => {
         effectiveRc: sol.effectiveRc,
         effectiveZs: sol.effectiveZs,
         omn_method: sol.omn_method,
+        G0: sol.G0,
       },
       mesh,
       boozer,
@@ -182,8 +184,8 @@ self.onmessage = (ev: MessageEvent<SolveRequest>) => {
         B0: msg.input.B0 ?? 1.0,
         I2: msg.input.I2 ?? 0.0,
         p2: msg.input.p2 ?? 0.0,
-        mpol: 8,
-        ntor: 14,
+        mpol: 12,
+        ntor: 30,
       })
     : null;
   const vmecCheck = rawVmec ? validateVmecBoundary(rawVmec, 0.02) : null;
@@ -223,6 +225,7 @@ self.onmessage = (ev: MessageEvent<SolveRequest>) => {
     B0: msg.input.B0 ?? 1.0,
     etabar: msg.input.etabar,
     I2: msg.input.I2 ?? 0.0,
+    p2: msg.input.p2 ?? 0.0,
     plasmaRadius: mesh.rEval,
     plasmaBoundary: vmecBoundary ?? undefined,
     nEval: 18,

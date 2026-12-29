@@ -69,6 +69,25 @@ def compact_vmec_boundary(sol: Any, radius: float, mpol: int = 8, ntor: int = 12
     curtor = float(getattr(sol.inputs, "I2", 0.0)) * 2.0 * math.pi * (radius ** 2) / (4.0e-7 * math.pi)
     pressure_axis = -float(getattr(sol.inputs, "p2", 0.0)) * (radius ** 2)
 
+    # Compute exact pointwise Euclidean surface reconstruction error max_{i,j} hypot(dR, dZ)
+    R_exact = np.asarray(b.R, dtype=float)
+    Z_exact = np.asarray(b.Z, dtype=float)
+    n_theta_b, n_phi_b = R_exact.shape
+    nfp = int(sol.inputs.axis.nfp)
+    theta_g = np.linspace(0.0, 2.0 * math.pi, n_theta_b, endpoint=False)[:, None]
+    phi_g = np.linspace(0.0, 2.0 * math.pi / nfp, n_phi_b, endpoint=False)[None, :]
+    R_fit = np.zeros_like(R_exact)
+    Z_fit = np.zeros_like(Z_exact)
+    for row in modes:
+        m_i, n_i = int(row[0]), int(row[1])
+        ang = m_i * theta_g - n_i * nfp * phi_g
+        R_fit += row[2] * np.cos(ang)
+        Z_fit += row[3] * np.sin(ang)
+        if lasym and len(row) >= 6:
+            R_fit += row[4] * np.sin(ang)
+            Z_fit += row[5] * np.cos(ang)
+    max_pointwise_err = float(np.max(np.hypot(R_exact - R_fit, Z_exact - Z_fit)))
+
     return {
         "r": round(float(radius), 6),
         "mpol": mpol,
@@ -81,13 +100,8 @@ def compact_vmec_boundary(sol: Any, radius: float, mpol: int = 8, ntor: int = 12
         "zaxis_cs": [round(float(-v), 8) for v in np.asarray(sol.axis.zs)],
         "max_R_error": float(b.maximum_R_reconstruction_error),
         "max_Z_error": float(b.maximum_Z_reconstruction_error),
-        "max_reconstruction_error": float(
-            math.hypot(float(b.maximum_R_reconstruction_error), float(b.maximum_Z_reconstruction_error))
-        ),
-        "rel_reconstruction_error": float(
-            math.hypot(float(b.maximum_R_reconstruction_error), float(b.maximum_Z_reconstruction_error))
-            / max(float(radius), 1.0e-12)
-        ),
+        "max_reconstruction_error": max_pointwise_err,
+        "rel_reconstruction_error": float(max_pointwise_err / max(float(radius), 1.0e-12)),
         "toroidal_angle_converged": bool(b.toroidal_angle_converged),
         "modes": modes,
     }
@@ -146,6 +160,7 @@ def extract_metrics(sol: Any, eval_radius: float) -> dict[str, Any]:
         "iota": float(sol.iota),
         "iotaN": float(sol.iotaN),
         "helicity": int(sol.helicity),
+        "G0": float(sol.G0),
         "axis_length": float(sol.axis_length),
         "min_R0": float(np.min(np.asarray(sol.R0))),
         "max_elongation": float(np.max(np.asarray(sol.elongation))),
@@ -277,7 +292,7 @@ def build_catalog() -> list[dict[str, Any]]:
             "nphi": 99,
             "eval_radius": 0.07,
             "reference": "Landreman, J. Plasma Phys. 88, 905880616 (2022)",
-            "summary": "Three-period finite-beta QH configuration (p2 = -2e6 Pa/m^2) with Mercier stability.",
+            "summary": "Three-period finite-beta QH configuration (p2 = -2e6 Pa/m^2) with a deep vacuum magnetic well (d2V/dpsi2 < 0).",
         },
         {
             "slug": "precise-qh",

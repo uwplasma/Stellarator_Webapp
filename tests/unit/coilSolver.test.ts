@@ -5,16 +5,30 @@ import {
   solveRegcoilCoils,
   formatMakegridCoilsFile,
 } from "../../src/lib/coilSolver";
+import { solveNearAxisQi, type QiOmnMethod } from "../../src/lib/nearAxisQi";
 import type { VmecBoundaryData } from "../../src/lib/vmecSurface";
 
 interface NearaxCatalogEntry {
   slug: string;
   name: string;
   family: "QA" | "QH" | "QI";
+  mode: "qs" | "qi";
   nfp: number;
   inputs: {
+    rc: number[];
+    zs: number[];
     B0?: number;
     B0_vals?: number[];
+    d_over_curvature?: number;
+    d_svals?: number[];
+    omn_method?: QiOmnMethod;
+    k_buffer?: number;
+    p_buffer?: number;
+    delta?: number;
+    nphi?: number;
+  };
+  metrics: {
+    G0?: number;
   };
   vmec_boundary: VmecBoundaryData;
 }
@@ -59,24 +73,22 @@ describe("In-browser REGCOIL winding-surface current-potential coil solver", () 
         coilDistance: t.dist,
         coilsPerHalfPeriod: t.nHp,
         lambda: t.lambda,
+        axisG0: entry.metrics.G0,
       });
 
       expect(res.status, `${t.slug}: ${res.reason}`).toBe("ok");
       expect(res.runtimeMs, `${t.slug} runtime=${res.runtimeMs.toFixed(1)} ms`).toBeLessThan(500);
       expect(res.totalCoils).toBe(2 * entry.nfp * t.nHp);
 
-      // Significant normal-field error reduction over unshaped planar coils
       expect(
         res.coilBnOverB,
         `${t.slug}: coil Bn/B (${res.coilBnOverB.toExponential(2)}) should beat baseline (${res.baselineBnOverB.toExponential(2)})`
       ).toBeLessThan(0.55 * res.baselineBnOverB);
       expect(res.sheetBnOverB).toBeLessThan(0.5 * res.baselineBnOverB);
 
-      // Clearance close to requested winding distance (within smoothing tolerance)
       expect(res.minCoilPlasmaDistance).toBeGreaterThan(0.55 * t.dist);
       expect(res.minCoilCoilDistance).toBeGreaterThan(0.01);
 
-      // Every coil contour is closed, finite, and evenly spaced
       for (const coil of res.coils) {
         const n = coil.points.length / 3;
         expect(n).toBe(64);
@@ -96,16 +108,8 @@ describe("In-browser REGCOIL winding-surface current-potential coil solver", () 
           if (step > maxStep) maxStep = step;
           if (step < minStep) minStep = step;
         }
-        // Uniform arc-length resampling keeps segment ratio tight and proves clean closure
         expect(maxStep / Math.max(minStep, 1e-9)).toBeLessThan(1.6);
       }
-
-      console.log(
-        `[REGCOIL bench] ${t.slug.padEnd(18)} nfp=${entry.nfp} coils=${res.totalCoils} ` +
-          `base=${(100 * res.baselineBnOverB).toFixed(2)}% -> sheet=${(100 * res.sheetBnOverB).toFixed(2)}% ` +
-          `coil=${(100 * res.coilBnOverB).toFixed(2)}% dMin=${res.minCoilPlasmaDistance.toFixed(3)}m ` +
-          `t=${res.runtimeMs.toFixed(1)}ms`
-      );
     }
   });
 
@@ -117,6 +121,7 @@ describe("In-browser REGCOIL winding-surface current-potential coil solver", () 
       coilDistance: 0.25,
       coilsPerHalfPeriod: 4,
       lambda: 1e-13,
+      axisG0: qa.metrics.G0,
     });
     const mid = solveRegcoilCoils({
       plasmaBoundary: qa.vmec_boundary,
@@ -124,6 +129,7 @@ describe("In-browser REGCOIL winding-surface current-potential coil solver", () 
       coilDistance: 0.25,
       coilsPerHalfPeriod: 4,
       lambda: 1e-15,
+      axisG0: qa.metrics.G0,
     });
     const lo = solveRegcoilCoils({
       plasmaBoundary: qa.vmec_boundary,
@@ -131,6 +137,7 @@ describe("In-browser REGCOIL winding-surface current-potential coil solver", () 
       coilDistance: 0.25,
       coilsPerHalfPeriod: 4,
       lambda: 1e-17,
+      axisG0: qa.metrics.G0,
     });
 
     expect(hi.status).toBe("ok");
@@ -139,8 +146,6 @@ describe("In-browser REGCOIL winding-surface current-potential coil solver", () 
     expect(lo.fB).toBeLessThan(mid.fB);
     expect(mid.fB).toBeLessThan(hi.fB);
     expect(lo.fK).toBeGreaterThan(hi.fK);
-
-    // Cached lambda sweep is super fast (< 40 ms)
     expect(lo.runtimeMs).toBeLessThan(200);
 
     const makegrid = formatMakegridCoilsFile(mid, "precise_qa");
@@ -150,12 +155,12 @@ describe("In-browser REGCOIL winding-surface current-potential coil solver", () 
     expect(makegrid.trim().endsWith("end")).toBe(true);
   });
 
-  it("sets exact axis poloidal current G = oint B0 dl / mu0 so Biot-Savart mean |B|/B0 on axis is ~1", () => {
+  it("sets exact axis poloidal current G = 2*pi*|G0|/mu0 (Boozer-angle B0 for QI) so Biot-Savart mean |B|/B0 on axis is ~1", () => {
     const cases = [
-      { slug: "precise-qa", dist: 0.25, nHp: 4, tol: 0.06 },
-      { slug: "precise-qh", dist: 0.22, nHp: 4, tol: 0.06 },
-      { slug: "qh-nfp5-r2", dist: 0.16, nHp: 4, tol: 0.10 },
-      { slug: "qi-nfp2-smooth", dist: 0.22, nHp: 4, tol: 0.08 },
+      { slug: "precise-qa", dist: 0.25, nHp: 4, tol: 0.05 },
+      { slug: "precise-qh", dist: 0.22, nHp: 4, tol: 0.05 },
+      { slug: "qh-nfp5-r2", dist: 0.16, nHp: 4, tol: 0.08 },
+      { slug: "qi-nfp2-smooth", dist: 0.22, nHp: 4, tol: 0.05 },
     ];
     const MU0_OVER_4PI = 1.0e-7;
     const TWO_PI = 2.0 * Math.PI;
@@ -163,6 +168,29 @@ describe("In-browser REGCOIL winding-surface current-potential coil solver", () 
     for (const c of cases) {
       const entry = getEntry(c.slug);
       const b0 = entry.inputs.B0 ?? entry.inputs.B0_vals?.[0] ?? 1.0;
+
+      // For QI, B0_vals is in Boozer angle varphi; evaluate B0(phi) via solveNearAxisQi
+      let qiSol: ReturnType<typeof solveNearAxisQi> | null = null;
+      if (entry.mode === "qi") {
+        qiSol = solveNearAxisQi({
+          nfp: entry.nfp,
+          rc: entry.inputs.rc,
+          zs: entry.inputs.zs,
+          B0_vals: entry.inputs.B0_vals ?? [1.0, 0.14],
+          d_over_curvature: entry.inputs.d_over_curvature ?? 0.6,
+          d_svals: entry.inputs.d_svals ?? [0.0],
+          omn_method: entry.inputs.omn_method ?? "simple-fourier",
+          k_buffer: entry.inputs.k_buffer ?? 4,
+          p_buffer: entry.inputs.p_buffer,
+          delta: entry.inputs.delta,
+          nphi: 97,
+        });
+        expect(qiSol.status).toBe("ok");
+        if (entry.metrics.G0 !== undefined) {
+          expect(Math.abs(qiSol.G0 - entry.metrics.G0)).toBeLessThan(1e-10);
+        }
+      }
+
       const res = solveRegcoilCoils({
         plasmaBoundary: entry.vmec_boundary,
         nfp: entry.nfp,
@@ -171,16 +199,16 @@ describe("In-browser REGCOIL winding-surface current-potential coil solver", () 
         lambda: 1e-16,
         B0: b0,
         B0Vals: entry.inputs.B0_vals,
+        axisG0: qiSol ? qiSol.G0 : entry.metrics.G0,
       });
       expect(res.status, `${c.slug}: ${res.reason}`).toBe("ok");
 
-      // Evaluate Biot-Savart |B| along 24 magnetic-axis points over one field period
       const rc = entry.vmec_boundary.raxis_cc;
       const zsNeg = entry.vmec_boundary.zaxis_cs;
-      const nSample = 24;
+      const nSample = qiSol ? qiSol.nphi : 24;
       let sumRatio = 0.0;
       for (let ip = 0; ip < nSample; ip++) {
-        const phi = (TWO_PI * ip) / (entry.nfp * nSample);
+        const phi = qiSol ? qiSol.phi[ip] : (TWO_PI * ip) / (entry.nfp * nSample);
         let R = 0.0;
         for (let k = 0; k < rc.length; k++) R += rc[k] * Math.cos(k * entry.nfp * phi);
         let Z = 0.0;
@@ -211,18 +239,31 @@ describe("In-browser REGCOIL winding-surface current-potential coil solver", () 
             bz += (lx * dy - ly * dx) * invR3;
           }
         }
-        let b0Local = b0;
-        if (entry.inputs.B0_vals && entry.inputs.B0_vals.length > 0) {
-          b0Local = 0.0;
-          for (let k = 0; k < entry.inputs.B0_vals.length; k++) {
-            b0Local += entry.inputs.B0_vals[k] * Math.cos(k * entry.nfp * phi);
-          }
-        }
+        const b0Local = qiSol ? qiSol.B0Profile[ip] : b0;
         sumRatio += Math.hypot(bx, by, bz) / Math.abs(b0Local);
       }
       const meanRatio = sumRatio / nSample;
       console.log(`[REGCOIL |B|/B0] ${c.slug.padEnd(18)} mean(|B|/B0) = ${meanRatio.toFixed(4)}`);
       expect(Math.abs(meanRatio - 1.0), `${c.slug} mean(|B|/B0)=${meanRatio}`).toBeLessThan(c.tol);
     }
+  });
+
+  it("emits honest warnings when REGCOIL encounters high normal-field error, tight clearance, or island/fallback loops", () => {
+    const qa = getEntry("precise-qa");
+    // Very high lambda (under-shaped coils) + close distance triggers Bn > 5% and/or clearance warning
+    const poor = solveRegcoilCoils({
+      plasmaBoundary: qa.vmec_boundary,
+      nfp: qa.nfp,
+      coilDistance: 0.08,
+      coilsPerHalfPeriod: 6,
+      lambda: 1e-10,
+      axisG0: qa.metrics.G0,
+    });
+    expect(poor.status).toBe("ok");
+    expect(Array.isArray(poor.warnings)).toBe(true);
+    expect(poor.warnings.length).toBeGreaterThan(0);
+    expect(
+      poor.warnings.some((w) => /normal-field|gap|island|planar/i.test(w))
+    ).toBe(true);
   });
 });

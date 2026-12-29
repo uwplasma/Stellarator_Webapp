@@ -42,6 +42,11 @@ export interface ReconciledBuilderResult<TSolution> {
   infeasibleReason: string | null;
 }
 
+/** Complete unrounded deterministic key for any Builder worker request payload (excluding requestId). */
+export function builderWorkerPayloadKey(payload: Record<string, unknown>): string {
+  return JSON.stringify(payload);
+}
+
 /** Deterministic key for the 1st-order solve inputs so stale worker replies can never match edited parameters. */
 export function builderSolveInputKey(inputs: BuilderSolveInputs): string {
   return JSON.stringify([

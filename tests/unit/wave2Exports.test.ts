@@ -96,8 +96,12 @@ describe("NEARAX QA/QH/QI database schema and Wave 2 VMEC/VMEX/ESSOS exports", (
       etabar: qa.inputs.etabar,
       B0: qa.inputs.B0,
       B2c: qa.inputs.B2c,
+      vmecMpol: 12,
+      vmecNtor: 30,
     });
     expect(vmexScript).toContain("import vmex");
+    expect(vmexScript).toContain("MPOL, NTOR = 12, 30");
+    expect(vmexScript).toContain("MAX_BOUNDARY_REL_ERROR = 0.02");
     expect(vmexScript).toContain("vmex.solve(");
     expect(vmexScript).not.toContain("eq.aspect");
     expect(vmexScript).not.toContain("eq.volume");

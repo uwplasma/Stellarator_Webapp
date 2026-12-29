@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import type { BoozerHeatmap } from "../lib/nearAxisMath";
-import { buildVmecFluxSurfaceMesh } from "../lib/vmecSurface";
+import { buildVmecFluxSurfaceMesh, validateVmecBoundary } from "../lib/vmecSurface";
 import { triggerTextDownload } from "../lib/exportFormats";
 import {
   buildNearaxWave2Script,
@@ -51,6 +51,8 @@ function entryToScriptSpec(e: NearaxDatabaseEntry): NearaxScriptSpec {
     k_buffer: e.inputs.k_buffer,
     p_buffer: e.inputs.p_buffer,
     delta: e.inputs.delta,
+    vmecMpol: e.vmec_boundary.mpol,
+    vmecNtor: e.vmec_boundary.ntor,
   };
 }
 
@@ -145,26 +147,31 @@ export default function NearaxDatabase({ baseUrl }: NearaxDatabaseProps) {
     return <div className="card">Loading NEARAX QA, QH, and smooth QI database...</div>;
   }
 
+  const selectedBoundaryCheck = selected
+    ? validateVmecBoundary(selected.vmec_boundary, 0.02)
+    : null;
+  const canExportVmecSelected = Boolean(selected && selectedBoundaryCheck?.ok);
+
   const handleDownloadVmec = () => {
-    if (!selected) return;
+    if (!selected || !canExportVmecSelected) return;
     const text = formatVmecInputNamelist(selected.vmec_boundary, selected.nfp, selected.name);
     triggerTextDownload(`input.${selected.slug}`, text, "text/plain");
   };
 
   const handleCopyVmec = async () => {
-    if (!selected) return;
+    if (!selected || !canExportVmecSelected) return;
     const text = formatVmecInputNamelist(selected.vmec_boundary, selected.nfp, selected.name);
     notifyCopy(`VMEC input.${selected.slug}`, await copyTextToClipboard(text));
   };
 
   const handleDownloadVmex = () => {
-    if (!selected) return;
+    if (!selected || !canExportVmecSelected) return;
     const text = buildVmexPythonScript(entryToScriptSpec(selected));
     triggerTextDownload(`vmex_${selected.slug}.py`, text, "text/x-python");
   };
 
   const handleCopyVmex = async () => {
-    if (!selected) return;
+    if (!selected || !canExportVmecSelected) return;
     const text = buildVmexPythonScript(entryToScriptSpec(selected));
     notifyCopy(`VMEX script (${selected.slug})`, await copyTextToClipboard(text));
   };
@@ -216,7 +223,7 @@ export default function NearaxDatabase({ baseUrl }: NearaxDatabaseProps) {
                   setNfpFilter(e.target.value === "ALL" ? "ALL" : Number(e.target.value))
                 }
               >
-                <option value="ALL">1..5</option>
+                <option value="ALL">1 to 5</option>
                 {[1, 2, 3, 4, 5].map((n) => (
                   <option key={n} value={n}>
                     {n}
@@ -347,18 +354,38 @@ export default function NearaxDatabase({ baseUrl }: NearaxDatabaseProps) {
                   1-Click Code and Boundary Exports
                 </strong>
                 <div className="btn-row" style={{ marginBottom: "0.4rem" }}>
-                  <button type="button" className="btn btn-sm" onClick={handleDownloadVmec}>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    disabled={!canExportVmecSelected}
+                    onClick={handleDownloadVmec}
+                  >
                     VMEC input.*
                   </button>
-                  <button type="button" className="btn btn-sm" onClick={handleCopyVmec}>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    disabled={!canExportVmecSelected}
+                    onClick={handleCopyVmec}
+                  >
                     Copy VMEC
                   </button>
                 </div>
                 <div className="btn-row" style={{ marginBottom: "0.4rem" }}>
-                  <button type="button" className="btn btn-sm" onClick={handleDownloadVmex}>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    disabled={!canExportVmecSelected}
+                    onClick={handleDownloadVmex}
+                  >
                     VMEX .py
                   </button>
-                  <button type="button" className="btn btn-sm" onClick={handleCopyVmex}>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    disabled={!canExportVmecSelected}
+                    onClick={handleCopyVmex}
+                  >
                     Copy VMEX
                   </button>
                 </div>
@@ -474,19 +501,20 @@ export default function NearaxDatabase({ baseUrl }: NearaxDatabaseProps) {
                         color: "#6b3b09",
                       }}
                     >
-                      <strong>High VMEC boundary truncation error:</strong> max surface error is{" "}
+                      <strong>VMEC / VMEX export blocked (fit error &gt; 2%):</strong> max pointwise
+                      surface error is{" "}
                       <span className="mono">
                         {(100 * relErr).toFixed(1)}% of r ({(1000 * maxErr).toFixed(2)} mm)
                       </span>{" "}
-                      at r = {b.r.toFixed(3)} m with ({b.mpol}, {b.ntor}) modes. Use a smaller
-                      radius in NEARAX/VMEX for tight equilibrium solves.
+                      at r = {b.r.toFixed(3)} m with ({b.mpol}, {b.ntor}) modes. Export the NEARAX
+                      script or open in the Live Builder at a smaller radius.
                     </div>
                   )}
                   <div className="card">
                     <FluxSurface3D
                       mesh={mesh}
                       height={500}
-                      title={`${selected.name} — ${selected.order.toUpperCase()} VMEC Surface (${b.modes.length} modes · max fit err ${(100 * relErr).toFixed(2)}% of r)`}
+                      title={`${selected.name} · ${selected.order.toUpperCase()} VMEC Surface (${b.modes.length} modes, max pointwise fit err ${(100 * relErr).toFixed(2)}% of r)`}
                     />
                   </div>
                 </>

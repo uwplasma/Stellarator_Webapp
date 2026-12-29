@@ -469,7 +469,7 @@ export default function CatalogExplorer({ baseUrl }: CatalogExplorerProps) {
 
             <div style={{ marginBottom: "0.85rem" }}>
               <div style={{ fontSize: "0.8rem", fontWeight: 600, marginBottom: "0.35rem" }}>
-                Field Periods (nfp = 1..6)
+                Field Periods (1 to 6)
               </div>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: "0.35rem" }}>
                 {[1, 2, 3, 4, 5, 6].map((k) => {
@@ -519,7 +519,7 @@ export default function CatalogExplorer({ baseUrl }: CatalogExplorerProps) {
 
             <div style={{ marginBottom: "0.8rem" }}>
               <label htmlFor="flt-id" style={{ fontSize: "0.8rem", fontWeight: 600, display: "block", marginBottom: "0.25rem" }}>
-                Exact Configuration ID (1..245028)
+                Exact Configuration ID (1 to 245028)
               </label>
               <input
                 id="flt-id"
@@ -638,7 +638,7 @@ export default function CatalogExplorer({ baseUrl }: CatalogExplorerProps) {
                 <label style={{ fontSize: "0.82rem", display: "inline-flex", alignItems: "center", gap: "0.35rem" }}>
                   Color:
                   <select className="select-sm" value={colorAxis} onChange={(e) => setColorAxis(e.target.value)}>
-                    <option value="nfp">nfp (1..6)</option>
+                    <option value="nfp">nfp (1 to 6)</option>
                     {AXIS_OPTIONS.map((o) => (
                       <option key={o.key} value={o.key}>{o.label}</option>
                     ))}
@@ -675,7 +675,7 @@ export default function CatalogExplorer({ baseUrl }: CatalogExplorerProps) {
                   aria-pressed={facetByNfp}
                   onClick={() => setFacetByNfp((v) => !v)}
                 >
-                  Facet nfp (1..6)
+                  Facet nfp (1 to 6)
                 </button>
               </div>
 

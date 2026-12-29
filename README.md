@@ -9,7 +9,7 @@ Static stellarator web portal built with Astro, Markdown, React, TypeScript, and
 - **General NEARAX QA, QH, and smooth QI database (`public/data/nearax-db-v1/catalog.json`):** `scripts/generate_nearax_catalog.py` generates a curated 20-entry catalog spanning QA, QH, and smooth QI configurations across 1 to 5 field periods and orders `r1` to `r3` with VMEC boundary modes, reconstruction error metrics, Boozer `|B|` contours, magnetic well (`d2V/dpsi2`), `L_grad_B`, elongation, and 1-click VMEC `input.*` and `VMEX` script exports.
 - **In-browser near-axis solvers (`src/lib/nearAxisMath.ts`, `src/lib/nearAxisSecondOrder.ts`, `src/lib/nearAxisQi.ts`):** Pure `Float64` TypeScript solvers for 1st- and 2nd-order quasisymmetric (`Qsc`) and 1st-order smooth quasi-isodynamic (`Qic`) equilibria (verified against `NEARAX` reference fixtures to `< 1e-6`), with live 3D `|B|` rendering, Boozer contours, poloidal cross-sections, and `VMEC`/`VMEX`/`NEARAX` exports.
 - **In-browser modular coil studio (`src/lib/fieldJetCoilSolver.ts`, `src/lib/coilSolver.ts`):** Vacuum on-axis field-jet (`B_0`, `grad B_0`) L-BFGS filament coil optimization and REGCOIL winding-surface current-potential coils with Biot-Savart verification and `coils.*` + `NEARAX`/`ESSOS` script exports.
-- **In-browser plasma-coil solver (`src/lib/coilSolver.ts`):** Client-side REGCOIL-style winding-surface current-potential least-squares solver (`< 150 ms`) using dense Cholesky factorization, periodic Marching Squares closed filament extraction, discrete Biot-Savart `B.n/|B|` verification, live Three.js modular coil rendering, and `coils.*` + `ESSOS`/`VMEX` refinement script exports.
+- **VMEC boundary fitting & worker state (`src/lib/vmecSurface.ts`, `src/lib/builderWorkerState.ts`, `src/lib/exportFormats.ts`, `src/lib/wave2Exports.ts`):** Periodic cubic `r1`/`r2` surface reconstruction with 2% pointwise error gating, unrounded request-key reconciliation, full-input JSON/CSV export, and `NEARAX`/`VMEX`/`ESSOS` Python script generators.
 - **GitHub Pages preview:** Configured by default for `https://uwplasma.github.io/Stellarator_Webapp`. Deployment in `.github/workflows/deploy-pages.yml` is manual (`workflow_dispatch`) only. For custom domain cutover (`stellarator.physics.wisc.edu`), build with `SITE_URL=https://stellarator.physics.wisc.edu BASE_PATH=/ npm run build`.
 
 ## Local Development and Verification
@@ -18,8 +18,11 @@ Static stellarator web portal built with Astro, Markdown, React, TypeScript, and
 # 1. Compile binary columns, preview, and 1,000-row chunks from app/backend/XGStels.db
 python3 scripts/build_catalog.py
 
-# 2. Run Python catalog round-trip and parity dry-run tests
+# 2. Run offline Python catalog round-trip and parity dry-run tests
 python3 -m unittest discover -s tests -v
+
+# 2b. Optional: run live NEARAX/VMEX/ESSOS export round-trip tests (requires those JAX packages)
+pytest -v tests/test_live_exports.py
 
 # 3. Install frontend dependencies, typecheck, and run JS unit, NEARAX parity, and REGCOIL tests
 npm install
@@ -35,4 +38,4 @@ python3 scripts/check_budgets.py
 
 - **Source code:** MIT License (see `LICENSE`).
 - **Curated data:** Creative Commons Attribution 4.0 International (`CC-BY-4.0`) for public reuse with attribution (`public/data/curated-v1/manifest.json`, `public/data/nearax-db-v1/catalog.json`, and compiled catalog outputs).
-- **Dataset citation:** Canonical paper citations are tracked in `OWNER-CHECKLIST.md` and per-entry `reference` metadata.
+- **Dataset citation:** Canonical paper citations are stored in each curated entry's `reference` metadata in `public/data/nearax-db-v1/catalog.json`.

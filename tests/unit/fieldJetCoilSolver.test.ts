@@ -22,7 +22,7 @@ describe("Near-axis plasma-coil field-jet filament optimizer", () => {
     return e;
   };
 
-  it("reduces on-axis |B_coils - B_ext| and ||gradB_coils - gradB_ext|| cleanly around QA and QH axes", () => {
+  it("reduces on-axis |B_coils - B_0| and ||gradB_coils - gradB_0|| cleanly around QA and QH axes", () => {
     const cases = [
       { slug: "r1-section-5-1", nHp: 3, radius: 0.34, order: 4 },
       { slug: "precise-qa", nHp: 4, radius: 0.34, order: 4 },
@@ -99,14 +99,6 @@ describe("Near-axis plasma-coil field-jet filament optimizer", () => {
       expect(res.minCoilCoilDistance).toBeGreaterThan(0.03);
       expect(res.minCoilPlasmaDistance).toBeGreaterThan(0.05);
       expect(res.baseCoilCurvatures.length).toBe(c.nHp);
-
-      console.log(
-        `[FieldJet bench] ${c.slug.padEnd(16)} coils=${res.totalCoils} ` +
-          `B_err=${(100 * res.initialBRelError).toFixed(2)}%->${(100 * res.finalBRelError).toFixed(2)}% ` +
-          `gradB=${(100 * res.initialGradBRelError).toFixed(1)}%->${(100 * res.finalGradBRelError).toFixed(1)}% ` +
-          `kMax=${res.maxCurvature.toFixed(2)}/m dCP=${res.minCoilPlasmaDistance.toFixed(3)}m ` +
-          `dCC=${res.minCoilCoilDistance.toFixed(3)}m t=${res.runtimeMs.toFixed(1)}ms`
-      );
     }
   });
 
@@ -153,20 +145,26 @@ describe("Near-axis plasma-coil field-jet filament optimizer", () => {
     expect(tight.maxCurvature).toBeLessThanOrEqual(loose.maxCurvature + 0.05);
   });
 
-  it("matches NEARAX Qic.B_axis and Qic.grad_B_axis to < 1e-10 across all 7 QI catalog presets", () => {
+  it("matches NEARAX Qic.B_axis, Qic.grad_B_axis, and Qic.G0 to < 1e-10 across all 7 QI presets and records fixture metadata", () => {
     const goldenPath = path.resolve(process.cwd(), "tests/fixtures/nearax_qi_gradb_golden_v1.json");
     const golden = JSON.parse(fs.readFileSync(goldenPath, "utf8")) as {
+      nearax_version?: string;
+      generator?: string;
       cases: Array<{
         slug: string;
         label: string;
         inputs: Parameters<typeof solveNearAxisQi>[0];
         expected: {
           iota: number;
+          G0: number;
           B_axis: number[];
           grad_B_axis: number[];
         };
       }>;
     };
+    expect(typeof golden.nearax_version).toBe("string");
+    expect((golden.nearax_version ?? "").length).toBeGreaterThan(0);
+    expect(typeof golden.generator).toBe("string");
     expect(golden.cases.length).toBeGreaterThanOrEqual(5);
 
     for (const c of golden.cases) {
@@ -183,32 +181,36 @@ describe("Near-axis plasma-coil field-jet filament optimizer", () => {
         gradNorm = Math.max(gradNorm, Math.abs(c.expected.grad_B_axis[i]));
       }
       const relGradErr = maxGradErr / Math.max(gradNorm, 1.0);
+      const g0Err = Math.abs(sol.G0 - c.expected.G0);
       console.log(
-        `[QI grad_B_axis parity] ${c.slug.padEnd(20)} B_err=${maxBErr.toExponential(2)} gradB_rel=${relGradErr.toExponential(2)}`
+        `[QI parity] ${c.slug.padEnd(20)} B=${maxBErr.toExponential(2)} gradB=${relGradErr.toExponential(2)} G0=${g0Err.toExponential(2)}`
       );
       expect(maxBErr, `${c.slug} B_axis`).toBeLessThan(1e-10);
       expect(relGradErr, `${c.slug} grad_B_axis`).toBeLessThan(1e-10);
+      expect(g0Err, `${c.slug} G0`).toBeLessThan(1e-10);
     }
   });
 
-  it("rejects finite-current (I2 != 0) targets cleanly and converges precise-qh well below 1% |B| error", () => {
-    const betaEntry = getEntry("r2-section-5-3-beta");
+  it("rejects finite-current (I2 != 0) AND finite-pressure (p2 != 0) targets cleanly in vacuum mode", () => {
+    // 1. Finite toroidal current I2 != 0
+    const betaI2 = getEntry("r2-section-5-3-beta");
     const betaSol = solveNearAxis({
-      rc: betaEntry.inputs.rc,
-      zs: betaEntry.inputs.zs,
-      nfp: betaEntry.nfp,
-      etabar: betaEntry.inputs.etabar ?? 1.0,
-      B0: betaEntry.inputs.B0 ?? 1.0,
-      I2: betaEntry.inputs.I2 ?? 0.0,
+      rc: betaI2.inputs.rc,
+      zs: betaI2.inputs.zs,
+      nfp: betaI2.nfp,
+      etabar: betaI2.inputs.etabar ?? 1.0,
+      B0: betaI2.inputs.B0 ?? 1.0,
+      I2: betaI2.inputs.I2 ?? 0.0,
       nphi: 51,
     });
     const betaTarget = buildFieldJetTargetFromNearAxis(betaSol, {
-      name: betaEntry.name,
-      slug: betaEntry.slug,
-      B0: betaEntry.inputs.B0 ?? 1.0,
-      etabar: betaEntry.inputs.etabar ?? 1.0,
-      I2: betaEntry.inputs.I2 ?? 0.0,
-      plasmaRadius: betaEntry.metrics.eval_radius,
+      name: betaI2.name,
+      slug: betaI2.slug,
+      B0: betaI2.inputs.B0 ?? 1.0,
+      etabar: betaI2.inputs.etabar ?? 1.0,
+      I2: betaI2.inputs.I2 ?? 0.0,
+      p2: betaI2.inputs.p2 ?? 0.0,
+      plasmaRadius: betaI2.metrics.eval_radius,
     });
     const betaRes = solveFieldJetCoils({
       target: betaTarget,
@@ -222,6 +224,42 @@ describe("Near-axis plasma-coil field-jet filament optimizer", () => {
     expect(betaRes.status).toBe("infeasible");
     expect(betaRes.reason).toContain("I2");
 
+    // 2. Zero current (I2 == 0) but finite pressure (p2 != 0)
+    const p2Entry = getEntry("2022-qh-nfp3-beta");
+    expect(p2Entry.inputs.I2 ?? 0).toBe(0);
+    expect(Math.abs(p2Entry.inputs.p2 ?? 0)).toBeGreaterThan(0);
+    const p2Sol = solveNearAxis({
+      rc: p2Entry.inputs.rc,
+      zs: p2Entry.inputs.zs,
+      nfp: p2Entry.nfp,
+      etabar: p2Entry.inputs.etabar ?? 1.0,
+      B0: p2Entry.inputs.B0 ?? 1.0,
+      I2: 0.0,
+      nphi: 51,
+    });
+    const p2Target = buildFieldJetTargetFromNearAxis(p2Sol, {
+      name: p2Entry.name,
+      slug: p2Entry.slug,
+      B0: p2Entry.inputs.B0 ?? 1.0,
+      etabar: p2Entry.inputs.etabar ?? 1.0,
+      I2: 0.0,
+      p2: p2Entry.inputs.p2 ?? 0.0,
+      plasmaRadius: p2Entry.metrics.eval_radius,
+    });
+    const p2Res = solveFieldJetCoils({
+      target: p2Target,
+      coilsPerHalfPeriod: 4,
+      coilRadius: 0.30,
+      fourierOrder: 4,
+      maxCurvatureTarget: 6.0,
+      curvatureWeight: 0.5,
+      clearanceWeight: 1.0,
+    });
+    expect(p2Res.status).toBe("infeasible");
+    expect(p2Res.reason).toContain("p2");
+  });
+
+  it("converges precise-qh well below 1% |B| error, flags max-iteration cap honestly, and warns when peak curvature exceeds target", () => {
     const qh = getEntry("precise-qh");
     const qhSol = solveNearAxis({
       rc: qh.inputs.rc,
@@ -237,10 +275,29 @@ describe("Near-axis plasma-coil field-jet filament optimizer", () => {
       B0: qh.inputs.B0 ?? 1.0,
       etabar: qh.inputs.etabar ?? 1.0,
       I2: 0.0,
+      p2: 0.0,
       plasmaRadius: qh.metrics.eval_radius,
       plasmaBoundary: qh.vmec_boundary,
       nEval: 18,
     });
+
+    // Hitting a tight iteration cap must NOT report converged: true
+    const capped = solveFieldJetCoils({
+      target: qhTarget,
+      coilsPerHalfPeriod: 3,
+      coilRadius: 0.30,
+      fourierOrder: 4,
+      maxCurvatureTarget: 3.0,
+      curvatureWeight: 0.1,
+      clearanceWeight: 1.0,
+      maxIterations: 8,
+    });
+    expect(capped.status).toBe("ok");
+    expect(capped.converged).toBe(false);
+    expect(capped.warnings.some((w) => w.includes("iteration cap"))).toBe(true);
+    expect(capped.warnings.some((w) => w.includes("curvature"))).toBe(true);
+
+    // Full optimization drives precise-qh |B| error well below 1%
     const qhRes = solveFieldJetCoils({
       target: qhTarget,
       coilsPerHalfPeriod: 3,
@@ -257,7 +314,7 @@ describe("Near-axis plasma-coil field-jet filament optimizer", () => {
     console.log(
       `[FieldJet precise-qh 260] B_err=${(100 * qhRes.finalBRelError).toFixed(2)}% ` +
         `gradB=${(100 * qhRes.finalGradBRelError).toFixed(1)}% converged=${qhRes.converged} ` +
-        `iters=${qhRes.iterations} t=${qhRes.runtimeMs.toFixed(1)}ms`
+        `iters=${qhRes.iterations} warnings=${qhRes.warnings.length} t=${qhRes.runtimeMs.toFixed(1)}ms`
     );
   });
 });

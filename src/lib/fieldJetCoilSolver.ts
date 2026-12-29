@@ -33,8 +33,10 @@ export interface NearAxisFieldJetTarget {
   BTarget: Float64Array;
   /** Flat (nEval * 9) target vacuum grad B_0 on axis [T/m], row-major [comp][deriv]. */
   gradBTarget: Float64Array;
-  /** On-axis toroidal current coefficient I2 [T/m]; filament optimization requires vacuum I2 = 0. */
+  /** On-axis toroidal current coefficient I2 [T/m]; vacuum filament optimization requires I2 = 0. */
   I2?: number;
+  /** Pressure profile coefficient p2 [Pa/m^2]; vacuum filament optimization requires p2 = 0. */
+  p2?: number;
   /** Plasma minor radius [m]. */
   plasmaRadius: number;
   /** Optional plasma VMEC boundary for discrete B.n/|B| and coil-plasma clearance checks. */
@@ -128,6 +130,7 @@ export function buildFieldJetTargetFromNearAxis(
     B0?: number;
     etabar?: number;
     I2?: number;
+    p2?: number;
     plasmaRadius: number;
     plasmaBoundary?: VmecBoundaryData;
     nEval?: number;
@@ -139,6 +142,7 @@ export function buildFieldJetTargetFromNearAxis(
   const qiSol = isQi ? (sol as NearAxisQiResult) : null;
   const B0Ref = qiSol ? qiSol.B0Profile[0] : (options.B0 ?? 1.0);
   const I2Val = options.I2 ?? 0.0;
+  const p2Val = options.p2 ?? 0.0;
 
   // Use exact Cartesian B_axis and grad_B_axis matching NEARAX first_order.py for both QS and QI
   let BFull: Float64Array;
@@ -208,6 +212,7 @@ export function buildFieldJetTargetFromNearAxis(
     BTarget,
     gradBTarget,
     I2: I2Val,
+    p2: p2Val,
     plasmaRadius: options.plasmaRadius,
     plasmaBoundary: options.plasmaBoundary,
   };
@@ -230,13 +235,18 @@ export function solveFieldJetCoils(input: FieldJetCoilInput): FieldJetCoilResult
   const wGradB = input.gradBWeight ?? 0.35;
   const maxIter = Math.max(20, Math.min(600, input.maxIterations ?? 260));
 
-  // Vacuum-only guard: near-axis vacuum on-axis field (B_0, grad B_0) equals total field only when I2 = 0
-  if (Math.abs(target.I2 ?? 0.0) > 1e-10) {
+  // Vacuum-only guard: near-axis vacuum on-axis field (B_0, grad B_0) equals total field only when I2 = 0 and p2 = 0
+  const hasCurrent = Math.abs(target.I2 ?? 0.0) > 1e-10;
+  const hasPressure = Math.abs(target.p2 ?? 0.0) > 1e-6;
+  if (hasCurrent || hasPressure) {
+    const parts: string[] = [];
+    if (hasCurrent) parts.push(`I2 = ${(target.I2 ?? 0).toPrecision(4)}`);
+    if (hasPressure) parts.push(`p2 = ${(target.p2 ?? 0).toExponential(2)} Pa/m^2`);
     return {
       status: "infeasible",
-      reason: `Near-axis vacuum field-jet filament optimization requires zero on-axis toroidal current (I2 = 0), but this configuration has I2 = ${(target.I2 ?? 0).toPrecision(4)}. Switch to Winding-Surface (REGCOIL) mode or choose a vacuum stellarator.`,
+      reason: `Near-axis vacuum field-jet filament optimization requires a vacuum equilibrium (I2 = 0 and p2 = 0), but this configuration has ${parts.join(" and ")}. Switch to Winding-Surface (REGCOIL) mode or choose a vacuum stellarator.`,
       converged: false,
-      warnings: ["Finite-current equilibrium (I2 != 0): vacuum field-jet mode unavailable."],
+      warnings: [`Non-vacuum equilibrium (${parts.join(", ")}): vacuum field-jet mode unavailable.`],
       nfp,
       coilsPerHalfPeriod: nBase,
       totalCoils: 2 * nfp * nBase,
@@ -956,6 +966,7 @@ export function solveFieldJetCoils(input: FieldJetCoilInput): FieldJetCoilResult
         break;
       }
       if (staleCount >= 25) {
+        lbfgsConverged = true;
         break;
       }
     } else {
@@ -1177,7 +1188,23 @@ export function solveFieldJetCoils(input: FieldJetCoilInput): FieldJetCoilResult
       `Minimum coil-to-plasma gap ${(1000 * minCpDist).toFixed(1)} mm is below 50 mm; increase coil radius.`
     );
   }
-  const converged = warnings.length === 0 && (lbfgsConverged || (curBRel <= 0.03 && curGradBRel <= 0.15));
+  if (maxCurv > kappaMax + 0.05) {
+    warnings.push(
+      `Peak coil curvature ${maxCurv.toFixed(2)} /m exceeds target kappa_max = ${kappaMax.toFixed(1)} /m; increase curvature weight.`
+    );
+  }
+  if (!lbfgsConverged) {
+    if (itersDone >= maxIter) {
+      warnings.push(
+        `L-BFGS reached the ${maxIter}-iteration cap before full stationarity; refine further in ESSOS if tighter tolerances are required.`
+      );
+    } else {
+      warnings.push(
+        `L-BFGS line search stopped at iteration ${itersDone} before full stationarity; refine further in ESSOS if tighter tolerances are required.`
+      );
+    }
+  }
+  const converged = lbfgsConverged && warnings.length === 0;
 
   return {
     status: "ok",

@@ -5,6 +5,7 @@ export interface NearAxisInput {
   etabar: number;
   I2?: number;
   B0?: number;
+  sigma0?: number;
   nphi?: number;
 }
 
@@ -225,6 +226,13 @@ export function solveNearAxis(input: NearAxisInput): NearAxisResult {
 
   if (!Number.isFinite(etabar) || Math.abs(etabar) < 1e-6) {
     return emptyResult(nfp, nphi, "etabar must be finite and non-zero");
+  }
+  if (input.sigma0 !== undefined && (!Number.isFinite(input.sigma0) || Math.abs(input.sigma0) > 1e-12)) {
+    return emptyResult(
+      nfp,
+      nphi,
+      "Non-zero sigma0 breaks stellarator symmetry and is not supported by the stellarator-symmetric QS solver."
+    );
   }
 
   const rc = input.rc.length > 0 ? input.rc : [1.0];

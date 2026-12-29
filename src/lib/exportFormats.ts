@@ -1,4 +1,5 @@
 import type { CatalogRow } from "./binaryCatalog";
+import type { NearaxScriptSpec } from "./wave2Exports";
 
 const FORMULA_PREFIX = /^[=+\-@\t\r]/;
 
@@ -233,6 +234,149 @@ export function rowsToCsv(rows: Array<CatalogRow | null> | null, maxRows = 10000
     lines.push(presentCols.map((c) => sanitizeCsvCell(r[c])).join(","));
   }
   return lines.join("\n") + "\n";
+}
+
+export interface BuilderExportDiagnostics {
+  mode?: "qs" | "qi";
+  order: "r1" | "r2";
+  iota: number;
+  iotaN?: number;
+  helicity?: number;
+  axis_length: number;
+  min_R0: number;
+  max_elongation: number;
+  min_L_grad_B: number;
+  G0?: number;
+  r2?: {
+    B20_mean: number;
+    B20_variation: number;
+    d2_volume_d_psi2: number;
+    DWell_times_r2: number;
+    DMerc_times_r2: number;
+    r_singularity: number;
+  } | null;
+}
+
+/** Export exact active Builder inputs (full rc/zs, B0, I2, B2c, p2, QI params) and computed diagnostics to JSON. */
+export function builderSpecToJson(
+  spec: NearaxScriptSpec,
+  sol: BuilderExportDiagnostics,
+  catalogRow?: CatalogRow | null
+): string {
+  const isUneditedCatalog = Boolean(catalogRow && catalogRow.id > 0 && spec.mode === "qs");
+  const source = isUneditedCatalog
+    ? "XGStels.db"
+    : spec.mode === "qi"
+      ? "browser_qi_r1"
+      : sol.order === "r2"
+        ? "browser_qs_r2"
+        : "browser_qs_r1";
+
+  const inputs =
+    spec.mode === "qi"
+      ? {
+          mode: "qi",
+          order: "r1",
+          nfp: spec.nfp,
+          rc: [...spec.rc],
+          zs: [...spec.zs],
+          B0_vals: spec.B0_vals ? [...spec.B0_vals] : [1.0, 0.12],
+          d_over_curvature: spec.d_over_curvature ?? 0.6,
+          d_svals: spec.d_svals ? [...spec.d_svals] : [0.0],
+          omn_method: spec.omn_method ?? "simple-fourier",
+          k_buffer: spec.k_buffer ?? 4,
+          p_buffer: spec.p_buffer ?? (spec.k_buffer ?? 4) + 1,
+          delta: spec.delta ?? (0.2 * Math.PI) / spec.nfp,
+          sigma0: spec.sigma0 ?? 0.0,
+          I2: spec.I2 ?? 0.0,
+          eval_radius: spec.evalRadius,
+        }
+      : {
+          mode: "qs",
+          order: spec.order,
+          nfp: spec.nfp,
+          rc: [...spec.rc],
+          zs: [...spec.zs],
+          etabar: spec.etabar ?? 1.0,
+          B0: spec.B0 ?? 1.0,
+          I2: spec.I2 ?? 0.0,
+          p2: spec.p2 ?? 0.0,
+          B2c: spec.B2c ?? 0.0,
+          B2s: spec.B2s ?? 0.0,
+          sigma0: spec.sigma0 ?? 0.0,
+          eval_radius: spec.evalRadius,
+        };
+
+  const diagnostics: Record<string, number | undefined> = {
+    iota: sol.iota,
+    iotaN: sol.iotaN,
+    helicity: sol.helicity,
+    axis_length: sol.axis_length,
+    min_R0: sol.min_R0,
+    max_elongation: sol.max_elongation,
+    min_L_grad_B: sol.min_L_grad_B,
+  };
+  if (sol.G0 !== undefined && Number.isFinite(sol.G0)) {
+    diagnostics.G0 = sol.G0;
+  }
+  if (sol.r2) {
+    diagnostics.r_singularity = sol.r2.r_singularity;
+    diagnostics.B20_mean = sol.r2.B20_mean;
+    diagnostics.B20_variation = sol.r2.B20_variation;
+    diagnostics.d2_volume_d_psi2 = sol.r2.d2_volume_d_psi2;
+    diagnostics.DWell_times_r2 = sol.r2.DWell_times_r2;
+    diagnostics.DMerc_times_r2 = sol.r2.DMerc_times_r2;
+  } else if (isUneditedCatalog && catalogRow) {
+    diagnostics.r_singularity = catalogRow.r_singularity;
+    diagnostics.B20_variation = catalogRow.B20_variation;
+    diagnostics.beta = catalogRow.beta;
+    diagnostics.DMerc_times_r2 = catalogRow.DMerc_times_r2;
+    diagnostics.L_grad_grad_B = catalogRow.L_grad_grad_B;
+  }
+
+  return (
+    JSON.stringify(
+      {
+        source,
+        id: isUneditedCatalog && catalogRow ? catalogRow.id : null,
+        title: spec.title,
+        inputs,
+        diagnostics,
+      },
+      null,
+      2
+    ) + "\n"
+  );
+}
+
+/** Export exact active Builder inputs and computed diagnostics to a single-row CSV matching builderSpecToJson. */
+export function builderSpecToCsv(
+  spec: NearaxScriptSpec,
+  sol: BuilderExportDiagnostics,
+  catalogRow?: CatalogRow | null
+): string {
+  const obj = JSON.parse(builderSpecToJson(spec, sol, catalogRow)) as {
+    source: string;
+    id: number | null;
+    inputs: Record<string, unknown>;
+    diagnostics: Record<string, unknown>;
+  };
+  const flat: Record<string, unknown> = {
+    source: obj.source,
+    id: obj.id ?? "",
+  };
+  for (const [k, v] of Object.entries(obj.inputs)) {
+    flat[k] = Array.isArray(v) ? JSON.stringify(v) : v;
+  }
+  for (const [k, v] of Object.entries(obj.diagnostics)) {
+    if (v !== undefined) flat[k] = v;
+  }
+  const cols = Object.keys(flat);
+  const esc = (val: unknown) => {
+    const s = sanitizeCsvCell(val);
+    return s.includes(",") || s.includes('"') ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  return `${cols.join(",")}\n${cols.map((c) => esc(flat[c])).join(",")}\n`;
 }
 
 export function triggerTextDownload(filename: string, content: string, mime = "text/plain"): void {

@@ -45,6 +45,7 @@ export interface NearaxDatabaseEntry {
     iota: number;
     iotaN: number;
     helicity: number;
+    G0?: number;
     axis_length: number;
     min_R0: number;
     max_elongation: number;
@@ -93,6 +94,9 @@ export interface NearaxScriptSpec {
   k_buffer?: number;
   p_buffer?: number;
   delta?: number;
+  /** Checked VMEC Fourier cutoffs matching boundary validation. */
+  vmecMpol?: number;
+  vmecNtor?: number;
 }
 
 function fmtArr(arr: number[]): string {
@@ -242,9 +246,19 @@ function formatQiOmnKwargs(spec: NearaxScriptSpec): string {
 
 /** Generate a runnable VMEX fixed-boundary equilibrium solve script (order="r3" for QS). */
 export function buildVmexPythonScript(spec: NearaxScriptSpec): string {
+  if (spec.mode === "qs") {
+    if (Math.abs(spec.sigma0 ?? 0.0) > 1e-12) {
+      throw new Error("Non-zero sigma0 breaks stellarator symmetry and is not supported by VMEX export.");
+    }
+    if (Math.abs(spec.B2s ?? 0.0) > 1e-12) {
+      throw new Error("Non-zero B2s breaks stellarator symmetry and is not supported by VMEX export.");
+    }
+  }
   const rEval = spec.evalRadius.toPrecision(5);
   const nphi = spec.nphi ?? 71;
   const vmexOrder = spec.mode === "qs" ? "r3" : "r1";
+  const mpolUse = spec.vmecMpol ?? 12;
+  const ntorUse = spec.vmecNtor ?? 30;
   const qsSurfacesLine =
     spec.mode === "qi" ? "    qs_surfaces=()," : "    qs_surfaces=(0.25, 0.5, 0.75, 1.0),";
 
@@ -289,6 +303,7 @@ Install NEARAX and VMEX:
     pip install git+https://github.com/uwplasma/VMEX.git
 """
 
+import math
 import os
 from pathlib import Path
 
@@ -304,7 +319,8 @@ import vmex
 jax.config.update("jax_enable_x64", True)
 
 RADIUS = ${rEval}
-MPOL, NTOR = 6, 8
+MPOL, NTOR = ${mpolUse}, ${ntorUse}
+MAX_BOUNDARY_REL_ERROR = 0.02
 NS = 25
 FTOL = 1.0e-12
 MAX_ITERATIONS = 4000
@@ -313,7 +329,19 @@ INPUT_PATH = Path("input.${spec.slug}")
 print("1. Constructing near-axis equilibrium with NEARAX (order=${vmexOrder})...")
 ${nearaxBlock}
 
-print("2. Writing VMEC fixed-boundary deck:", INPUT_PATH)
+print("2. Verifying VMEC boundary reconstruction accuracy (< 2% of r)...")
+b_check = nax.vmec_boundary(solution, RADIUS, ntheta=36, mpol=MPOL, ntor=NTOR, newton_iterations=8)
+rel_err_ub = math.hypot(
+    float(b_check.maximum_R_reconstruction_error),
+    float(b_check.maximum_Z_reconstruction_error),
+) / RADIUS
+if (not bool(b_check.toroidal_angle_converged)) or rel_err_ub > MAX_BOUNDARY_REL_ERROR:
+    raise RuntimeError(
+        f"VMEC boundary error {100.0 * rel_err_ub:.2f}% exceeds 2% limit at r={RADIUS} "
+        f"(mpol={MPOL}, ntor={NTOR}). Reduce RADIUS or increase MPOL/NTOR."
+    )
+
+print("3. Writing VMEC fixed-boundary deck:", INPUT_PATH)
 export = nax.to_vmec(
     solution,
     INPUT_PATH,
@@ -323,20 +351,20 @@ export = nax.to_vmec(
     parameters={"ns_array": (NS,), "ftol_array": (FTOL,), "niter_array": (MAX_ITERATIONS,)},
 )
 
-print("3. Solving fixed-boundary 3D MHD equilibrium with VMEX...")
+print("4. Solving fixed-boundary 3D MHD equilibrium with VMEX...")
 vmec_input = vmex.VmecInput.from_file(export.path)
 eq = vmex.solve(vmec_input)
 print("VMEX converged:", bool(eq.converged))
 print("VMEX force residual:", float(eq.fsqr + eq.fsqz + eq.fsql))
 print("VMEX edge iotaf (VMEC sign, opposite to NEARAX iota):", float(eq.iotaf[-1]))
 
-print("4. Evaluating differentiable VMEX equilibrium quantities...")
+print("5. Evaluating differentiable VMEX equilibrium quantities...")
 problem = nax.to_vmex_problem(
     solution,
     r=RADIUS,
 ${qsSurfacesLine}
-    mpol=4,
-    ntor=4,
+    mpol=MPOL,
+    ntor=NTOR,
     ns_array=(13,),
     ftol=1.0e-9,
     max_iterations=2000,

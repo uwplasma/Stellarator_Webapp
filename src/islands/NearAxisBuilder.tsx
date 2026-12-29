@@ -1,13 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { fetchCatalogMeta, fetchFullRowById, type CatalogRow } from "../lib/binaryCatalog";
 import {
-  buildBuilderExportRecord,
-  rowToJson,
-  rowsToCsv,
+  builderSpecToCsv,
+  builderSpecToJson,
   triggerTextDownload,
 } from "../lib/exportFormats";
 import {
-  builderSolveInputKey,
+  builderWorkerPayloadKey,
   extractFullNearaxBuilderInputs,
   mergeQsAxisHarmonics,
   selectCurrentBuilderResult,
@@ -26,61 +25,19 @@ import {
   type NearaxScriptSpec,
 } from "../lib/wave2Exports";
 import { LIVE_BUILDER_SURFACE_KEY } from "./CoilSolverStudio";
+import {
+  QS_BUILDER_PRESETS,
+  QI_BUILDER_PRESETS,
+  type PresetSpec,
+  type QiPresetSpec,
+} from "../lib/builderPresets";
+export { QS_BUILDER_PRESETS, QI_BUILDER_PRESETS };
 import BoozerContourCanvas from "./BoozerContourCanvas";
 import DiagnosticChart from "./DiagnosticChart";
 import FluxSurface3D from "./FluxSurface3D";
 
 interface NearAxisBuilderProps {
   baseUrl: string;
-}
-
-interface PresetSpec {
-  slug: string;
-  label: string;
-  id: number | null;
-  nfp: number;
-  rc: number[];
-  zs: number[];
-  rc1: number;
-  rc2: number;
-  rc3: number;
-  zs1: number;
-  zs2: number;
-  zs3: number;
-  etabar: number;
-  B0: number;
-  I2: number;
-  B2c: number;
-  B2s: number;
-  p2: number;
-  sigma0: number;
-  openingRadius: number;
-  axis_length: number;
-  min_R0: number;
-  iota: number;
-  max_elongation: number;
-  min_L_grad_B: number;
-  r_singularity: number;
-  L_grad_grad_B: number;
-  B20_variation: number;
-  beta: number;
-  DMerc_times_r2: number;
-}
-
-interface QiPresetSpec {
-  slug: string;
-  label: string;
-  nfp: number;
-  rc: number[];
-  zs: number[];
-  B0_1: number;
-  d_over_curvature: number;
-  d_svals: number[];
-  omn_method: QiOmnMethod;
-  k_buffer: number;
-  p_buffer: number;
-  delta?: number;
-  radius: number;
 }
 
 interface WorkerR2Data {
@@ -121,309 +78,11 @@ interface WorkerSolution {
   effectiveRc?: number[];
   effectiveZs?: number[];
   omn_method?: QiOmnMethod;
+  G0?: number;
 }
 
-const PRESETS: PresetSpec[] = [
-  {
-    slug: "precise-qa",
-    label: "Precise QA (nfp=2)",
-    id: null,
-    nfp: 2,
-    rc: [
-      1.0038581971135636, 0.18400998741139907, 0.021723381370503204, 0.0025968236014410812,
-      0.00030601568477064874, 3.5540509760304384e-5, 4.102693907398271e-6, 5.154300428457222e-7,
-      4.8802742243232844e-8, 7.3011320375259876e-9,
-    ],
-    zs: [
-      0.0, -0.1581148860568176, -0.02060702320552523, -0.002558840496952667,
-      -0.0003061368667524159, -3.600111450532304e-5, -4.174376962124085e-6, -4.557462755956434e-7,
-      -8.173481495049928e-8, -3.732477282851326e-9,
-    ],
-    rc1: 0.18400998741139907,
-    rc2: 0.021723381370503204,
-    rc3: 0.0025968236014410812,
-    zs1: -0.1581148860568176,
-    zs2: -0.02060702320552523,
-    zs3: -0.002558840496952667,
-    etabar: -0.6783912804454629,
-    B0: 1.006541121335688,
-    I2: 0.0,
-    B2c: 0.26859318908803137,
-    B2s: 0.0,
-    p2: 0.0,
-    sigma0: 0.0,
-    openingRadius: 0.06,
-    axis_length: 6.67719857487092,
-    min_R0: 0.839307456794549,
-    iota: 0.42263175213622795,
-    max_elongation: 4.682834739680217,
-    min_L_grad_B: 0.6306914869080659,
-    r_singularity: 0.4116390531556501,
-    L_grad_grad_B: 0.5598455479664576,
-    B20_variation: 0.014645074923593931,
-    beta: 0.0,
-    DMerc_times_r2: 0.0,
-  },
-  {
-    slug: "precise-qh",
-    label: "Precise QH (nfp=4)",
-    id: null,
-    nfp: 4,
-    rc: [
-      1.0033608429348413, 0.19993025252481125, 0.03142704185268144, 0.004672593645851904,
-      0.0005589954792333977, 3.298415996551805e-5, -7.337736061708705e-6, -2.8829857667619663e-6,
-      -4.51059545517434e-7,
-    ],
-    zs: [
-      0.0, 0.1788824025525348, 0.028597666614604524, 0.004302393796260442,
-      0.0005283708386982674, 3.5146899855826326e-5, -5.907671188908183e-6, -2.3945326611145963e-6,
-      -6.87509350019021e-7,
-    ],
-    rc1: 0.19993025252481125,
-    rc2: 0.03142704185268144,
-    rc3: 0.004672593645851904,
-    zs1: 0.1788824025525348,
-    zs2: 0.028597666614604524,
-    zs3: 0.004302393796260442,
-    etabar: -1.5002839921360023,
-    B0: 1.003244143729638,
-    I2: 0.0,
-    B2c: 0.37896407142157423,
-    B2s: 0.0,
-    p2: 0.0,
-    sigma0: 0.0,
-    openingRadius: 0.055,
-    axis_length: 7.98456921249623,
-    min_R0: 0.8307606789161514,
-    iota: -1.2448763206980535,
-    max_elongation: 3.6211941343648655,
-    min_L_grad_B: 0.33878616110968185,
-    r_singularity: 0.3471819635176593,
-    L_grad_grad_B: 0.28562086014122684,
-    B20_variation: 0.12162765122803254,
-    beta: 0.0,
-    DMerc_times_r2: 0.0,
-  },
-  {
-    slug: "xgstels-149171",
-    label: "2-Period QH (XGStels)",
-    id: 149171,
-    nfp: 2,
-    rc: [1.0, -0.625766, -0.05896673, 0.009872502],
-    zs: [0.0, -0.5113231, -0.04337693, -0.00015678958],
-    rc1: -0.625766,
-    rc2: -0.05896673,
-    rc3: 0.009872502,
-    zs1: -0.5113231,
-    zs2: -0.04337693,
-    zs3: -0.00015678958,
-    etabar: -0.9619252,
-    B0: 1.0,
-    I2: 0.0,
-    B2c: -2.559401,
-    B2s: 0.0,
-    p2: -164601.75,
-    sigma0: 0.0,
-    openingRadius: 0.032,
-    axis_length: 9.960510893380729,
-    min_R0: 0.3251397926360367,
-    iota: -1.591320253493148,
-    max_elongation: 4.121615789709928,
-    min_L_grad_B: 0.2880419743883769,
-    r_singularity: 0.1901995182347874,
-    L_grad_grad_B: 0.1917945569736486,
-    B20_variation: 3.2993203588129845,
-    beta: 0.0074827827661995,
-    DMerc_times_r2: 0.0990219798374636,
-  },
-  {
-    slug: "xgstels-102598",
-    label: "3-Period QH (XGStels)",
-    id: 102598,
-    nfp: 3,
-    rc: [1.0, -0.6502829, -8.08686e-05, -0.0066359364],
-    zs: [0.0, 0.69714487, 0.0066246637, 0.008999409],
-    rc1: -0.6502829,
-    rc2: -8.08686e-05,
-    rc3: -0.0066359364,
-    zs1: 0.69714487,
-    zs2: 0.0066246637,
-    zs3: 0.008999409,
-    etabar: -1.073991,
-    B0: 1.0,
-    I2: 0.0,
-    B2c: -0.31223068,
-    B2s: 0.0,
-    p2: -20361.812,
-    sigma0: 0.0,
-    openingRadius: 0.032,
-    axis_length: 14.4108966483021,
-    min_R0: 0.3430002755485474,
-    iota: 2.2016737592554314,
-    max_elongation: 4.225812838163005,
-    min_L_grad_B: 0.523395559671166,
-    r_singularity: 0.2490248670087377,
-    L_grad_grad_B: 0.3355587281338257,
-    B20_variation: 0.4411171737346815,
-    beta: 0.0015867617817995,
-    DMerc_times_r2: 0.0177111988049295,
-  },
-  {
-    slug: "xgstels-61083",
-    label: "4-Period QH (XGStels)",
-    id: 61083,
-    nfp: 4,
-    rc: [1.0, -0.6554299, 0.05173871, 0.007905093],
-    zs: [0.0, -0.6775354, 0.048601277, 0.009957209],
-    rc1: -0.6554299,
-    rc2: 0.05173871,
-    rc3: 0.007905093,
-    zs1: -0.6775354,
-    zs2: 0.048601277,
-    zs3: 0.009957209,
-    etabar: -1.2233214,
-    B0: 1.0,
-    I2: 0.0,
-    B2c: -0.017525554,
-    B2s: 0.0,
-    p2: -16714.875,
-    sigma0: 0.0,
-    openingRadius: 0.036,
-    axis_length: 18.125580067333743,
-    min_R0: 0.4042139025405047,
-    iota: -2.88909994636907,
-    max_elongation: 3.333983156743708,
-    min_L_grad_B: 0.5853113697024543,
-    r_singularity: 0.345750045480913,
-    L_grad_grad_B: 0.400655435803441,
-    B20_variation: 0.2313221055258492,
-    beta: 0.0025120554491878,
-    DMerc_times_r2: 0.0062340949633536,
-  },
-  {
-    slug: "xgstels-112264",
-    label: "5-Period QH (XGStels)",
-    id: 112264,
-    nfp: 5,
-    rc: [1.0, 0.5004145, 0.018009815, -0.0021894362],
-    zs: [0.0, -0.51292974, -0.01789916, 0.0014470604],
-    rc1: 0.5004145,
-    rc2: 0.018009815,
-    rc3: -0.0021894362,
-    zs1: -0.51292974,
-    zs2: -0.01789916,
-    zs3: 0.0014470604,
-    etabar: -1.6550002,
-    B0: 1.0,
-    I2: 0.0,
-    B2c: -0.65041685,
-    B2s: 0.0,
-    p2: -92464.91,
-    sigma0: 0.0,
-    openingRadius: 0.036,
-    axis_length: 17.226548765012232,
-    min_R0: 0.5197847608942538,
-    iota: 3.485932071571564,
-    max_elongation: 2.4141020413937566,
-    min_L_grad_B: 0.4945426550313852,
-    r_singularity: 0.2956139358885185,
-    L_grad_grad_B: 0.3515789869736877,
-    B20_variation: 0.5143918826811444,
-    beta: 0.0101539870524068,
-    DMerc_times_r2: 0.0256181310229097,
-  },
-];
-
-const QI_PRESETS: QiPresetSpec[] = [
-  {
-    slug: "qi-nfp1-jorge-sf",
-    label: "QI nfp=1 (Jorge)",
-    nfp: 1,
-    rc: [1.0, 0.0, -0.4056622889934463, 0.0, 0.07747378220100756, 0.0, -0.007803860877024245],
-    zs: [
-      0.0, 0.0, -0.24769666390049602, 0.0, 0.06767352436978152, 0.0,
-      -0.006980621303449165, 0.0, -0.0006816270917189934, 0.0,
-      -1.4512784317099981e-05, 0.0, -2.839050532138523e-06,
-    ],
-    B0_1: 0.16915531046156507,
-    d_over_curvature: 0.5183783762725197,
-    d_svals: [0.0, 0.003563114185517955],
-    omn_method: "simple-fourier",
-    k_buffer: 5,
-    p_buffer: 6,
-    radius: 0.024,
-  },
-  {
-    slug: "qi-nfp1-plh-buffer",
-    label: "QI nfp=1 (PLH buffer)",
-    nfp: 1,
-    rc: [1.0, 0.0, -0.2],
-    zs: [0.0, 0.0, 0.35],
-    B0_1: 0.1,
-    d_over_curvature: 0.0,
-    d_svals: [0.0, 1.08, 0.26, 0.46],
-    omn_method: "buffer",
-    k_buffer: 3,
-    p_buffer: 4,
-    radius: 0.04,
-  },
-  {
-    slug: "qi-nfp2-smooth",
-    label: "QI nfp=2",
-    nfp: 2,
-    rc: [1.0, 0.0, 0.0],
-    zs: [0.0, 0.0, 0.14],
-    B0_1: 0.14,
-    d_over_curvature: 0.6,
-    d_svals: [0.0],
-    omn_method: "simple-fourier",
-    k_buffer: 4,
-    p_buffer: 5,
-    radius: 0.035,
-  },
-  {
-    slug: "qi-nfp3-smooth",
-    label: "QI nfp=3",
-    nfp: 3,
-    rc: [1.0, 0.0, 0.0],
-    zs: [0.0, 0.0, 0.08],
-    B0_1: 0.12,
-    d_over_curvature: 0.65,
-    d_svals: [0.0],
-    omn_method: "simple-fourier",
-    k_buffer: 4,
-    p_buffer: 5,
-    radius: 0.03,
-  },
-  {
-    slug: "qi-nfp4-smooth",
-    label: "QI nfp=4",
-    nfp: 4,
-    rc: [1.0, 0.0, 0.0],
-    zs: [0.0, 0.0, 0.05],
-    B0_1: 0.11,
-    d_over_curvature: 0.7,
-    d_svals: [0.0],
-    omn_method: "simple-fourier",
-    k_buffer: 4,
-    p_buffer: 5,
-    radius: 0.025,
-  },
-  {
-    slug: "qi-nfp5-smooth",
-    label: "QI nfp=5",
-    nfp: 5,
-    rc: [1.0, 0.0, 0.0],
-    zs: [0.0, 0.0, 0.035],
-    B0_1: 0.1,
-    d_over_curvature: 0.72,
-    d_svals: [0.0],
-    omn_method: "simple-fourier",
-    k_buffer: 4,
-    p_buffer: 5,
-    radius: 0.022,
-  },
-];
+const PRESETS = QS_BUILDER_PRESETS;
+const QI_PRESETS = QI_BUILDER_PRESETS;
 
 const LEGACY_PRESET_MAP: Record<string, string> = {
   "qa-example": "xgstels-149171",
@@ -496,23 +155,24 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
   const [activeName, setActiveName] = useState<string>(defaultPreset.label);
 
   // Smooth QI state (1st-order r1 only, preserving full rc/zs, B0_vals, I2, sigma0, p_buffer, delta)
-  const [qiNfp, setQiNfp] = useState<number>(QI_PRESETS[2].nfp);
-  const [qiZs2, setQiZs2] = useState<number>(QI_PRESETS[2].zs[2] ?? 0.14);
-  const [qiZs4, setQiZs4] = useState<number>(QI_PRESETS[2].zs[4] ?? 0.0);
-  const [qiRc4, setQiRc4] = useState<number>(QI_PRESETS[2].rc[4] ?? 0.0);
-  const [qiRcExtra, setQiRcExtra] = useState<number[]>(QI_PRESETS[2].rc);
-  const [qiZsExtra, setQiZsExtra] = useState<number[]>(QI_PRESETS[2].zs);
+  const defaultQiPreset = QI_PRESETS.find((p) => p.slug === "qi-nfp2-smooth") ?? QI_PRESETS[0];
+  const [qiNfp, setQiNfp] = useState<number>(defaultQiPreset.nfp);
+  const [qiZs2, setQiZs2] = useState<number>(defaultQiPreset.zs[2] ?? 0.14);
+  const [qiZs4, setQiZs4] = useState<number>(defaultQiPreset.zs[4] ?? 0.0);
+  const [qiRc4, setQiRc4] = useState<number>(defaultQiPreset.rc[4] ?? 0.0);
+  const [qiRcExtra, setQiRcExtra] = useState<number[]>(defaultQiPreset.rc);
+  const [qiZsExtra, setQiZsExtra] = useState<number[]>(defaultQiPreset.zs);
   const [qiB00, setQiB00] = useState<number>(1.0);
-  const [qiB01, setQiB01] = useState<number>(QI_PRESETS[2].B0_1);
+  const [qiB01, setQiB01] = useState<number>(defaultQiPreset.B0_1);
   const [qiI2, setQiI2] = useState<number>(0.0);
   const [qiSigma0, setQiSigma0] = useState<number>(0.0);
-  const [qiDBar, setQiDBar] = useState<number>(QI_PRESETS[2].d_over_curvature);
-  const [qiDSvals, setQiDSvals] = useState<number[]>(QI_PRESETS[2].d_svals);
-  const [qiOmnMethod, setQiOmnMethod] = useState<QiOmnMethod>(QI_PRESETS[2].omn_method);
-  const [qiKBuffer, setQiKBuffer] = useState<number>(QI_PRESETS[2].k_buffer);
-  const [qiPBuffer, setQiPBuffer] = useState<number>(QI_PRESETS[2].p_buffer);
-  const [qiDelta, setQiDelta] = useState<number>((0.2 * Math.PI) / QI_PRESETS[2].nfp);
-  const [qiRadius, setQiRadius] = useState<number>(QI_PRESETS[2].radius);
+  const [qiDBar, setQiDBar] = useState<number>(defaultQiPreset.d_over_curvature);
+  const [qiDSvals, setQiDSvals] = useState<number[]>(defaultQiPreset.d_svals);
+  const [qiOmnMethod, setQiOmnMethod] = useState<QiOmnMethod>(defaultQiPreset.omn_method);
+  const [qiKBuffer, setQiKBuffer] = useState<number>(defaultQiPreset.k_buffer);
+  const [qiPBuffer, setQiPBuffer] = useState<number>(defaultQiPreset.p_buffer);
+  const [qiDelta, setQiDelta] = useState<number>((0.2 * Math.PI) / defaultQiPreset.nfp);
+  const [qiRadius, setQiRadius] = useState<number>(defaultQiPreset.radius);
 
   const [acceptedResult, setAcceptedResult] =
     useState<AcceptedWorkerResult<WorkerSolution> | null>(null);
@@ -700,26 +360,59 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
     return arr;
   })();
 
-  const currentSolveKey =
-    mode === "qs"
-      ? `${builderSolveInputKey({ nfp, rc1, rc2, rc3, zs1, zs2, zs3, etabar })}:rc=${effectiveQsRc.join(",")}:zs=${effectiveQsZs.join(",")}:ord=${qsOrder}:B0=${qsB0}:I2=${qsI2}:B2c=${B2c.toFixed(4)}:B2s=${qsB2s}:p2=${p2.toFixed(0)}:s0=${qsSigma0}:r=${minorRadius.toFixed(4)}`
-      : JSON.stringify([
-          "qi",
-          qiNfp,
-          effectiveQiRc,
-          effectiveQiZs,
-          qiB00,
-          qiB01,
-          qiI2,
-          qiSigma0,
-          qiDBar,
-          qiDSvals,
-          qiOmnMethod,
-          qiKBuffer,
-          qiPBuffer,
-          qiDelta,
-          qiRadius.toFixed(4),
-        ]);
+  const maxCap =
+    mode === "qs" && activeCatalog && Number.isFinite(activeCatalog.r_singularity)
+      ? 0.85 * activeCatalog.r_singularity
+      : undefined;
+
+  const workerPayload =
+    mode === "qi"
+      ? {
+          mode: "qi" as const,
+          order: "r1" as const,
+          input: { rc: [1.0], zs: [0.0], nfp: qiNfp, etabar: 1.0 },
+          qiInput: {
+            nfp: qiNfp,
+            rc: effectiveQiRc,
+            zs: effectiveQiZs,
+            B0_vals: [qiB00, qiB01],
+            d_over_curvature: qiDBar,
+            d_svals: qiDSvals,
+            omn_method: qiOmnMethod,
+            k_buffer: qiKBuffer,
+            p_buffer: qiPBuffer,
+            delta: qiDelta,
+            sigma0: qiSigma0,
+            I2: qiI2,
+            nphi: 61,
+          },
+          requestedRadius: qiRadius,
+          includeBoozer: true,
+          includeVmecBoundary: true,
+        }
+      : {
+          mode: "qs" as const,
+          order: qsOrder,
+          input: {
+            rc: effectiveQsRc,
+            zs: effectiveQsZs,
+            nfp,
+            etabar,
+            B0: qsB0,
+            I2: qsI2,
+            B2c,
+            B2s: qsB2s,
+            p2,
+            sigma0: qsSigma0,
+            nphi: qsOrder === "r2" ? 51 : 71,
+          },
+          requestedRadius: minorRadius,
+          maxRadiusOverride: maxCap,
+          includeBoozer: true,
+          includeVmecBoundary: true,
+        };
+
+  const currentSolveKey = builderWorkerPayloadKey(workerPayload);
 
   useEffect(() => {
     const worker = new Worker(new URL("../workers/nearAxisPhysics.worker.ts", import.meta.url), {
@@ -797,89 +490,8 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
     if (!worker) return;
     const reqId = ++requestIdRef.current;
     requestKeyMapRef.current.set(reqId, currentSolveKey);
-
-    if (mode === "qi") {
-      worker.postMessage({
-        requestId: reqId,
-        mode: "qi",
-        order: "r1",
-        input: { rc: [1.0], zs: [0.0], nfp: qiNfp, etabar: 1.0 },
-        qiInput: {
-          nfp: qiNfp,
-          rc: effectiveQiRc,
-          zs: effectiveQiZs,
-          B0_vals: [qiB00, qiB01],
-          d_over_curvature: qiDBar,
-          d_svals: qiDSvals,
-          omn_method: qiOmnMethod,
-          k_buffer: qiKBuffer,
-          p_buffer: qiPBuffer,
-          delta: qiDelta,
-          sigma0: qiSigma0,
-          I2: qiI2,
-          nphi: 61,
-        },
-        requestedRadius: qiRadius,
-        includeBoozer: true,
-        includeVmecBoundary: true,
-      });
-      return;
-    }
-
-    const maxCap =
-      activeCatalog && Number.isFinite(activeCatalog.r_singularity)
-        ? 0.85 * activeCatalog.r_singularity
-        : undefined;
-
-    worker.postMessage({
-      requestId: reqId,
-      mode: "qs",
-      order: qsOrder,
-      input: {
-        rc: effectiveQsRc,
-        zs: effectiveQsZs,
-        nfp,
-        etabar,
-        B0: qsB0,
-        I2: qsI2,
-        B2c,
-        B2s: qsB2s,
-        p2,
-        sigma0: qsSigma0,
-        nphi: qsOrder === "r2" ? 51 : 71,
-      },
-      requestedRadius: minorRadius,
-      maxRadiusOverride: maxCap,
-      includeBoozer: true,
-      includeVmecBoundary: true,
-    });
-  }, [
-    mode,
-    qsOrder,
-    nfp,
-    rc1,
-    rc2,
-    rc3,
-    zs1,
-    zs2,
-    zs3,
-    etabar,
-    B2c,
-    p2,
-    minorRadius,
-    activeCatalog,
-    qiNfp,
-    qiZs2,
-    qiZs4,
-    qiRc4,
-    qiB01,
-    qiDBar,
-    qiOmnMethod,
-    qiKBuffer,
-    qiPBuffer,
-    qiRadius,
-    currentSolveKey,
-  ]);
+    worker.postMessage({ requestId: reqId, ...workerPayload });
+  }, [currentSolveKey]);
 
   const reconciled = selectCurrentBuilderResult(acceptedResult, currentSolveKey);
   const { solution, exportSolution, mesh, boozer, infeasibleReason, isComputing, isCurrent } =
@@ -929,6 +541,8 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
         delta: qiDelta,
         sigma0: qiSigma0,
         I2: qiI2,
+        vmecMpol: vmecBoundary?.mpol ?? 12,
+        vmecNtor: vmecBoundary?.ntor ?? 30,
       };
     }
     return {
@@ -950,6 +564,8 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
       B2c,
       B2s: qsB2s,
       sigma0: qsSigma0,
+      vmecMpol: vmecBoundary?.mpol ?? 12,
+      vmecNtor: vmecBoundary?.ntor ?? 30,
     };
   };
 
@@ -970,7 +586,9 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
           nfp: activeNfp,
           B0: mode === "qi" ? qiB00 : qsB0,
           B0Vals: mode === "qi" ? [qiB00, qiB01] : undefined,
+          G0: mode === "qi" ? solution?.G0 : undefined,
           I2: mode === "qi" ? qiI2 : qsI2,
+          p2: mode === "qi" ? 0.0 : p2,
           boundary: vmecBoundary,
           scriptSpec: spec,
           fieldJetTarget: fieldJetTarget
@@ -994,14 +612,7 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
     window.location.href = `${base}coils/?source=builder`;
   };
 
-  const exportPayload =
-    mode === "qs" && exportSolution
-      ? buildBuilderExportRecord(
-          { ...exportSolution, order: "r1" },
-          activeCatalog,
-          { nfp, rc1, rc2, rc3, zs1, zs2, zs3, etabar, B2c, p2 }
-        )
-      : null;
+  // Full-fidelity JSON/CSV exports use currentScriptSpec() + exportSolution directly
 
   const r2Data = solution?.r2 ?? null;
 
@@ -1079,7 +690,7 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
         <aside className="studio-rail">
           <div className="card" style={{ paddingTop: 0 }}>
             <strong style={{ fontSize: "0.86rem", display: "block", marginBottom: "0.45rem" }}>
-              {mode === "qs" ? "QS Presets" : "Smooth QI Presets (nfp = 1..5)"}
+              {mode === "qs" ? "QS Presets" : "Smooth QI Presets (1 to 5 periods)"}
             </strong>
             <div className="btn-row" style={{ marginBottom: "0.85rem" }}>
               {mode === "qs"
@@ -1504,40 +1115,36 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
               >
                 NEARAX .py
               </button>
-              {mode === "qs" && (
-                <>
-                  <button
-                    type="button"
-                    className="btn btn-sm"
-                    disabled={!canExport || !exportPayload}
-                    onClick={() => {
-                      if (!exportPayload) return;
-                      triggerTextDownload(
-                        "nearaxis_config.json",
-                        rowToJson(exportPayload.row, exportPayload.source),
-                        "application/json"
-                      );
-                    }}
-                  >
-                    JSON
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-sm"
-                    disabled={!canExport || !exportPayload}
-                    onClick={() => {
-                      if (!exportPayload) return;
-                      triggerTextDownload(
-                        "nearaxis_config.csv",
-                        rowsToCsv([exportPayload.row]),
-                        "text/csv"
-                      );
-                    }}
-                  >
-                    CSV
-                  </button>
-                </>
-              )}
+              <button
+                type="button"
+                className="btn btn-sm"
+                disabled={!canExport}
+                onClick={() => {
+                  if (!exportSolution) return;
+                  triggerTextDownload(
+                    "nearaxis_config.json",
+                    builderSpecToJson(currentScriptSpec(), exportSolution, activeCatalog),
+                    "application/json"
+                  );
+                }}
+              >
+                JSON
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm"
+                disabled={!canExport}
+                onClick={() => {
+                  if (!exportSolution) return;
+                  triggerTextDownload(
+                    "nearaxis_config.csv",
+                    builderSpecToCsv(currentScriptSpec(), exportSolution, activeCatalog),
+                    "text/csv"
+                  );
+                }}
+              >
+                CSV
+              </button>
             </div>
             {copyStatus && (
               <p style={{ margin: "0.35rem 0 0", fontSize: "0.78rem", color: "var(--ok)" }}>

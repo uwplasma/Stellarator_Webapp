@@ -10,6 +10,6 @@ Ordinary site prose lives in `src/content/pages/*.md` and code cards live in `sr
 
 ## Deployment and Custom Domain Cutover
 
-1. Complete all items in `OWNER-CHECKLIST.md`.
+1. Run `npm run check`, `npm test`, `npm run test:py`, `pytest -v tests/test_live_exports.py` (on a host with `nearax`, `vmex`, and `essos` installed), `npm run build`, and `npm run budget`.
 2. Trigger `.github/workflows/deploy-pages.yml` manually (`workflow_dispatch`) to publish the preview at `https://uwplasma.github.io/Stellarator_Webapp`.
 3. Complete UW Physics IT DNS and TLS verification before changing `SITE_URL` and `BASE_PATH` to `https://stellarator.physics.wisc.edu` and `/`.

@@ -89,6 +89,8 @@ const toSpec = (e: any) => ({{
   k_buffer: e.inputs.k_buffer,
   p_buffer: e.inputs.p_buffer,
   delta: e.inputs.delta,
+  vmecMpol: e.vmec_boundary?.mpol,
+  vmecNtor: e.vmec_boundary?.ntor,
 }});
 
 // 1. NEARAX scripts (QS beta + QI buffer + QI non-zone-smoother)
@@ -150,6 +152,8 @@ const fjMakegrid = formatMakegridCoilsFile(
     minCoilCoilDistance: fjRes.minCoilCoilDistance,
     meanCoilLength: fjRes.meanCoilLength,
     islandLoopCount: 0,
+    fallbackLoopCount: 0,
+    warnings: [],
     numPotentialModes: 0,
     runtimeMs: fjRes.runtimeMs,
     windingBoundary: qa.vmec_boundary,
