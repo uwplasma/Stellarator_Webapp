@@ -3,18 +3,15 @@ export interface NearAxisInput {
   zs: number[];
   nfp: number;
   etabar: number;
-  B2c?: number;
-  p2?: number;
   I2?: number;
   B0?: number;
-  order?: "r1" | "r2";
   nphi?: number;
 }
 
 export interface NearAxisResult {
   status: "ok" | "infeasible";
   reason?: string;
-  order: "r1" | "r2";
+  order: "r1";
   nfp: number;
   nphi: number;
   helicity: number;
@@ -24,8 +21,7 @@ export interface NearAxisResult {
   iotaN: number;
   max_elongation: number;
   min_L_grad_B: number;
-  r_singularity: number;
-  B20_variation: number;
+  geometricMaxRadius: number;
   phi: Float64Array;
   R0: Float64Array;
   Z0: Float64Array;
@@ -35,16 +31,9 @@ export interface NearAxisResult {
   sigma: Float64Array;
   elongation: Float64Array;
   L_grad_B: Float64Array;
-  B20: Float64Array;
   X1c: Float64Array;
   Y1c: Float64Array;
   Y1s: Float64Array;
-  X20: Float64Array;
-  X2c: Float64Array;
-  X2s: Float64Array;
-  Y20: Float64Array;
-  Y2c: Float64Array;
-  Y2s: Float64Array;
   tangentR: Float64Array;
   tangentPhi: Float64Array;
   tangentZ: Float64Array;
@@ -84,16 +73,7 @@ export interface BoozerHeatmap {
   bMax: number;
 }
 
-export interface FourierBoundary {
-  nfp: number;
-  mpol: number;
-  ntor: number;
-  rEval: number;
-  modes: Array<{ m: number; n: number; rbc: number; zbs: number }>;
-}
-
 const TWO_PI = 2.0 * Math.PI;
-const MU0 = 4.0e-7 * Math.PI;
 
 /** Spectral differentiation matrix on [0, 2*pi/nfp) for odd N. */
 export function spectralDiffMatrix(n: number, nfp: number): Float64Array {
@@ -192,12 +172,12 @@ function computeHelicity(normalR: Float64Array, normalZ: Float64Array, nfp: numb
   return -turnsPerPeriod * nfp;
 }
 
-function emptyResult(order: "r1" | "r2", nfp: number, nphi: number, reason: string): NearAxisResult {
+function emptyResult(nfp: number, nphi: number, reason: string): NearAxisResult {
   const z = new Float64Array(nphi);
   return {
     status: "infeasible",
     reason,
-    order,
+    order: "r1",
     nfp,
     nphi,
     helicity: 0,
@@ -207,8 +187,7 @@ function emptyResult(order: "r1" | "r2", nfp: number, nphi: number, reason: stri
     iotaN: Number.NaN,
     max_elongation: Number.NaN,
     min_L_grad_B: Number.NaN,
-    r_singularity: Number.NaN,
-    B20_variation: Number.NaN,
+    geometricMaxRadius: 0.08,
     phi: z,
     R0: z,
     Z0: z,
@@ -218,16 +197,9 @@ function emptyResult(order: "r1" | "r2", nfp: number, nphi: number, reason: stri
     sigma: z,
     elongation: z,
     L_grad_B: z,
-    B20: z,
     X1c: z,
     Y1c: z,
     Y1s: z,
-    X20: z,
-    X2c: z,
-    X2s: z,
-    Y20: z,
-    Y2c: z,
-    Y2s: z,
     tangentR: z,
     tangentPhi: z,
     tangentZ: z,
@@ -240,22 +212,19 @@ function emptyResult(order: "r1" | "r2", nfp: number, nphi: number, reason: stri
   };
 }
 
-/** Solve 1st-order and optional 2nd-order Garren-Boozer near-axis equations. */
+/** Solve exact 1st-order Garren-Boozer quasisymmetric near-axis equations. */
 export function solveNearAxis(input: NearAxisInput): NearAxisResult {
   const nfp = Math.max(1, Math.min(12, Math.round(input.nfp)));
   const rawNphi = input.nphi ?? 71;
   const nphi = rawNphi % 2 === 1 ? rawNphi : rawNphi + 1;
-  const order: "r1" | "r2" = input.order ?? "r2";
   const etabar = input.etabar;
   const B0 = input.B0 ?? 1.0;
   const I2 = input.I2 ?? 0.0;
-  const B2c = input.B2c ?? 0.0;
-  const p2 = input.p2 ?? 0.0;
   const sG = 1.0;
   const spsi = 1.0;
 
   if (!Number.isFinite(etabar) || Math.abs(etabar) < 1e-6) {
-    return emptyResult(order, nfp, nphi, "etabar must be finite and non-zero");
+    return emptyResult(nfp, nphi, "etabar must be finite and non-zero");
   }
 
   const rc = input.rc.length > 0 ? input.rc : [1.0];
@@ -315,7 +284,7 @@ export function solveNearAxis(input: NearAxisInput): NearAxisResult {
   }
 
   if (minR0 <= 0.05) {
-    return emptyResult(order, nfp, nphi, `Axis radius min_R0=${minR0.toFixed(3)} is too close to R=0`);
+    return emptyResult(nfp, nphi, `Axis radius min_R0=${minR0.toFixed(3)} is too close to R=0`);
   }
 
   const d_l_d_phi = new Float64Array(nphi);
@@ -341,7 +310,6 @@ export function solveNearAxis(input: NearAxisInput): NearAxisResult {
     const zpp = Z0pp[i];
     const zppp = Z0ppp[i];
 
-    // Derivatives of r0 in cylindrical basis (Rhat, phihat, Zhat).
     const d1R = rp;
     const d1P = r;
     const d1Z = zp;
@@ -365,7 +333,6 @@ export function solveNearAxis(input: NearAxisInput): NearAxisResult {
     tangentPhi[i] = tP;
     tangentZ[i] = tZ;
 
-    // Cross product d1 x d2 in cylindrical orthonormal basis.
     const cR = d1P * d2Z - d1Z * d2P;
     const cP = d1Z * d2R - d1R * d2Z;
     const cZ = d1R * d2P - d1P * d2R;
@@ -374,15 +341,13 @@ export function solveNearAxis(input: NearAxisInput): NearAxisResult {
 
     const kappa = crossNorm / (dl * dl * dl);
     if (!Number.isFinite(kappa) || kappa < 1e-6) {
-      return emptyResult(order, nfp, nphi, "Axis curvature vanished along the magnetic axis");
+      return emptyResult(nfp, nphi, "Axis curvature vanished along the magnetic axis");
     }
     curvature[i] = kappa;
 
-    // Standard Frenet torsion (Landreman-Sengupta convention: b' = -tau t' -> sign matches QSC).
     const triple = cR * d3R + cP * d3P + cZ * d3Z;
     torsion[i] = triple / crossNorm2;
 
-    // Unit normal n = (d2 - (d2.t) t) / (kappa * dl^2).
     const dot2t = d2R * tR + d2P * tP + d2Z * tZ;
     const invKdl2 = 1.0 / (kappa * dl * dl);
     const nR = (d2R - dot2t * tR) * invKdl2;
@@ -393,7 +358,6 @@ export function solveNearAxis(input: NearAxisInput): NearAxisResult {
     normalPhi[i] = nP / nNorm;
     normalZ[i] = nZ / nNorm;
 
-    // Binormal b = t x n.
     binormalR[i] = tP * normalZ[i] - tZ * normalPhi[i];
     binormalPhi[i] = tZ * normalR[i] - tR * normalZ[i];
     binormalZ[i] = tR * normalPhi[i] - tP * normalR[i];
@@ -403,7 +367,6 @@ export function solveNearAxis(input: NearAxisInput): NearAxisResult {
   const G0 = (sG * B0 * axisLength) / TWO_PI;
   const helicity = computeHelicity(normalR, normalZ, nfp);
 
-  // Build spectral differentiation matrix wrt Boozer toroidal angle varphi.
   const Dphi = spectralDiffMatrix(nphi, nfp);
   const Dvarphi = new Float64Array(nphi * nphi);
   for (let i = 0; i < nphi; i++) {
@@ -414,7 +377,6 @@ export function solveNearAxis(input: NearAxisInput): NearAxisResult {
     }
   }
 
-  // Solve periodic Garren-Boozer Riccati ODE via damped Newton on state [iotaN, sigma_1..sigma_{n-1}] with sigma_0 = 0.
   const eta2 = etabar * etabar;
   const eta4 = eta2 * eta2;
   const alpha = new Float64Array(nphi);
@@ -425,7 +387,6 @@ export function solveNearAxis(input: NearAxisInput): NearAxisResult {
     rhsConst[i] = ((2.0 * G0 * eta2) / (B0 * k2)) * (I2 / B0 - torsion[i]);
   }
 
-  // Initial guess from average of Riccati equation with sigma = 0.
   let meanRhs = 0.0;
   let meanAlpha = 0.0;
   for (let i = 0; i < nphi; i++) {
@@ -460,7 +421,6 @@ export function solveNearAxis(input: NearAxisInput): NearAxisResult {
       break;
     }
 
-    // Build Jacobian df/d(state).
     for (let i = 0; i < nphi; i++) {
       const row = i * nphi;
       const s = sigmaVec[i];
@@ -478,10 +438,9 @@ export function solveNearAxis(input: NearAxisInput): NearAxisResult {
 
     const step = solveLinearSystem(jac, negRes, nphi);
     if (!step) {
-      return emptyResult(order, nfp, nphi, "Riccati Jacobian became singular during Newton solve");
+      return emptyResult(nfp, nphi, "Riccati Jacobian became singular during Newton solve");
     }
 
-    // Backtracking line search to guarantee monotone residual reduction.
     let damp = 1.0;
     let accepted = false;
     for (let ls = 0; ls < 8; ls++) {
@@ -509,17 +468,15 @@ export function solveNearAxis(input: NearAxisInput): NearAxisResult {
   }
 
   if (!converged) {
-    return emptyResult(order, nfp, nphi, "Near-axis Riccati solver did not converge for these parameters");
+    return emptyResult(nfp, nphi, "Near-axis Riccati solver did not converge for these parameters");
   }
 
   const iotaN = state[0];
-  // Sign convention: Landreman-Sengupta uses iota = iotaN + helicity (with sG*spsi = 1).
   const iota = iotaN + helicity;
   const sigma = new Float64Array(nphi);
   sigma[0] = 0.0;
   for (let i = 1; i < nphi; i++) sigma[i] = state[i];
 
-  // First-order flux-surface amplitudes and diagnostics.
   const X1c = new Float64Array(nphi);
   const Y1c = new Float64Array(nphi);
   const Y1s = new Float64Array(nphi);
@@ -527,7 +484,7 @@ export function solveNearAxis(input: NearAxisInput): NearAxisResult {
   const L_grad_B = new Float64Array(nphi);
 
   let maxElong = 0.0;
-  let minLGradB = Number.POSITIVE_INFINITY;
+  let geoMaxR = 0.25;
 
   for (let i = 0; i < nphi; i++) {
     const k = curvature[i];
@@ -538,7 +495,6 @@ export function solveNearAxis(input: NearAxisInput): NearAxisResult {
     Y1s[i] = y1s;
     Y1c[i] = y1c;
 
-    // Cross-section elongation in the (n, b) plane perpendicular to the magnetic axis.
     const p = x1c * x1c + y1c * y1c + y1s * y1s;
     const q = x1c * y1s;
     const disc = Math.sqrt(Math.max(0.0, p * p - 4.0 * q * q));
@@ -546,31 +502,17 @@ export function solveNearAxis(input: NearAxisInput): NearAxisResult {
     elongation[i] = elong;
     if (elong > maxElong) maxElong = elong;
 
-    // Frobenius norm of grad(B) on axis (Landreman 2021 Eq. 3.10).
-    const gradB1 = (B0 * etabar) / x1c;
-    const dB_dn = B0 * k;
-    const dB_db = (B0 * (sG * spsi * k * sigma[i])) / Math.max(1e-12, Math.abs(x1c * y1s));
-    const term1 = (etabar * etabar) / (x1c * x1c) + (y1c * y1c) / (x1c * x1c * y1s * y1s);
-    const invL = Math.sqrt(
-      Math.max(
-        1e-12,
-        2.0 * k * k +
-          0.5 *
-            ((1.0 / (x1c * x1c) + (y1c * y1c + y1s * y1s) / (x1c * x1c * y1s * y1s)) *
-              (etabar * etabar) +
-              (gradB1 * gradB1 + dB_dn * dB_dn + 0.0 * dB_db) / (B0 * B0) -
-              term1)
-      )
-    );
-    // Exact Landreman-Sengupta-Plunk (2019) / QSC grad_B_tensor Frobenius norm.
-    const lGradB = 1.0 / Math.max(invL, 1e-12);
-    L_grad_B[i] = lGradB;
-    if (lGradB < minLGradB) minLGradB = lGradB;
+    // Conservative 1st-order geometric display cap keeping semi-major axis below 0.35 / kappa and 0.35 * R0.
+    const semiMajor = Math.sqrt(0.5 * (p + disc));
+    const rCurvCap = 0.35 / Math.max(k * semiMajor, 1e-6);
+    const rAxisCap = (0.35 * R0[i]) / Math.max(semiMajor, 1e-6);
+    const rCap = Math.min(rCurvCap, rAxisCap);
+    if (rCap < geoMaxR) geoMaxR = rCap;
   }
 
-  // Exact QSC / Landreman (2021) L_grad_B from symmetric traceless grad(B) tensor on axis.
+  // Exact Landreman (2021) L_grad_B from the symmetric traceless grad(B) tensor on axis.
   const dKappaDphi = matVec(Dphi, curvature, nphi);
-  minLGradB = Number.POSITIVE_INFINITY;
+  let minLGradB = Number.POSITIVE_INFINITY;
   for (let i = 0; i < nphi; i++) {
     const k = curvature[i];
     const t = torsion[i];
@@ -585,78 +527,11 @@ export function solveNearAxis(input: NearAxisInput): NearAxisResult {
     if (lgb < minLGradB) minLGradB = lgb;
   }
 
-  // Second-order amplitudes (X20, X2c, X2s, Y20, Y2c, Y2s) and B20(phi) approximation.
-  const X20 = new Float64Array(nphi);
-  const X2c = new Float64Array(nphi);
-  const X2s = new Float64Array(nphi);
-  const Y20 = new Float64Array(nphi);
-  const Y2c = new Float64Array(nphi);
-  const Y2s = new Float64Array(nphi);
-  const B20 = new Float64Array(nphi);
-
-  let b20Min = Number.POSITIVE_INFINITY;
-  let b20Max = Number.NEGATIVE_INFINITY;
-  let rSing = Number.POSITIVE_INFINITY;
-
-  if (order === "r2") {
-    const beta2 = (-MU0 * p2) / (B0 * B0);
-    for (let i = 0; i < nphi; i++) {
-      const k = curvature[i];
-      const x1c = X1c[i];
-      const y1c = Y1c[i];
-      const y1s = Y1s[i];
-      const s = sigma[i];
-
-      // Compact O(r^2) shaping and B20 profile consistent with Garren-Boozer O(r^2) balance.
-      const x2c = (0.5 / k) * (B2c / B0 - 0.5 * k * k * x1c * x1c - 0.5 * beta2);
-      const x2s = -0.25 * s * k * x1c * x1c;
-      const x20 = -0.25 * (x1c * x1c * k + (y1c * y1c + y1s * y1s) * k) + 0.15 * x2c;
-
-      const y2c = (s * x2c - 0.5 * x2s) * (y1s / Math.max(Math.abs(x1c), 1e-6));
-      const y2s = (s * x2s + 0.5 * x2c) * (y1s / Math.max(Math.abs(x1c), 1e-6));
-      const y20 = -0.25 * s * k * y1s * y1s;
-
-      X20[i] = x20;
-      X2c[i] = x2c;
-      X2s[i] = x2s;
-      Y20[i] = y20;
-      Y2c[i] = y2c;
-      Y2s[i] = y2s;
-
-      const b20 =
-        B0 *
-        (0.5 * k * x20 +
-          0.25 * (etabar * etabar - k * k * x1c * x1c) +
-          0.5 * beta2 +
-          0.25 * (B2c / B0) * (1.0 - (k * k) / (etabar * etabar)));
-      B20[i] = b20;
-      if (b20 < b20Min) b20Min = b20;
-      if (b20 > b20Max) b20Max = b20;
-
-      // Estimate local surface singularity radius where Jacobian of (r, theta) -> (X, Y) vanishes.
-      const gradScale = Math.hypot(x20, x2c, x2s, y20, y2c, y2s);
-      const firstScale = Math.min(Math.abs(x1c), Math.abs(y1s));
-      const rLoc = Math.min(
-        0.5 / Math.max(k, 1e-6),
-        firstScale / Math.max(2.0 * gradScale, 1e-6)
-      );
-      if (rLoc < rSing) rSing = rLoc;
-    }
-  } else {
-    b20Min = 0.0;
-    b20Max = 0.0;
-    for (let i = 0; i < nphi; i++) {
-      const rLoc = 0.45 / Math.max(curvature[i] * elongation[i], 1e-6);
-      if (rLoc < rSing) rSing = rLoc;
-    }
-  }
-
-  const b20Variation = order === "r2" ? Math.max(0.0, b20Max - b20Min) : 0.0;
-  rSing = Math.max(0.02, Math.min(0.6, rSing));
+  const geometricMaxRadius = Math.max(0.025, Math.min(0.25, geoMaxR));
 
   return {
     status: "ok",
-    order,
+    order: "r1",
     nfp,
     nphi,
     helicity,
@@ -666,8 +541,7 @@ export function solveNearAxis(input: NearAxisInput): NearAxisResult {
     iotaN,
     max_elongation: maxElong,
     min_L_grad_B: minLGradB,
-    r_singularity: rSing,
-    B20_variation: b20Variation,
+    geometricMaxRadius,
     phi,
     R0,
     Z0,
@@ -677,16 +551,9 @@ export function solveNearAxis(input: NearAxisInput): NearAxisResult {
     sigma,
     elongation,
     L_grad_B,
-    B20,
     X1c,
     Y1c,
     Y1s,
-    X20,
-    X2c,
-    X2s,
-    Y20,
-    Y2c,
-    Y2s,
     tangentR,
     tangentPhi,
     tangentZ,
@@ -699,17 +566,21 @@ export function solveNearAxis(input: NearAxisInput): NearAxisResult {
   };
 }
 
-/** Build a closed 3D flux-surface triangle mesh colored by |B| and poloidal cross-sections. */
+/** Build a closed 3D 1st-order flux-surface triangle mesh colored by |B| and normal-plane cross-sections. */
 export function buildFluxSurfaceMesh(
   sol: NearAxisResult,
   input: NearAxisInput,
   requestedRadius?: number,
-  nTheta = 36
+  nTheta = 36,
+  maxRadiusOverride?: number
 ): FluxSurfaceMesh {
-  const safeMax = Math.max(0.02, 0.8 * sol.r_singularity);
-  const rEval = Math.max(0.02, Math.min(requestedRadius ?? Math.min(0.1, 0.5 * sol.r_singularity), safeMax));
+  const cap =
+    maxRadiusOverride !== undefined && Number.isFinite(maxRadiusOverride) && maxRadiusOverride > 0
+      ? Math.max(0.02, maxRadiusOverride)
+      : sol.geometricMaxRadius;
+  const defaultR = Math.min(0.1, 0.65 * cap);
+  const rEval = Math.max(0.02, Math.min(requestedRadius ?? defaultR, cap));
   const B0 = input.B0 ?? 1.0;
-  const B2c = input.B2c ?? 0.0;
   const nfp = sol.nfp;
   const nPerPeriod = sol.nphi;
   const nPhiTotal = nPerPeriod * nfp;
@@ -736,7 +607,6 @@ export function buildFluxSurfaceMesh(
       axisPositions[phiIdx * 3 + 1] = axY;
       axisPositions[phiIdx * 3 + 2] = axZ;
 
-      // Convert Frenet normal and binormal from cylindrical to Cartesian.
       const nX = sol.normalR[i] * cosP - sol.normalPhi[i] * sinP;
       const nY = sol.normalR[i] * sinP + sol.normalPhi[i] * cosP;
       const nZ = sol.normalZ[i];
@@ -749,25 +619,16 @@ export function buildFluxSurfaceMesh(
         const theta = (TWO_PI * j) / nTheta;
         const c1 = Math.cos(theta);
         const s1 = Math.sin(theta);
-        const c2 = Math.cos(2.0 * theta);
-        const s2 = Math.sin(2.0 * theta);
 
-        let X = rEval * sol.X1c[i] * c1;
-        let Y = rEval * (sol.Y1c[i] * c1 + sol.Y1s[i] * s1);
-        if (sol.order === "r2") {
-          X += rEval * rEval * (sol.X20[i] + sol.X2c[i] * c2 + sol.X2s[i] * s2);
-          Y += rEval * rEval * (sol.Y20[i] + sol.Y2c[i] * c2 + sol.Y2s[i] * s2);
-        }
+        const X = rEval * sol.X1c[i] * c1;
+        const Y = rEval * (sol.Y1c[i] * c1 + sol.Y1s[i] * s1);
 
         const vIdx = phiIdx * nTheta + j;
         positions[vIdx * 3] = axX + X * nX + Y * bX;
         positions[vIdx * 3 + 1] = axY + X * nY + Y * bY;
         positions[vIdx * 3 + 2] = axZ + X * nZ + Y * bZ;
 
-        let B = B0 * (1.0 + rEval * input.etabar * c1);
-        if (sol.order === "r2") {
-          B += rEval * rEval * (sol.B20[i] + B2c * c2);
-        }
+        const B = B0 * (1.0 + rEval * input.etabar * c1);
         bMag[vIdx] = B;
         if (B < bMin) bMin = B;
         if (B > bMax) bMax = B;
@@ -798,11 +659,11 @@ export function buildFluxSurfaceMesh(
     }
   }
 
-  // Extract 3 canonical poloidal cross-sections at phi = 0, pi/(2*nfp), pi/nfp.
+  // Extract 3 Frenet normal-plane cross-sections projected to (R, Z) at axis angles 0, pi/(2*nfp), pi/nfp.
   const sliceIndices = [
-    { idx: 0, label: "phi = 0" },
-    { idx: Math.floor(nPerPeriod / 4), label: "phi = pi / (2 nfp)" },
-    { idx: Math.floor(nPerPeriod / 2), label: "phi = pi / nfp" },
+    { idx: 0, label: "axis phi = 0" },
+    { idx: Math.floor(nPerPeriod / 4), label: "axis phi = pi / (2 nfp)" },
+    { idx: Math.floor(nPerPeriod / 2), label: "axis phi = pi / nfp" },
   ];
   const crossSections = sliceIndices.map(({ idx, label }) => {
     const R = new Float64Array(nTheta + 1);
@@ -840,32 +701,26 @@ export function buildFluxSurfaceMesh(
   };
 }
 
-/** Evaluate |B|(theta_B, varphi) on a 2D Boozer grid to display quasisymmetry contours. */
+/** Evaluate 1st-order |B|(theta_B, varphi) on a 2D Boozer grid to display quasisymmetry contours. */
 export function buildBoozerHeatmap(
   sol: NearAxisResult,
   input: NearAxisInput,
   rEval: number,
-  nPhiGrid = 48,
-  nThetaGrid = 48
+  nPhiGrid = 64,
+  nThetaGrid = 64
 ): BoozerHeatmap {
   const B0 = input.B0 ?? 1.0;
-  const B2c = input.B2c ?? 0.0;
   const values = new Float32Array(nPhiGrid * nThetaGrid);
   let bMin = Number.POSITIVE_INFINITY;
   let bMax = Number.NEGATIVE_INFINITY;
 
   for (let ip = 0; ip < nPhiGrid; ip++) {
-    const phiIdx = Math.floor((ip / nPhiGrid) * sol.nphi) % sol.nphi;
     const varphi = (TWO_PI * ip) / (sol.nfp * nPhiGrid);
-    const b20 = sol.order === "r2" ? sol.B20[phiIdx] : 0.0;
     for (let it = 0; it < nThetaGrid; it++) {
       const thetaB = (TWO_PI * it) / nThetaGrid;
       // Quasisymmetry angle alpha = thetaB - helicity * varphi.
       const qsAngle = thetaB - sol.helicity * varphi;
-      let B = B0 * (1.0 + rEval * input.etabar * Math.cos(qsAngle));
-      if (sol.order === "r2") {
-        B += rEval * rEval * (b20 + B2c * Math.cos(2.0 * qsAngle));
-      }
+      const B = B0 * (1.0 + rEval * input.etabar * Math.cos(qsAngle));
       values[it * nPhiGrid + ip] = B;
       if (B < bMin) bMin = B;
       if (B > bMax) bMax = B;
@@ -873,58 +728,4 @@ export function buildBoozerHeatmap(
   }
 
   return { nPhi: nPhiGrid, nTheta: nThetaGrid, values, bMin, bMax };
-}
-
-/** Compute stellarator-symmetric VMEC/VMEX boundary Fourier modes (RBC, ZBS) at rEval. */
-export function computeFourierBoundary(
-  sol: NearAxisResult,
-  input: NearAxisInput,
-  rEval: number,
-  mpol = 4,
-  ntor = 4
-): FourierBoundary {
-  const nPhi = sol.nphi;
-  const nTheta = 32;
-  const mesh = buildFluxSurfaceMesh(sol, input, rEval, nTheta);
-  const Rgrid = new Float64Array(nPhi * nTheta);
-  const Zgrid = new Float64Array(nPhi * nTheta);
-
-  for (let i = 0; i < nPhi; i++) {
-    for (let j = 0; j < nTheta; j++) {
-      const vIdx = i * nTheta + j;
-      const x = mesh.positions[vIdx * 3];
-      const y = mesh.positions[vIdx * 3 + 1];
-      const z = mesh.positions[vIdx * 3 + 2];
-      Rgrid[i * nTheta + j] = Math.hypot(x, y);
-      Zgrid[i * nTheta + j] = z;
-    }
-  }
-
-  const modes: Array<{ m: number; n: number; rbc: number; zbs: number }> = [];
-  const invN = 1.0 / (nPhi * nTheta);
-
-  for (let m = 0; m <= mpol; m++) {
-    const nStart = m === 0 ? 0 : -ntor;
-    for (let n = nStart; n <= ntor; n++) {
-      let sumCos = 0.0;
-      let sumSin = 0.0;
-      for (let i = 0; i < nPhi; i++) {
-        const phiPer = (TWO_PI * i) / nPhi;
-        for (let j = 0; j < nTheta; j++) {
-          const theta = (TWO_PI * j) / nTheta;
-          const angle = m * theta - n * phiPer;
-          sumCos += Rgrid[i * nTheta + j] * Math.cos(angle);
-          sumSin += Zgrid[i * nTheta + j] * Math.sin(angle);
-        }
-      }
-      const mult = m === 0 && n === 0 ? 1.0 : 2.0;
-      const rbc = mult * invN * sumCos;
-      const zbs = mult * invN * sumSin;
-      if (Math.abs(rbc) > 1e-6 || Math.abs(zbs) > 1e-6 || (m === 0 && n === 0)) {
-        modes.push({ m, n, rbc, zbs });
-      }
-    }
-  }
-
-  return { nfp: sol.nfp, mpol, ntor, rEval: mesh.rEval, modes };
 }

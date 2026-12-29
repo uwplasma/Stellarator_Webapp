@@ -6,15 +6,15 @@ const baseUrl = import.meta.env.BASE_URL;
 ---
 
 <BaseLayout
-  title="Near-Axis Builder & Poincare Lab"
-  description="Interactive near-axis stellarator builder, Boozer |B| contours, and Web Worker field-line Poincare and guiding-center orbit tracer."
+  title="Near-Axis Stellarator Builder"
+  description="Interactive 1st-order near-axis stellarator builder with 3D flux surfaces, Boozer magnetic field contours, and NEARAX script export."
 >
   <div style="margin-bottom: 1rem;">
     <h1 style="margin: 0 0 0.25rem; font-size: 1.7rem;">
-      Module 2: Near-Axis Stellarator Builder &amp; Field-Line Poincare Lab
+      Near-Axis Stellarator Builder
     </h1>
     <p style="margin: 0; color: var(--ink-muted);">
-      All equilibrium solves, 3D meshes, Boozer contours, and bounded RK4 field-line integrations run inside dedicated browser Web Workers.
+      Adjust magnetic axis harmonics and field strength modulation to compute exact 1st-order near-axis equilibria, 3D flux surfaces, and Boozer |B| contours directly in your browser.
     </p>
   </div>
   <NearAxisBuilder client:load baseUrl={baseUrl} />

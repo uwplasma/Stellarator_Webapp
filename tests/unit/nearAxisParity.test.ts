@@ -5,7 +5,6 @@ import {
   solveNearAxis,
   buildFluxSurfaceMesh,
   buildBoozerHeatmap,
-  computeFourierBoundary,
 } from "../../src/lib/nearAxisMath";
 
 interface GoldenCase {
@@ -33,22 +32,32 @@ interface GoldenCase {
 
 const FIXTURE_PATH = path.resolve(process.cwd(), "tests/fixtures/nearax_golden_v1.json");
 
-describe("Near-axis TypeScript solver parity against golden XGStels cases", () => {
+describe("1st-order near-axis TypeScript solver parity against golden XGStels cases", () => {
   const fixture = JSON.parse(fs.readFileSync(FIXTURE_PATH, "utf8")) as {
+    source: string;
+    nphi: number;
     cases: GoldenCase[];
   };
 
-  it("matches axis_length, signed iota, max_elongation, and min_L_grad_B across all 20 cases (nfp 1..6)", () => {
+  it("matches 1st-order axis_length (<= 1e-6), signed iota (<= 1e-6), and 1st-order diagnostics across all 20 cases (nfp 1..6)", () => {
     expect(fixture.cases.length).toBe(20);
+    const isMatchedNearax = fixture.source === "nearax_cpu_x64";
+    const elongTol = isMatchedNearax ? 1e-5 : 5e-3;
+    const lgbTol = isMatchedNearax ? 1e-5 : 1e-2;
 
     for (const c of fixture.cases) {
       const sol = solveNearAxis({
-        ...c.inputs,
-        order: "r2",
-        nphi: 71,
+        rc: c.inputs.rc,
+        zs: c.inputs.zs,
+        nfp: c.inputs.nfp,
+        etabar: c.inputs.etabar,
+        I2: c.inputs.I2,
+        B0: c.inputs.B0,
+        nphi: fixture.nphi || 71,
       });
 
       expect(sol.status, `Case ${c.label} failed: ${sol.reason}`).toBe("ok");
+      expect(sol.order).toBe("r1");
 
       const relAxis = Math.abs(sol.axis_length - c.expected.axis_length) / c.expected.axis_length;
       const absIota = Math.abs(sol.iota - c.expected.iota);
@@ -57,22 +66,31 @@ describe("Near-axis TypeScript solver parity against golden XGStels cases", () =
       const relLgradB =
         Math.abs(sol.min_L_grad_B - c.expected.min_L_grad_B) / c.expected.min_L_grad_B;
 
-      expect(relAxis, `${c.label} axis_length`).toBeLessThan(1e-5);
-      expect(absIota, `${c.label} signed iota`).toBeLessThan(1e-4);
+      expect(relAxis, `${c.label} axis_length`).toBeLessThan(1e-6);
+      expect(absIota, `${c.label} signed iota`).toBeLessThan(1e-6);
       expect(Math.sign(sol.iota), `${c.label} iota sign`).toBe(Math.sign(c.expected.iota));
-      expect(relElong, `${c.label} max_elongation`).toBeLessThan(5e-3);
-      expect(relLgradB, `${c.label} min_L_grad_B`).toBeLessThan(1e-2);
+      expect(relElong, `${c.label} max_elongation`).toBeLessThan(elongTol);
+      expect(relLgradB, `${c.label} min_L_grad_B`).toBeLessThan(lgbTol);
     }
   });
 
-  it("builds finite 3D flux-surface mesh, Boozer heatmap, and Fourier boundary", () => {
+  it("builds finite 1st-order 3D flux-surface mesh, Frenet normal-plane cross-sections, and Boozer heatmap", () => {
     const c = fixture.cases[0];
-    const sol = solveNearAxis({ ...c.inputs, order: "r2", nphi: 71 });
+    const sol = solveNearAxis({
+      rc: c.inputs.rc,
+      zs: c.inputs.zs,
+      nfp: c.inputs.nfp,
+      etabar: c.inputs.etabar,
+      nphi: 71,
+    });
     expect(sol.status).toBe("ok");
 
-    const mesh = buildFluxSurfaceMesh(sol, c.inputs);
+    const maxCap = 0.85 * c.expected.r_singularity;
+    const mesh = buildFluxSurfaceMesh(sol, c.inputs, 0.5, 36, maxCap);
+    expect(mesh.rEval).toBeLessThanOrEqual(maxCap + 1e-12);
     expect(mesh.positions.length).toBeGreaterThan(1000);
     expect(mesh.crossSections.length).toBe(3);
+    expect(mesh.crossSections[0].phiLabel).toContain("axis phi");
     for (let i = 0; i < mesh.positions.length; i++) {
       expect(Number.isFinite(mesh.positions[i])).toBe(true);
     }
@@ -80,9 +98,6 @@ describe("Near-axis TypeScript solver parity against golden XGStels cases", () =
     const heatmap = buildBoozerHeatmap(sol, c.inputs, mesh.rEval);
     expect(heatmap.values.length).toBe(heatmap.nPhi * heatmap.nTheta);
     expect(heatmap.bMax).toBeGreaterThan(heatmap.bMin);
-
-    const fourier = computeFourierBoundary(sol, c.inputs, mesh.rEval, 4, 4);
-    expect(fourier.modes.length).toBeGreaterThan(3);
   });
 
   it("returns explicit infeasible status when axis radius collapses", () => {
@@ -91,7 +106,6 @@ describe("Near-axis TypeScript solver parity against golden XGStels cases", () =
       zs: [0.0, 0.0],
       nfp: 3,
       etabar: 1.0,
-      order: "r1",
     });
     expect(bad.status).toBe("infeasible");
     expect(bad.reason).toBeTruthy();

@@ -1,15 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import * as THREE from "three";
 import type { FluxSurfaceMesh } from "../lib/nearAxisMath";
 
-export interface RibbonOverlay {
-  points: Float32Array;
-  color: string;
-}
-
 interface FluxSurface3DProps {
   mesh: FluxSurfaceMesh | null;
-  ribbons?: RibbonOverlay[];
   height?: number;
   title?: string;
 }
@@ -31,7 +25,6 @@ function viridisColor(t: number): [number, number, number] {
 
 export default function FluxSurface3D({
   mesh,
-  ribbons = [],
   height = 380,
   title = "3D Flux Surface colored by |B|",
 }: FluxSurface3DProps) {
@@ -83,8 +76,11 @@ export default function FluxSurface3D({
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setClearColor(0x0b1220, 1);
 
+    const dom = renderer.domElement;
+    dom.style.touchAction = "none";
+    dom.style.display = "block";
     container.innerHTML = "";
-    container.appendChild(renderer.domElement);
+    container.appendChild(dom);
 
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(42, width / height, 0.05, 50);
@@ -98,7 +94,6 @@ export default function FluxSurface3D({
     dir2.position.set(-4, -3, -4);
     scene.add(dir2);
 
-    // Build flux-surface geometry colored by |B|.
     const geom = new THREE.BufferGeometry();
     geom.setAttribute("position", new THREE.BufferAttribute(mesh.positions, 3));
     geom.setIndex(new THREE.BufferAttribute(mesh.indices, 1));
@@ -120,11 +115,8 @@ export default function FluxSurface3D({
       metalness: 0.08,
       wireframe,
       side: THREE.DoubleSide,
-      transparent: ribbons.length > 0,
-      opacity: ribbons.length > 0 ? 0.42 : 1.0,
     });
     const surface = new THREE.Mesh(geom, mat);
-    // Rotate so Z is vertical up in Three.js Y-up screen coordinates.
     surface.rotation.x = -Math.PI / 2;
     scene.add(surface);
 
@@ -142,32 +134,19 @@ export default function FluxSurface3D({
       extraMats.push(axMat);
     }
 
-    for (const rib of ribbons) {
-      if (rib.points.length < 6) continue;
-      const rGeom = new THREE.BufferGeometry();
-      rGeom.setAttribute("position", new THREE.BufferAttribute(rib.points, 3));
-      const rMat = new THREE.LineBasicMaterial({ color: new THREE.Color(rib.color) });
-      const line = new THREE.Line(rGeom, rMat);
-      line.rotation.x = -Math.PI / 2;
-      scene.add(line);
-      extraGeoms.push(rGeom);
-      extraMats.push(rMat);
-    }
-
     const updateCamera = () => {
-      const st = stateRef.current;
-      const r = st.radius;
-      const sinP = Math.sin(st.phi);
+      const s = stateRef.current;
+      const clampedPhi = Math.max(-1.45, Math.min(1.45, s.phi));
+      s.phi = clampedPhi;
       camera.position.set(
-        r * Math.cos(st.theta) * Math.cos(st.phi),
-        r * sinP,
-        r * Math.sin(st.theta) * Math.cos(st.phi)
+        s.radius * Math.cos(clampedPhi) * Math.cos(s.theta),
+        s.radius * Math.sin(clampedPhi),
+        s.radius * Math.cos(clampedPhi) * Math.sin(s.theta)
       );
       camera.lookAt(0, 0, 0);
     };
     updateCamera();
 
-    const dom = renderer.domElement;
     const onPointerDown = (e: PointerEvent) => {
       stateRef.current.dragging = true;
       stateRef.current.lastX = e.clientX;
@@ -180,8 +159,8 @@ export default function FluxSurface3D({
       const dy = e.clientY - stateRef.current.lastY;
       stateRef.current.lastX = e.clientX;
       stateRef.current.lastY = e.clientY;
-      stateRef.current.theta -= dx * 0.008;
-      stateRef.current.phi = Math.max(-1.45, Math.min(1.45, stateRef.current.phi + dy * 0.008));
+      stateRef.current.theta += dx * 0.009;
+      stateRef.current.phi += dy * 0.008;
     };
     const onPointerUp = (e: PointerEvent) => {
       stateRef.current.dragging = false;
@@ -192,6 +171,8 @@ export default function FluxSurface3D({
       }
     };
     const onWheel = (e: WheelEvent) => {
+      // Allow normal page scrolling unless a modifier key is held.
+      if (!e.shiftKey && !e.ctrlKey && !e.metaKey) return;
       e.preventDefault();
       stateRef.current.radius = Math.max(
         1.2,
@@ -234,12 +215,41 @@ export default function FluxSurface3D({
       for (const m of extraMats) m.dispose();
       renderer.dispose();
     };
-  }, [mesh, ribbons, wireframe, showAxis, height]);
+  }, [mesh, wireframe, showAxis, height]);
 
   const resetView = () => {
     stateRef.current.theta = 0.7;
     stateRef.current.phi = 0.55;
     stateRef.current.radius = 3.1;
+  };
+
+  const adjustZoom = (delta: number) => {
+    stateRef.current.radius = Math.max(1.2, Math.min(7.5, stateRef.current.radius + delta));
+  };
+
+  const handleKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === "ArrowLeft") {
+      e.preventDefault();
+      stateRef.current.theta -= 0.15;
+    } else if (e.key === "ArrowRight") {
+      e.preventDefault();
+      stateRef.current.theta += 0.15;
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      stateRef.current.phi = Math.min(1.45, stateRef.current.phi + 0.12);
+    } else if (e.key === "ArrowDown") {
+      e.preventDefault();
+      stateRef.current.phi = Math.max(-1.45, stateRef.current.phi - 0.12);
+    } else if (e.key === "+" || e.key === "=") {
+      e.preventDefault();
+      adjustZoom(-0.35);
+    } else if (e.key === "-" || e.key === "_") {
+      e.preventDefault();
+      adjustZoom(0.35);
+    } else if (e.key === "r" || e.key === "R") {
+      e.preventDefault();
+      resetView();
+    }
   };
 
   return (
@@ -266,6 +276,7 @@ export default function FluxSurface3D({
           <button
             type="button"
             className={`btn btn-sm ${autoRotate ? "btn-active" : ""}`}
+            aria-pressed={autoRotate}
             onClick={() => setAutoRotate((v) => !v)}
           >
             {autoRotate ? "Pause Rotate" : "Auto-Rotate"}
@@ -273,6 +284,7 @@ export default function FluxSurface3D({
           <button
             type="button"
             className={`btn btn-sm ${wireframe ? "btn-active" : ""}`}
+            aria-pressed={wireframe}
             onClick={() => setWireframe((v) => !v)}
           >
             Wireframe
@@ -280,9 +292,26 @@ export default function FluxSurface3D({
           <button
             type="button"
             className={`btn btn-sm ${showAxis ? "btn-active" : ""}`}
+            aria-pressed={showAxis}
             onClick={() => setShowAxis((v) => !v)}
           >
             Axis
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm"
+            aria-label="Zoom in 3D view"
+            onClick={() => adjustZoom(-0.35)}
+          >
+            +
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm"
+            aria-label="Zoom out 3D view"
+            onClick={() => adjustZoom(0.35)}
+          >
+            -
           </button>
           <button type="button" className="btn btn-sm" onClick={resetView}>
             Reset View
@@ -293,7 +322,7 @@ export default function FluxSurface3D({
       <div className="canvas-box" style={{ height }}>
         {webglError ? (
           <div style={{ color: "#e2e8f0", padding: "1.25rem", fontSize: "0.9rem" }}>
-            {webglError} Poloidal cross-sections and diagnostic curves below remain available.
+            {webglError} Cross-sections and diagnostic curves below remain available.
           </div>
         ) : !mesh ? (
           <div style={{ color: "#94a3b8", padding: "1.25rem", fontSize: "0.9rem" }}>
@@ -302,9 +331,11 @@ export default function FluxSurface3D({
         ) : (
           <div
             ref={containerRef}
-            style={{ width: "100%", height: "100%", cursor: "grab" }}
-            aria-label={title}
-            role="img"
+            tabIndex={0}
+            role="application"
+            onKeyDown={handleKeyDown}
+            style={{ width: "100%", height: "100%", cursor: "grab", touchAction: "none" }}
+            aria-label={`${title}. Use arrow keys to orbit, plus and minus to zoom, R to reset.`}
           />
         )}
       </div>
@@ -314,6 +345,7 @@ export default function FluxSurface3D({
           style={{
             display: "flex",
             alignItems: "center",
+            flexWrap: "wrap",
             gap: "0.5rem",
             marginTop: "0.4rem",
             fontSize: "0.76rem",
@@ -324,13 +356,14 @@ export default function FluxSurface3D({
           <div
             style={{
               flex: 1,
+              minWidth: 100,
               height: "8px",
               borderRadius: "4px",
               background: "linear-gradient(90deg, #29247a, #337a9e, #84bf6b, #fae824)",
             }}
           />
           <span className="mono">{mesh.bMax.toFixed(3)} T</span>
-          <span>Drag to orbit, scroll to zoom</span>
+          <span>Drag to orbit, Shift+scroll or +/- to zoom, arrow keys when focused</span>
         </div>
       )}
     </div>

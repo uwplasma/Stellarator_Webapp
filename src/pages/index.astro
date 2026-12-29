@@ -11,22 +11,22 @@ const base = import.meta.env.BASE_URL.endsWith("/")
   : `${import.meta.env.BASE_URL}/`;
 ---
 
-<BaseLayout title="Home">
+<BaseLayout title="Home" description={entry.data.subtitle}>
   <section class="hero">
     <div>
       <h1>UWPlasma Stellarator Portal</h1>
       <p>{entry.data.subtitle}</p>
       <div class="btn-row">
         <a class="btn btn-primary" href={`${base}catalog/`}>Explore 245,028 Stellarators</a>
-        <a class="btn btn-accent" href={`${base}explore/`}>Launch Near-Axis Builder</a>
+        <a class="btn btn-accent" href={`${base}explore/`}>Open Near-Axis Builder</a>
         <a class="btn" href={`${base}codes/`}>UWPlasma JAX Codes</a>
       </div>
     </div>
     <div>
       <img
         class="hero-img"
-        src={`${base}images/uwplasma-stellarator.jpg`}
-        alt="Three-dimensional stellarator magnetic flux surface"
+        src={`${base}images/uwplasma-stellarator.png`}
+        alt="Three-dimensional first-order near-axis stellarator flux surface from the XGStels catalog, colored by magnetic field strength"
         width="640"
         height="400"
         loading="eager"
@@ -44,30 +44,30 @@ const base = import.meta.env.BASE_URL.endsWith("/")
       <div class="stat-value">nfp = 1..6</div>
     </div>
     <div class="stat-card">
-      <div class="stat-label">Binary Catalog Size</div>
-      <div class="stat-value">14.46 MB</div>
+      <div class="stat-label">Open-Source Codes</div>
+      <div class="stat-value">11 in JAX</div>
     </div>
     <div class="stat-card">
-      <div class="stat-label">Server Dependencies</div>
-      <div class="stat-value">Zero</div>
+      <div class="stat-label">Research Group</div>
+      <div class="stat-value">UW-Madison</div>
     </div>
   </section>
 
   <div class="grid-2" style="margin-bottom: 1.75rem;">
     <article class="card">
-      <h2>Module 1: Stellarator Catalog &amp; Magnetic Twist</h2>
+      <h2>XGStels Stellarator Catalog</h2>
       <p>
-        Filter all 245,028 XGStels near-axis quasisymmetric configurations directly in your browser. Inspect signed or absolute rotational transform, explore 2D Pareto tradeoffs, render 3D flux surfaces, and download runnable NEARAX, VMEX, and ESSOS scripts.
+        Filter 245,028 quasisymmetric near-axis configurations across all six field periods. Compare signed or absolute rotational transform, inspect exact Pareto tradeoffs, view 3D flux surfaces, and download runnable NEARAX scripts or data tables.
       </p>
       <a class="btn btn-primary" href={`${base}catalog/`}>Open Catalog</a>
     </article>
 
     <article class="card">
-      <h2>Module 2: Near-Axis Builder &amp; Poincare Lab</h2>
+      <h2>Interactive Near-Axis Builder</h2>
       <p>
-        Tune axis harmonics and field parameters interactively in a dedicated Web Worker. Watch Boozer field-strength contours update in real time and trace field lines or guiding-center orbits into live Poincare cross-sections.
+        Tune magnetic axis harmonics and field parameters in real time. Inspect 1st-order 3D flux surfaces, Frenet normal-plane cross-sections, Boozer magnetic field contours, and 1D diagnostic profiles, then export exact NEARAX inputs.
       </p>
-      <a class="btn btn-accent" href={`${base}explore/`}>Open Builder &amp; Poincare</a>
+      <a class="btn btn-accent" href={`${base}explore/`}>Open Near-Axis Builder</a>
     </article>
   </div>
 

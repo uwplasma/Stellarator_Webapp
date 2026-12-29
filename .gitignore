@@ -5,5 +5,6 @@ __pycache__/
 *.pyc
 .DS_Store
 public/data/xgstels-v1/*.bin
+public/data/xgstels-v1/rows/
 public/data/xgstels-v1/scatter_preview.json
 reconciliation_report.json

@@ -1,8 +1,6 @@
-name: Deploy Static Portal to GitHub Pages
+name: Deploy Portal to GitHub Pages
 
 on:
-  push:
-    branches: ["main"]
   workflow_dispatch:
 
 permissions:
@@ -38,6 +36,9 @@ jobs:
 
       - name: Install JavaScript dependencies
         run: npm ci
+
+      - name: Typecheck Astro and TypeScript
+        run: npm run check
 
       - name: Run JavaScript unit and physics parity tests
         run: npm test

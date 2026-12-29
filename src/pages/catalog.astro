@@ -7,14 +7,14 @@ const baseUrl = import.meta.env.BASE_URL;
 
 <BaseLayout
   title="Stellarator Catalog (245,028)"
-  description="Filter, plot, inspect in 3D, and export all 245,028 XGStels near-axis quasisymmetric stellarator configurations in your browser."
+  description="Filter, plot, inspect in 3D, and export 245,028 XGStels near-axis quasisymmetric stellarator configurations in your browser."
 >
   <div style="margin-bottom: 1rem;">
     <h1 style="margin: 0 0 0.25rem; font-size: 1.7rem;">
-      Module 1: Linked Stellarator Catalog &amp; Magnetic Twist
+      XGStels Stellarator Catalog
     </h1>
     <p style="margin: 0; color: var(--ink-muted);">
-      Instant stratified preview upgrades seamlessly to all 245,028 XGStels rows across nfp = 1..6 with signed and magnitude iota filtering.
+      Search 245,028 near-axis quasisymmetric configurations across nfp = 1..6 with signed and magnitude iota filtering, exact Pareto frontiers, and 3D inspection.
     </p>
   </div>
   <CatalogExplorer client:load baseUrl={baseUrl} />

@@ -1,9 +1,9 @@
 ---
 name: "DKX"
-category: "Drift-Kinetic Physics"
-summary: "Drift-kinetic plasma modeling and kinetic velocity-space solvers in JAX."
+category: "Neoclassical Transport"
+summary: "Differentiable drift-kinetic neoclassical transport solver in JAX for toroidal magnetic equilibria."
 repo: "https://github.com/uwplasma/DKX"
 order: 5
 ---
 
-Computes kinetic distribution functions and drift-kinetic responses in toroidal magnetic geometry with automatic differentiation support.
+Solves the linearized drift-kinetic equation in JAX to evaluate neoclassical radial transport, particle and heat fluxes, and bootstrap current in stellarators and tokamaks.

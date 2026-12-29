@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unit tests for the 100-row NEARAX parity harness dry-run and schema."""
+"""Unit tests for the 100-row NEARAX parity harness dry-run, golden-20 selector, and schema."""
 
 from __future__ import annotations
 
@@ -35,6 +35,25 @@ class TestVerifyNearaxParity(unittest.TestCase):
 
         worst_buckets = {r["sample_bucket"] for r in worst_case}
         self.assertEqual(len(worst_buckets), 10)
+
+    def test_golden_20_selector_covers_all_nfp_and_both_iota_signs(self) -> None:
+        rows = vnp.load_rows(ROOT / "app" / "backend" / "XGStels.db")
+        stratified, worst_case = vnp.select_100_rows(rows)
+        sample = stratified + worst_case
+
+        golden = vnp.select_golden_20(sample, target=20)
+        self.assertEqual(len(golden), 20)
+        self.assertEqual(len({int(r["id"]) for r in golden}), 20)
+
+        nfps = {int(r["nfp"]) for r in golden}
+        self.assertEqual(nfps, {1, 2, 3, 4, 5, 6})
+
+        iotas = [float(r["iota"]) for r in golden]
+        self.assertTrue(any(v < 0.0 for v in iotas))
+        self.assertTrue(any(v > 0.0 for v in iotas))
+
+        # Determinism check
+        self.assertEqual([int(r["id"]) for r in golden], [int(r["id"]) for r in vnp.select_golden_20(sample, target=20)])
 
     def test_golden_fixture_schema_if_present(self) -> None:
         golden = ROOT / "tests" / "fixtures" / "nearax_golden_v1.json"

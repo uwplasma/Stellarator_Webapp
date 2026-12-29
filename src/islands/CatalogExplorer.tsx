@@ -11,13 +11,12 @@ import {
 } from "../lib/binaryCatalog";
 import type { IotaMode, NumericRange } from "../lib/catalogFilterKernel";
 import {
-  buildEssosPythonScript,
   buildNearaxPythonScript,
-  buildVmexInputFile,
+  rowToJson,
   rowsToCsv,
   triggerTextDownload,
 } from "../lib/exportFormats";
-import type { FluxSurfaceMesh, FourierBoundary } from "../lib/nearAxisMath";
+import type { FluxSurfaceMesh } from "../lib/nearAxisMath";
 import FluxSurface3D from "./FluxSurface3D";
 import MagneticTwistCompare from "./MagneticTwistCompare";
 import ParetoScatter, { type ScatterBuffers } from "./ParetoScatter";
@@ -26,13 +25,12 @@ interface CatalogExplorerProps {
   baseUrl: string;
 }
 
-interface CuratedBenchmark {
+interface StarterExample {
   slug: string;
   name: string;
   family: string;
   method_badge: string;
   provenance: string;
-  license: string;
   nfp: number;
   rc: number[];
   zs: number[];
@@ -43,44 +41,50 @@ interface CuratedBenchmark {
 }
 
 const AXIS_OPTIONS = [
-  { key: "beta", label: "beta" },
-  { key: "iota", label: "iota" },
-  { key: "r_singularity", label: "r_singularity (m)" },
-  { key: "max_elongation", label: "max_elongation" },
-  { key: "B20_variation", label: "B20_variation" },
-  { key: "DMerc_times_r2", label: "DMerc_times_r2" },
-  { key: "min_L_grad_B", label: "min_L_grad_B (m)" },
+  { key: "beta", label: "beta", defaultMax: true },
+  { key: "iota", label: "iota", defaultMax: true },
+  { key: "r_singularity", label: "r_singularity (m)", defaultMax: true },
+  { key: "max_elongation", label: "max_elongation", defaultMax: false },
+  { key: "B20_variation", label: "B20_variation", defaultMax: false },
+  { key: "DMerc_times_r2", label: "DMerc_times_r2", defaultMax: true },
+  { key: "min_L_grad_B", label: "min_L_grad_B (m)", defaultMax: true },
 ];
 
-const TIER2_FILTERS = ["rc1", "rc2", "zs1", "zs2", "etabar", "B2c"] as const;
+const DEFAULT_PARETO_MAX: Record<string, boolean> = Object.fromEntries(
+  AXIS_OPTIONS.map((o) => [o.key, o.defaultMax])
+);
+
+const SHAPE_FILTERS = ["rc1", "rc2", "zs1", "zs2", "etabar", "B2c"] as const;
 
 export default function CatalogExplorer({ baseUrl }: CatalogExplorerProps) {
-  const [activeTab, setActiveTab] = useState<"xgstels" | "curated">("xgstels");
+  const [activeTab, setActiveTab] = useState<"xgstels" | "examples">("xgstels");
   const [meta, setMeta] = useState<CatalogMeta | null>(null);
   const [loadPhase, setLoadPhase] = useState<"loading" | "preview" | "full" | "error">("loading");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [curated, setCurated] = useState<CuratedBenchmark[]>([]);
-  const [curatedPolicy, setCuratedPolicy] = useState<string>("");
+  const [examples, setExamples] = useState<StarterExample[]>([]);
+  const [examplesPolicy, setExamplesPolicy] = useState<string>("");
 
   // Filter state
   const [nfps, setNfps] = useState<number[]>([1, 2, 3, 4, 5, 6]);
   const [iotaMode, setIotaMode] = useState<IotaMode>("abs");
   const [idLookup, setIdLookup] = useState<string>("");
   const [ranges, setRanges] = useState<Record<string, NumericRange>>({});
-  const [showTier2, setShowTier2] = useState(false);
-  const [loadedTier2Cols, setLoadedTier2Cols] = useState<Record<string, boolean>>({});
+  const [showShapeFilters, setShowShapeFilters] = useState(false);
+  const [loadedShapeCols, setLoadedShapeCols] = useState<Record<string, boolean>>({});
   const [sortBy, setSortBy] = useState<string>("id");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
   const [page, setPage] = useState(0);
   const pageSize = 25;
 
-  // Scatter state
+  // Scatter and Pareto state
   const [xAxis, setXAxis] = useState("beta");
   const [yAxis, setYAxis] = useState("iota");
   const [colorAxis, setColorAxis] = useState("nfp");
   const [logX, setLogX] = useState(true);
   const [logY, setLogY] = useState(false);
   const [showPareto, setShowPareto] = useState(false);
+  const [paretoMaxX, setParetoMaxX] = useState<boolean>(DEFAULT_PARETO_MAX["beta"]);
+  const [paretoMaxY, setParetoMaxY] = useState<boolean>(DEFAULT_PARETO_MAX["iota"]);
   const [facetByNfp, setFacetByNfp] = useState(false);
 
   // Results from filter worker
@@ -94,7 +98,6 @@ export default function CatalogExplorer({ baseUrl }: CatalogExplorerProps) {
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [selectedFullRow, setSelectedFullRow] = useState<CatalogRow | null>(null);
   const [quickMesh, setQuickMesh] = useState<FluxSurfaceMesh | null>(null);
-  const [quickFourier, setQuickFourier] = useState<FourierBoundary | null>(null);
   const [quickError, setQuickError] = useState<string | null>(null);
   const [pinnedRows, setPinnedRows] = useState<CatalogRow[]>([]);
 
@@ -103,7 +106,6 @@ export default function CatalogExplorer({ baseUrl }: CatalogExplorerProps) {
   const reqIdRef = useRef(0);
   const physReqRef = useRef(0);
 
-  // Initialize workers and stream preview -> full Tier 1 binary columns.
   useEffect(() => {
     let cancelled = false;
     const fw = new Worker(new URL("../workers/catalogFilter.worker.ts", import.meta.url), {
@@ -139,13 +141,21 @@ export default function CatalogExplorer({ baseUrl }: CatalogExplorerProps) {
       if (msg.requestId !== physReqRef.current) return;
       if (msg.status === "ok") {
         setQuickMesh(msg.mesh);
-        setQuickFourier(msg.fourier);
         setQuickError(null);
       } else {
-        setQuickMesh(null);
-        setQuickError(msg.reason || "Near-axis surface evaluation failed");
+        setQuickError(msg.reason || "Near-axis solve failed");
       }
     };
+
+    fetch(joinBase(baseUrl, "data/curated-v1/manifest.json"))
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!cancelled && data) {
+          setExamples(data.benchmarks || []);
+          setExamplesPolicy(data.license_policy || "");
+        }
+      })
+      .catch(() => {});
 
     async function boot() {
       try {
@@ -153,36 +163,27 @@ export default function CatalogExplorer({ baseUrl }: CatalogExplorerProps) {
         if (cancelled) return;
         setMeta(m);
 
-        // Step 1: Instant preview (< 200 KB gzipped)
-        const preview = await fetchPreviewData(baseUrl, m);
+        const prev = await fetchPreviewData(baseUrl, m);
         if (cancelled) return;
-        const pCount = preview.sample_rows;
-        const previewCols: Record<string, Float32Array> = {};
-        for (const col of TIER1_COLUMNS) {
-          if (col === "nfp") continue;
-          previewCols[col] = Float32Array.from(preview.columns[col]);
-        }
+        const nPrev = prev.sample_rows;
+        const prevCols: Record<string, Float32Array> = {
+          iota: Float32Array.from(prev.columns.iota),
+          beta: Float32Array.from(prev.columns.beta),
+          r_singularity: Float32Array.from(prev.columns.r_singularity),
+          max_elongation: Float32Array.from(prev.columns.max_elongation),
+          B20_variation: Float32Array.from(prev.columns.B20_variation),
+          DMerc_times_r2: Float32Array.from(prev.columns.DMerc_times_r2),
+          min_L_grad_B: Float32Array.from(prev.columns.min_L_grad_B),
+        };
         fw.postMessage({
           type: "init",
-          rowCount: pCount,
-          ids: Int32Array.from(preview.columns.id),
-          nfp: Uint8Array.from(preview.columns.nfp),
-          columns: previewCols,
+          rowCount: nPrev,
+          ids: Int32Array.from(prev.columns.id),
+          nfp: Uint8Array.from(prev.columns.nfp),
+          columns: prevCols,
         });
         setLoadPhase("preview");
 
-        // Load curated manifest in parallel
-        fetch(joinBase(baseUrl, "data/curated-v1/manifest.json"))
-          .then((r) => (r.ok ? r.json() : null))
-          .then((pack) => {
-            if (!cancelled && pack) {
-              setCurated(pack.benchmarks ?? []);
-              setCuratedPolicy(pack.license_policy ?? "");
-            }
-          })
-          .catch(() => {});
-
-        // Step 2: Background progressive load of all 245,028 rows (Tier 1 binary columns)
         const decoded = await Promise.all(
           TIER1_COLUMNS.map(async (col) => [col, await fetchDecodedColumn(baseUrl, m, col)] as const)
         );
@@ -220,7 +221,6 @@ export default function CatalogExplorer({ baseUrl }: CatalogExplorerProps) {
     };
   }, [baseUrl]);
 
-  // Trigger filter worker whenever query or load phase changes.
   useEffect(() => {
     if (loadPhase !== "preview" && loadPhase !== "full") return;
     const fw = filterWorkerRef.current;
@@ -245,8 +245,8 @@ export default function CatalogExplorer({ baseUrl }: CatalogExplorerProps) {
       yAxis,
       colorAxis,
       showPareto,
-      paretoMaxX: true,
-      paretoMaxY: true,
+      paretoMaxX,
+      paretoMaxY,
       page,
       pageSize,
     });
@@ -262,34 +262,34 @@ export default function CatalogExplorer({ baseUrl }: CatalogExplorerProps) {
     yAxis,
     colorAxis,
     showPareto,
+    paretoMaxX,
+    paretoMaxY,
     page,
-    loadedTier2Cols,
+    loadedShapeCols,
   ]);
 
-  // Lazy-fetch Tier 2 axis columns only when user expands the Axis Shape drawer.
   useEffect(() => {
-    if (!showTier2 || !meta || loadPhase !== "full") return;
+    if (!showShapeFilters || !meta || loadPhase !== "full") return;
     let cancelled = false;
     (async () => {
-      for (const col of TIER2_FILTERS) {
-        if (loadedTier2Cols[col]) continue;
+      for (const col of SHAPE_FILTERS) {
+        if (loadedShapeCols[col]) continue;
         const arr = (await fetchDecodedColumn(baseUrl, meta, col)) as Float32Array;
         if (cancelled) return;
         filterWorkerRef.current?.postMessage({ type: "add_column", name: col, data: arr });
-        setLoadedTier2Cols((prev) => ({ ...prev, [col]: true }));
+        setLoadedShapeCols((prev) => ({ ...prev, [col]: true }));
       }
     })().catch(() => {});
     return () => {
       cancelled = true;
     };
-  }, [showTier2, meta, loadPhase, baseUrl, loadedTier2Cols]);
+  }, [showShapeFilters, meta, loadPhase, baseUrl, loadedShapeCols]);
 
-  // Load full row and render 3D quick-inspect when selectedId changes.
+  // Fetch single <= 60 KB row chunk and render 1st-order 3D flux surface clamped below 0.85 * stored r_singularity.
   useEffect(() => {
     if (!selectedId || !meta) return;
     let cancelled = false;
     setQuickMesh(null);
-    setQuickFourier(null);
     setQuickError(null);
     fetchFullRowById(baseUrl, meta, selectedId)
       .then((row) => {
@@ -303,12 +303,10 @@ export default function CatalogExplorer({ baseUrl }: CatalogExplorerProps) {
             zs: [0.0, row.zs1 ?? 0, row.zs2 ?? 0, row.zs3 ?? 0],
             nfp: row.nfp,
             etabar: row.etabar ?? 1.0,
-            B2c: row.B2c ?? 0.0,
-            p2: row.p2 ?? 0.0,
-            order: "r2",
             nphi: 71,
           },
-          includeFourier: true,
+          requestedRadius: Math.min(0.1, 0.55 * row.r_singularity),
+          maxRadiusOverride: 0.85 * row.r_singularity,
         });
       })
       .catch((err) => {
@@ -318,6 +316,16 @@ export default function CatalogExplorer({ baseUrl }: CatalogExplorerProps) {
       cancelled = true;
     };
   }, [selectedId, meta, baseUrl]);
+
+  const handleXAxisChange = (next: string) => {
+    setXAxis(next);
+    setParetoMaxX(DEFAULT_PARETO_MAX[next] ?? true);
+  };
+
+  const handleYAxisChange = (next: string) => {
+    setYAxis(next);
+    setParetoMaxY(DEFAULT_PARETO_MAX[next] ?? true);
+  };
 
   const toggleNfp = (k: number) => {
     setPage(0);
@@ -375,41 +383,46 @@ export default function CatalogExplorer({ baseUrl }: CatalogExplorerProps) {
         <button
           type="button"
           className={`btn btn-sm ${activeTab === "xgstels" ? "btn-active" : ""}`}
+          aria-pressed={activeTab === "xgstels"}
           onClick={() => setActiveTab("xgstels")}
         >
-          XGStels Near-Axis QS Catalog (245,028)
+          XGStels Near-Axis Catalog (245,028)
         </button>
         <button
           type="button"
-          className={`btn btn-sm ${activeTab === "curated" ? "btn-active" : ""}`}
-          onClick={() => setActiveTab("curated")}
+          className={`btn btn-sm ${activeTab === "examples" ? "btn-active" : ""}`}
+          aria-pressed={activeTab === "examples"}
+          onClick={() => setActiveTab("examples")}
         >
-          Curated Reference Benchmarks ({curated.length})
+          Starter Examples ({examples.length})
         </button>
 
-        <div style={{ marginLeft: "auto", display: "flex", gap: "0.45rem", alignItems: "center", flexWrap: "wrap" }}>
+        <div
+          aria-live="polite"
+          style={{ marginLeft: "auto", display: "flex", gap: "0.45rem", alignItems: "center", flexWrap: "wrap" }}
+        >
           {loadPhase === "loading" && <span className="badge">Loading preview...</span>}
           {loadPhase === "preview" && (
             <span className="badge badge-warn">
-              Preview sample (6,164 of 245,028) streaming full catalog...
+              Preview sample (6,164 of 245,028) loading full catalog...
             </span>
           )}
           {loadPhase === "full" && (
             <span className="badge badge-ok">
-              Full catalog active: 245,028 rows ({filterMs.toFixed(1)} ms scan)
+              Full catalog loaded: 245,028 configurations ({filterMs.toFixed(1)} ms)
             </span>
           )}
           {loadPhase === "error" && <span className="badge badge-bad">Error: {errorMsg}</span>}
         </div>
       </div>
 
-      {activeTab === "curated" ? (
+      {activeTab === "examples" ? (
         <div>
           <p style={{ color: "var(--ink-muted)", fontSize: "0.9rem", marginTop: 0 }}>
-            {curatedPolicy}
+            {examplesPolicy}
           </p>
           <div className="grid-2">
-            {curated.map((b) => {
+            {examples.map((b) => {
               const exploreHref = `${joinBase(baseUrl, "explore/")}?preset=${encodeURIComponent(b.slug)}`;
               return (
                 <div key={b.slug} className="card">
@@ -422,11 +435,10 @@ export default function CatalogExplorer({ baseUrl }: CatalogExplorerProps) {
                   </p>
                   <p style={{ fontSize: "0.9rem" }}>{b.summary}</p>
                   <div style={{ fontSize: "0.78rem", color: "var(--ink-muted)", marginBottom: "0.7rem" }}>
-                    <div>Provenance: {b.provenance}</div>
-                    <div>License: {b.license}</div>
+                    <div>Source note: {b.provenance}</div>
                   </div>
                   <a className="btn btn-sm btn-primary" href={exploreHref}>
-                    Open in Builder &amp; Poincare Lab
+                    Open in Near-Axis Builder
                   </a>
                 </div>
               );
@@ -435,7 +447,6 @@ export default function CatalogExplorer({ baseUrl }: CatalogExplorerProps) {
         </div>
       ) : (
         <div className="panel-split">
-          {/* Left Filter Rail */}
           <aside className="card" aria-label="Catalog filters">
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.65rem" }}>
               <strong>Filters</strong>
@@ -448,7 +459,7 @@ export default function CatalogExplorer({ baseUrl }: CatalogExplorerProps) {
               <div style={{ fontSize: "0.8rem", fontWeight: 600, marginBottom: "0.35rem" }}>
                 Field Periods (nfp = 1..6)
               </div>
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "0.35rem" }}>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: "0.35rem" }}>
                 {[1, 2, 3, 4, 5, 6].map((k) => {
                   const active = nfps.includes(k);
                   return (
@@ -456,6 +467,7 @@ export default function CatalogExplorer({ baseUrl }: CatalogExplorerProps) {
                       key={k}
                       type="button"
                       className={`btn btn-sm ${active ? "btn-active" : ""}`}
+                      aria-pressed={active}
                       onClick={() => toggleNfp(k)}
                       style={{ flexDirection: "column", gap: "0.05rem", padding: "0.3rem" }}
                     >
@@ -470,111 +482,106 @@ export default function CatalogExplorer({ baseUrl }: CatalogExplorerProps) {
             </div>
 
             <div style={{ marginBottom: "0.85rem" }}>
-              <div style={{ fontSize: "0.8rem", fontWeight: 600, marginBottom: "0.35rem" }}>
-                Rotational Transform Mode
+              <div style={{ fontSize: "0.8rem", fontWeight: 600, marginBottom: "0.3rem" }}>
+                Rotational Transform (iota) Mode
               </div>
               <div className="btn-row">
                 <button
                   type="button"
                   className={`btn btn-sm ${iotaMode === "abs" ? "btn-active" : ""}`}
-                  onClick={() => {
-                    setIotaMode("abs");
-                    setPage(0);
-                  }}
+                  aria-pressed={iotaMode === "abs"}
+                  onClick={() => setIotaMode("abs")}
                 >
                   |iota| magnitude
                 </button>
                 <button
                   type="button"
                   className={`btn btn-sm ${iotaMode === "signed" ? "btn-active" : ""}`}
-                  onClick={() => {
-                    setIotaMode("signed");
-                    setPage(0);
-                  }}
+                  aria-pressed={iotaMode === "signed"}
+                  onClick={() => setIotaMode("signed")}
                 >
                   signed iota
                 </button>
               </div>
             </div>
 
-            <div style={{ marginBottom: "0.85rem" }}>
-              <label htmlFor="id-lookup" style={{ fontSize: "0.8rem", fontWeight: 600, display: "block", marginBottom: "0.25rem" }}>
-                Exact Config ID (1..245028)
+            <div style={{ marginBottom: "0.8rem" }}>
+              <label htmlFor="flt-id" style={{ fontSize: "0.8rem", fontWeight: 600, display: "block", marginBottom: "0.25rem" }}>
+                Exact Configuration ID (1..245028)
               </label>
               <input
-                id="id-lookup"
+                id="flt-id"
                 className="input-sm"
                 type="number"
                 min={1}
                 max={245028}
-                placeholder="e.g. 12345"
+                placeholder="e.g. 60052"
                 value={idLookup}
                 onChange={(e) => {
-                  setIdLookup(e.target.value);
                   setPage(0);
+                  setIdLookup(e.target.value);
                 }}
               />
             </div>
 
-            <div>
-              <div style={{ fontSize: "0.8rem", fontWeight: 600, marginBottom: "0.35rem" }}>
-                Physics &amp; Stability Ranges (Tier 1)
+            {[
+              { key: "iota", label: iotaMode === "abs" ? "|iota|" : "signed iota" },
+              { key: "beta", label: "beta (stored 2nd order)" },
+              { key: "r_singularity", label: "r_singularity (m)" },
+              { key: "max_elongation", label: "max_elongation" },
+              { key: "B20_variation", label: "B20_variation (T)" },
+              { key: "DMerc_times_r2", label: "DMerc * r^2" },
+              { key: "min_L_grad_B", label: "min_L_grad_B (m)" },
+            ].map((item) => (
+              <div key={item.key} style={{ marginBottom: "0.55rem" }}>
+                <div style={{ fontSize: "0.78rem", fontWeight: 600, marginBottom: "0.2rem" }}>{item.label}</div>
+                <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: "0.35rem" }}>
+                  <input
+                    className="input-sm"
+                    type="number"
+                    step="any"
+                    aria-label={`${item.label} minimum`}
+                    placeholder="min"
+                    value={ranges[item.key]?.min ?? ""}
+                    onChange={(e) => setRangeBound(item.key, "min", e.target.value)}
+                  />
+                  <input
+                    className="input-sm"
+                    type="number"
+                    step="any"
+                    aria-label={`${item.label} maximum`}
+                    placeholder="max"
+                    value={ranges[item.key]?.max ?? ""}
+                    onChange={(e) => setRangeBound(item.key, "max", e.target.value)}
+                  />
+                </div>
               </div>
-              {AXIS_OPTIONS.map((opt) => {
-                const label = opt.key === "iota" ? (iotaMode === "abs" ? "|iota|" : "signed iota") : opt.label;
-                return (
-                  <div key={opt.key} style={{ marginBottom: "0.55rem" }}>
-                    <div style={{ fontSize: "0.78rem", color: "var(--ink-muted)", marginBottom: "0.2rem" }}>
-                      {label}
-                    </div>
-                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.35rem" }}>
-                      <input
-                        className="input-sm"
-                        type="number"
-                        step="any"
-                        placeholder="min"
-                        aria-label={`${label} min`}
-                        value={ranges[opt.key]?.min ?? ""}
-                        onChange={(e) => setRangeBound(opt.key, "min", e.target.value)}
-                      />
-                      <input
-                        className="input-sm"
-                        type="number"
-                        step="any"
-                        placeholder="max"
-                        aria-label={`${label} max`}
-                        value={ranges[opt.key]?.max ?? ""}
-                        onChange={(e) => setRangeBound(opt.key, "max", e.target.value)}
-                      />
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
+            ))}
 
-            <div style={{ borderTop: "1px solid var(--border-soft)", paddingTop: "0.65rem", marginTop: "0.65rem" }}>
+            <div style={{ marginTop: "0.75rem", paddingTop: "0.65rem", borderTop: "1px solid var(--border-soft)" }}>
               <button
                 type="button"
-                className="btn btn-sm"
+                className={`btn btn-sm ${showShapeFilters ? "btn-active" : ""}`}
+                aria-pressed={showShapeFilters}
+                onClick={() => setShowShapeFilters((v) => !v)}
                 style={{ width: "100%" }}
-                onClick={() => setShowTier2((v) => !v)}
               >
-                {showTier2 ? "Hide Axis Shape Filters (Tier 2)" : "Axis Shape Filters (Tier 2 lazy load)"}
+                {showShapeFilters ? "Hide Axis Shape Filters" : "Axis Shape Filters (rc, zs, etabar, B2c)"}
               </button>
-              {showTier2 && (
-                <div style={{ marginTop: "0.6rem" }}>
-                  {TIER2_FILTERS.map((col) => (
-                    <div key={col} style={{ marginBottom: "0.45rem" }}>
-                      <div style={{ fontSize: "0.78rem", color: "var(--ink-muted)", marginBottom: "0.15rem" }}>
-                        {col} {loadedTier2Cols[col] ? "" : "(loading...)"}
+              {showShapeFilters && (
+                <div style={{ marginTop: "0.65rem" }}>
+                  {SHAPE_FILTERS.map((col) => (
+                    <div key={col} style={{ marginBottom: "0.5rem" }}>
+                      <div style={{ fontSize: "0.78rem", fontWeight: 600, marginBottom: "0.2rem" }}>
+                        {col} {!loadedShapeCols[col] && <span style={{ color: "var(--ink-muted)" }}>(loading...)</span>}
                       </div>
-                      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.35rem" }}>
+                      <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: "0.35rem" }}>
                         <input
                           className="input-sm"
                           type="number"
                           step="any"
+                          aria-label={`${col} minimum`}
                           placeholder="min"
-                          aria-label={`${col} min`}
                           value={ranges[col]?.min ?? ""}
                           onChange={(e) => setRangeBound(col, "min", e.target.value)}
                         />
@@ -582,8 +589,8 @@ export default function CatalogExplorer({ baseUrl }: CatalogExplorerProps) {
                           className="input-sm"
                           type="number"
                           step="any"
+                          aria-label={`${col} maximum`}
                           placeholder="max"
-                          aria-label={`${col} max`}
                           value={ranges[col]?.max ?? ""}
                           onChange={(e) => setRangeBound(col, "max", e.target.value)}
                         />
@@ -595,80 +602,105 @@ export default function CatalogExplorer({ baseUrl }: CatalogExplorerProps) {
             </div>
           </aside>
 
-          {/* Main Workspace */}
-          <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
-            {/* Scatter Card */}
+          {/* Main Right Column */}
+          <div style={{ display: "flex", flexDirection: "column", gap: "1rem", minWidth: 0 }}>
+            {/* Scatter & Pareto Card */}
             <section className="card">
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  flexWrap: "wrap",
-                  gap: "0.5rem",
-                  marginBottom: "0.65rem",
-                }}
-              >
-                <div>
-                  <strong>2D Pareto Scatter</strong>
-                  <span className="mono" style={{ fontSize: "0.82rem", color: "var(--ink-muted)", marginLeft: "0.6rem" }}>
-                    {totalMatched.toLocaleString()} matches
-                  </span>
-                </div>
-                <div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem", alignItems: "center" }}>
-                  <label style={{ fontSize: "0.78rem" }}>
-                    X:{" "}
-                    <select className="select-sm" value={xAxis} onChange={(e) => setXAxis(e.target.value)}>
-                      {AXIS_OPTIONS.map((o) => (
-                        <option key={o.key} value={o.key}>
-                          {o.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label style={{ fontSize: "0.78rem" }}>
-                    Y:{" "}
-                    <select className="select-sm" value={yAxis} onChange={(e) => setYAxis(e.target.value)}>
-                      {AXIS_OPTIONS.map((o) => (
-                        <option key={o.key} value={o.key}>
-                          {o.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label style={{ fontSize: "0.78rem" }}>
-                    Color:{" "}
-                    <select className="select-sm" value={colorAxis} onChange={(e) => setColorAxis(e.target.value)}>
-                      <option value="nfp">nfp</option>
-                      {AXIS_OPTIONS.map((o) => (
-                        <option key={o.key} value={o.key}>
-                          {o.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <button type="button" className={`btn btn-sm ${logX ? "btn-active" : ""}`} onClick={() => setLogX((v) => !v)}>
-                    Log X
-                  </button>
-                  <button type="button" className={`btn btn-sm ${logY ? "btn-active" : ""}`} onClick={() => setLogY((v) => !v)}>
-                    Log Y
-                  </button>
-                  <button
-                    type="button"
-                    className={`btn btn-sm ${showPareto ? "btn-active" : ""}`}
-                    onClick={() => setShowPareto((v) => !v)}
-                  >
-                    Pareto
-                  </button>
-                  <button
-                    type="button"
-                    className={`btn btn-sm ${facetByNfp ? "btn-active" : ""}`}
-                    onClick={() => setFacetByNfp((v) => !v)}
-                  >
-                    Facet nfp 1..6
-                  </button>
-                </div>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "0.55rem", alignItems: "center", marginBottom: "0.65rem" }}>
+                <label style={{ fontSize: "0.82rem", display: "inline-flex", alignItems: "center", gap: "0.35rem" }}>
+                  X:
+                  <select className="select-sm" value={xAxis} onChange={(e) => handleXAxisChange(e.target.value)}>
+                    {AXIS_OPTIONS.map((o) => (
+                      <option key={o.key} value={o.key}>{o.label}</option>
+                    ))}
+                  </select>
+                </label>
+                <label style={{ fontSize: "0.82rem", display: "inline-flex", alignItems: "center", gap: "0.35rem" }}>
+                  Y:
+                  <select className="select-sm" value={yAxis} onChange={(e) => handleYAxisChange(e.target.value)}>
+                    {AXIS_OPTIONS.map((o) => (
+                      <option key={o.key} value={o.key}>{o.label}</option>
+                    ))}
+                  </select>
+                </label>
+                <label style={{ fontSize: "0.82rem", display: "inline-flex", alignItems: "center", gap: "0.35rem" }}>
+                  Color:
+                  <select className="select-sm" value={colorAxis} onChange={(e) => setColorAxis(e.target.value)}>
+                    <option value="nfp">nfp (1..6)</option>
+                    {AXIS_OPTIONS.map((o) => (
+                      <option key={o.key} value={o.key}>{o.label}</option>
+                    ))}
+                  </select>
+                </label>
+
+                <button
+                  type="button"
+                  className={`btn btn-sm ${logX ? "btn-active" : ""}`}
+                  aria-pressed={logX}
+                  onClick={() => setLogX((v) => !v)}
+                >
+                  Log X
+                </button>
+                <button
+                  type="button"
+                  className={`btn btn-sm ${logY ? "btn-active" : ""}`}
+                  aria-pressed={logY}
+                  onClick={() => setLogY((v) => !v)}
+                >
+                  Log Y
+                </button>
+                <button
+                  type="button"
+                  className={`btn btn-sm ${showPareto ? "btn-active" : ""}`}
+                  aria-pressed={showPareto}
+                  onClick={() => setShowPareto((v) => !v)}
+                >
+                  Pareto Frontier
+                </button>
+                <button
+                  type="button"
+                  className={`btn btn-sm ${facetByNfp ? "btn-active" : ""}`}
+                  aria-pressed={facetByNfp}
+                  onClick={() => setFacetByNfp((v) => !v)}
+                >
+                  Facet nfp (1..6)
+                </button>
               </div>
+
+              {showPareto && !facetByNfp && (
+                <div
+                  style={{
+                    display: "flex",
+                    flexWrap: "wrap",
+                    alignItems: "center",
+                    gap: "0.5rem",
+                    marginBottom: "0.55rem",
+                    fontSize: "0.8rem",
+                    color: "var(--ink-muted)",
+                  }}
+                >
+                  <span>Exact Pareto direction:</span>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    aria-pressed={paretoMaxX}
+                    onClick={() => setParetoMaxX((v) => !v)}
+                  >
+                    {paretoMaxX ? "Maximize" : "Minimize"} {xLabel}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    aria-pressed={paretoMaxY}
+                    onClick={() => setParetoMaxY((v) => !v)}
+                  >
+                    {paretoMaxY ? "Maximize" : "Minimize"} {yLabel}
+                  </button>
+                  {scatterData && (
+                    <span className="mono">({scatterData.paretoX.length} non-dominated points)</span>
+                  )}
+                </div>
+              )}
 
               <ParetoScatter
                 data={scatterData}
@@ -681,29 +713,36 @@ export default function CatalogExplorer({ baseUrl }: CatalogExplorerProps) {
                 selectedId={selectedId}
                 onSelectId={(id) => setSelectedId(id)}
               />
-              <div style={{ fontSize: "0.78rem", color: "var(--ink-muted)", marginTop: "0.35rem" }}>
-                Click any point in the scatter plot or any table row below to inspect its 3D near-axis flux surface and export solver inputs.
+
+              <div
+                aria-live="polite"
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  flexWrap: "wrap",
+                  gap: "0.5rem",
+                  marginTop: "0.45rem",
+                  fontSize: "0.8rem",
+                  color: "var(--ink-muted)",
+                }}
+              >
+                <span>
+                  <strong className="mono">{totalMatched.toLocaleString()}</strong> matching configurations
+                  {loadPhase === "preview" ? " (stratified preview)" : " across full catalog"}
+                </span>
+                <span>Click any scatter point or table row to inspect its 3D flux surface</span>
               </div>
             </section>
 
-            {/* Quick 3D Inspector */}
+            {/* Quick 3D Inspect Drawer */}
             {selectedId !== null && (
               <section className="card">
-                <div
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    flexWrap: "wrap",
-                    gap: "0.5rem",
-                    marginBottom: "0.7rem",
-                  }}
-                >
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.5rem", marginBottom: "0.65rem" }}>
                   <div>
-                    <strong>Quick 3D Inspector: Configuration #{selectedId}</strong>
+                    <strong>Quick Inspect: XGStels #{selectedId}</strong>
                     {selectedFullRow && (
-                      <span className="mono" style={{ fontSize: "0.82rem", color: "var(--ink-muted)", marginLeft: "0.6rem" }}>
-                        nfp={selectedFullRow.nfp}, iota={selectedFullRow.iota.toFixed(4)}, beta={selectedFullRow.beta.toExponential(2)}
+                      <span className="mono" style={{ marginLeft: "0.6rem", fontSize: "0.82rem", color: "var(--ink-muted)" }}>
+                        nfp={selectedFullRow.nfp} / iota={selectedFullRow.iota.toFixed(4)} / stored r_sing={selectedFullRow.r_singularity.toFixed(4)} m
                       </span>
                     )}
                   </div>
@@ -727,7 +766,7 @@ export default function CatalogExplorer({ baseUrl }: CatalogExplorerProps) {
                           className="btn btn-sm"
                           onClick={() =>
                             triggerTextDownload(
-                              `nearax_xg_${selectedFullRow.id}.py`,
+                              `nearax_xgstels_${selectedFullRow.id}.py`,
                               buildNearaxPythonScript(selectedFullRow),
                               "text/x-python"
                             )
@@ -735,33 +774,18 @@ export default function CatalogExplorer({ baseUrl }: CatalogExplorerProps) {
                         >
                           NEARAX .py
                         </button>
-                        {quickFourier && (
-                          <button
-                            type="button"
-                            className="btn btn-sm"
-                            onClick={() =>
-                              triggerTextDownload(
-                                `input.xg_${selectedFullRow.id}`,
-                                buildVmexInputFile(selectedFullRow, quickFourier),
-                                "text/plain"
-                              )
-                            }
-                          >
-                            VMEX input
-                          </button>
-                        )}
                         <button
                           type="button"
                           className="btn btn-sm"
                           onClick={() =>
                             triggerTextDownload(
-                              `essos_xg_${selectedFullRow.id}.py`,
-                              buildEssosPythonScript(selectedFullRow),
-                              "text/x-python"
+                              `xgstels_${selectedFullRow.id}.json`,
+                              rowToJson(selectedFullRow),
+                              "application/json"
                             )
                           }
                         >
-                          ESSOS .py
+                          JSON
                         </button>
                       </>
                     )}
@@ -770,20 +794,19 @@ export default function CatalogExplorer({ baseUrl }: CatalogExplorerProps) {
                     </button>
                   </div>
                 </div>
-
                 {quickError ? (
                   <div className="alert-banner">{quickError}</div>
                 ) : (
                   <FluxSurface3D
                     mesh={quickMesh}
                     height={300}
-                    title={`XGStels #${selectedId} 3D Flux Surface`}
+                    title={`XGStels #${selectedId} (1st-order flux surface)`}
                   />
                 )}
               </section>
             )}
 
-            {/* Compare Tray */}
+            {/* Pinned Compare Tray */}
             {pinnedRows.length > 0 && (
               <section className="card">
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.5rem" }}>
@@ -792,24 +815,9 @@ export default function CatalogExplorer({ baseUrl }: CatalogExplorerProps) {
                     <button
                       type="button"
                       className="btn btn-sm"
-                      onClick={() =>
-                        triggerTextDownload("xgstels_pinned.csv", rowsToCsv(pinnedRows), "text/csv")
-                      }
+                      onClick={() => triggerTextDownload("xgstels_compare.csv", rowsToCsv(pinnedRows), "text/csv")}
                     >
                       Export Pinned CSV
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-sm"
-                      onClick={() =>
-                        triggerTextDownload(
-                          "xgstels_pinned.json",
-                          JSON.stringify(pinnedRows, null, 2),
-                          "application/json"
-                        )
-                      }
-                    >
-                      Export Pinned JSON
                     </button>
                     <button type="button" className="btn btn-sm" onClick={() => setPinnedRows([])}>
                       Clear
@@ -824,30 +832,27 @@ export default function CatalogExplorer({ baseUrl }: CatalogExplorerProps) {
                         <th>nfp</th>
                         <th>iota</th>
                         <th>beta</th>
-                        <th>r_sing</th>
+                        <th>r_sing (m)</th>
                         <th>max_elong</th>
                         <th>B20_var</th>
-                        <th>min_L_grad_B</th>
-                        <th>Actions</th>
+                        <th></th>
                       </tr>
                     </thead>
                     <tbody>
                       {pinnedRows.map((r) => (
                         <tr key={r.id}>
-                          <td className="mono">#{r.id}</td>
+                          <td className="mono">
+                            <a href={`${joinBase(baseUrl, "config/")}?catalog=xg&v=1&id=${r.id}`}>#{r.id}</a>
+                          </td>
                           <td className="mono">{r.nfp}</td>
                           <td className="mono">{r.iota.toFixed(4)}</td>
                           <td className="mono">{r.beta.toExponential(2)}</td>
                           <td className="mono">{r.r_singularity.toFixed(4)}</td>
                           <td className="mono">{r.max_elongation.toFixed(3)}</td>
                           <td className="mono">{r.B20_variation.toFixed(3)}</td>
-                          <td className="mono">{r.min_L_grad_B.toFixed(4)}</td>
                           <td>
-                            <button type="button" className="btn btn-sm" onClick={() => setSelectedId(r.id)}>
-                              3D
-                            </button>{" "}
                             <button type="button" className="btn btn-sm" onClick={() => pinRow(r)}>
-                              Unpin
+                              Remove
                             </button>
                           </td>
                         </tr>
@@ -858,42 +863,31 @@ export default function CatalogExplorer({ baseUrl }: CatalogExplorerProps) {
               </section>
             )}
 
-            {/* Results Table */}
+            {/* Paginated Data Table */}
             <section className="card">
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  flexWrap: "wrap",
-                  gap: "0.5rem",
-                  marginBottom: "0.6rem",
-                }}
-              >
-                <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
-                  <strong>Configurations Table</strong>
-                  <label style={{ fontSize: "0.8rem" }}>
-                    Sort:{" "}
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.5rem", marginBottom: "0.65rem" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: "0.45rem", flexWrap: "wrap" }}>
+                  <label style={{ fontSize: "0.82rem", display: "inline-flex", alignItems: "center", gap: "0.35rem" }}>
+                    Sort by:
                     <select
                       className="select-sm"
                       value={sortBy}
                       onChange={(e) => {
-                        setSortBy(e.target.value);
                         setPage(0);
+                        setSortBy(e.target.value);
                       }}
                     >
                       <option value="id">ID</option>
                       <option value="nfp">nfp</option>
                       {AXIS_OPTIONS.map((o) => (
-                        <option key={o.key} value={o.key}>
-                          {o.label}
-                        </option>
+                        <option key={o.key} value={o.key}>{o.label}</option>
                       ))}
                     </select>
                   </label>
                   <button
                     type="button"
                     className="btn btn-sm"
+                    aria-pressed={sortDir === "desc"}
                     onClick={() => setSortDir((d) => (d === "asc" ? "desc" : "asc"))}
                   >
                     {sortDir === "asc" ? "Asc" : "Desc"}
@@ -976,12 +970,18 @@ export default function CatalogExplorer({ baseUrl }: CatalogExplorerProps) {
                           <td className="mono">{row.DMerc_times_r2.toExponential(2)}</td>
                           <td className="mono">{row.min_L_grad_B.toFixed(4)}</td>
                           <td onClick={(e) => e.stopPropagation()}>
-                            <button type="button" className="btn btn-sm" onClick={() => setSelectedId(row.id)}>
+                            <button
+                              type="button"
+                              className={`btn btn-sm ${selectedId === row.id ? "btn-active" : ""}`}
+                              aria-pressed={selectedId === row.id}
+                              onClick={() => setSelectedId(row.id)}
+                            >
                               3D
                             </button>{" "}
                             <button
                               type="button"
                               className={`btn btn-sm ${isPinned ? "btn-active" : ""}`}
+                              aria-pressed={isPinned}
                               onClick={() => pinRow(row)}
                             >
                               {isPinned ? "Pinned" : "Compare"}

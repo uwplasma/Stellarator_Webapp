@@ -9,7 +9,6 @@ interface DiagnosticSeries {
   sigma: Float64Array;
   elongation: Float64Array;
   L_grad_B: Float64Array;
-  B20: Float64Array;
 }
 
 interface CrossSectionSlice {
@@ -31,7 +30,6 @@ const METRICS: Array<{ key: keyof Omit<DiagnosticSeries, "phi">; label: string; 
   { key: "curvature", label: "Curvature kappa", unit: "1/m" },
   { key: "torsion", label: "Torsion tau", unit: "1/m" },
   { key: "sigma", label: "Sigma(phi)", unit: "1" },
-  { key: "B20", label: "B20(phi)", unit: "T/m^2" },
   { key: "R0", label: "Axis R0(phi)", unit: "m" },
   { key: "Z0", label: "Axis Z0(phi)", unit: "m" },
 ];
@@ -85,7 +83,7 @@ export default function DiagnosticChart({ series, crossSections = [] }: Diagnost
             marginBottom: "0.6rem",
           }}
         >
-          <strong style={{ fontSize: "0.92rem" }}>1D Diagnostic along phi (one field period)</strong>
+          <strong style={{ fontSize: "0.92rem" }}>1st-Order Profile Along Axis Angle (1 Period)</strong>
           <div style={{ display: "flex", gap: "0.45rem", alignItems: "center" }}>
             <select
               className="select-sm"
@@ -102,6 +100,7 @@ export default function DiagnosticChart({ series, crossSections = [] }: Diagnost
             <button
               type="button"
               className={`btn btn-sm ${useLog ? "btn-active" : ""}`}
+              aria-pressed={useLog}
               disabled={!canLog}
               onClick={() => setLogY((v) => !v)}
               title={canLog ? "Toggle log10 Y scale" : "Requires strictly positive values"}
@@ -115,7 +114,7 @@ export default function DiagnosticChart({ series, crossSections = [] }: Diagnost
           viewBox={`0 0 ${W} ${H}`}
           style={{ width: "100%", height: "auto", display: "block" }}
           role="img"
-          aria-label={`${activeMeta.label} along phi`}
+          aria-label={`${activeMeta.label} along magnetic axis angle`}
         >
           <rect x={padL} y={padT} width={W - padL - padR} height={H - padT - padB} fill="#f8fafc" stroke="#cbd5e1" />
           <polyline fill="none" stroke="#c5050c" strokeWidth="2.2" points={pts} />
@@ -136,8 +135,8 @@ export default function DiagnosticChart({ series, crossSections = [] }: Diagnost
 
       {crossSections.length > 0 && (
         <div className="card">
-          <strong style={{ display: "block", fontSize: "0.92rem", marginBottom: "0.6rem" }}>
-            Poloidal Cross-Sections (R, Z)
+          <strong style={{ fontSize: "0.92rem", display: "block", marginBottom: "0.55rem" }}>
+            Frenet Normal-Plane Cross-Sections (Projected R, Z)
           </strong>
           {(() => {
             let rMin = Infinity;
@@ -152,38 +151,44 @@ export default function DiagnosticChart({ series, crossSections = [] }: Diagnost
                 if (cs.Z[i] > zMax) zMax = cs.Z[i];
               }
             }
-            const span = Math.max(0.15, rMax - rMin, zMax - zMin) * 1.15;
+            const span = Math.max(1e-4, Math.max(rMax - rMin, zMax - zMin) * 1.18);
             const rMid = 0.5 * (rMin + rMax);
             const zMid = 0.5 * (zMin + zMax);
             const S = 220;
+            const pad = 26;
+            const mapR = (r: number) => pad + ((r - (rMid - span / 2)) / span) * (S - 2 * pad);
+            const mapZ = (z: number) => S - pad - ((z - (zMid - span / 2)) / span) * (S - 2 * pad);
             const palette = ["#c5050c", "#0369a1", "#15803d"];
-
-            const mapR = (r: number) => 36 + ((r - (rMid - 0.5 * span)) / span) * (S - 54);
-            const mapZ = (z: number) => 16 + (1 - (z - (zMid - 0.5 * span)) / span) * (S - 44);
 
             return (
               <div style={{ display: "flex", gap: "1rem", alignItems: "center", flexWrap: "wrap" }}>
-                <svg viewBox={`0 0 ${S} ${S}`} style={{ width: 210, height: 210, flexShrink: 0 }}>
-                  <rect x="36" y="16" width={S - 54} height={S - 44} fill="#f8fafc" stroke="#cbd5e1" />
+                <svg
+                  viewBox={`0 0 ${S} ${S}`}
+                  style={{ width: 210, maxWidth: "100%", height: "auto", flexShrink: 0 }}
+                  role="img"
+                  aria-label="Frenet normal-plane flux-surface cross-sections projected to cylindrical R and Z"
+                >
+                  <rect x={pad} y={pad} width={S - 2 * pad} height={S - 2 * pad} fill="#f8fafc" stroke="#cbd5e1" />
                   {crossSections.map((cs, idx) => {
                     const poly = Array.from(cs.R)
                       .map((r, j) => `${mapR(r).toFixed(1)},${mapZ(cs.Z[j]).toFixed(1)}`)
                       .join(" ");
+                    const col = palette[idx % palette.length];
                     return (
                       <g key={cs.phiLabel}>
-                        <polyline fill="none" stroke={palette[idx % palette.length]} strokeWidth="2.2" points={poly} />
-                        <circle cx={mapR(cs.R0)} cy={mapZ(cs.Z0)} r="3" fill={palette[idx % palette.length]} />
+                        <polyline fill="none" stroke={col} strokeWidth="2.1" points={poly} />
+                        <circle cx={mapR(cs.R0)} cy={mapZ(cs.Z0)} r="3" fill={col} />
                       </g>
                     );
                   })}
-                  <text x={S / 2 + 8} y={S - 6} textAnchor="middle" fontSize="11" fill="#475569">
+                  <text x={S / 2} y={S - 6} textAnchor="middle" fontSize="11" fill="#475569">
                     R (m)
                   </text>
                   <text x="12" y={S / 2} fontSize="11" fill="#475569" transform={`rotate(-90 12 ${S / 2})`}>
                     Z (m)
                   </text>
                 </svg>
-                <div style={{ fontSize: "0.84rem" }}>
+                <div style={{ fontSize: "0.84rem", flex: 1, minWidth: 160 }}>
                   {crossSections.map((cs, idx) => (
                     <div key={cs.phiLabel} style={{ display: "flex", alignItems: "center", gap: "0.45rem", marginBottom: "0.35rem" }}>
                       <span
@@ -199,7 +204,7 @@ export default function DiagnosticChart({ series, crossSections = [] }: Diagnost
                     </div>
                   ))}
                   <p style={{ color: "var(--ink-muted)", fontSize: "0.8rem", marginTop: "0.6rem" }}>
-                    The rotating elongation across toroidal angle generates rotational transform without plasma current.
+                    First-order elliptical flux-surface cross-sections in the Frenet plane perpendicular to the magnetic axis, projected onto cylindrical (R, Z).
                   </p>
                 </div>
               </div>

@@ -1,10 +1,10 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "catalog_id": "xgstels-v1",
   "title": "XGStels Near-Axis Quasisymmetric Stellarator Database",
   "source_db": "XGStels.db",
   "source_sha256": "c4eebba8bcf4f7224c5d8f6893f6714e0d8792248718f62cef1b6992480cdb5a",
-  "generated_utc": "2026-12-29T00:06:35Z",
+  "generated_utc": "2026-12-29T00:31:13Z",
   "row_count": 245028,
   "id_mode": "contiguous_1_based",
   "endianness": "little",
@@ -18,14 +18,44 @@
   },
   "preview_file": "scatter_preview.json",
   "preview_count": 6164,
-  "preview_raw_bytes": 400816,
-  "preview_gzip_bytes": 147760,
-  "preview_sha256": "78dc1601de44509875d15e18fc26381b3963e763478a53e3c23b44804b69b299",
+  "preview_raw_bytes": 400746,
+  "preview_gzip_bytes": 147388,
+  "preview_sha256": "75187b17ebf79445bf94655aa56c73a9574374820829c4100fc735b0a529c7c5",
   "total_bin_raw_bytes": 14456652,
   "tier_raw_bytes": {
     "1": 4165476,
     "2": 8821008,
     "3": 1470168
+  },
+  "row_chunks": {
+    "dir": "rows",
+    "rows_per_chunk": 1000,
+    "chunk_count": 246,
+    "row_stride_bytes": 60,
+    "total_bytes": 14701680,
+    "f32_columns": [
+      "iota",
+      "rc1",
+      "rc2",
+      "rc3",
+      "zs1",
+      "zs2",
+      "zs3",
+      "etabar",
+      "B2c",
+      "p2"
+    ],
+    "i16_columns": [
+      "beta",
+      "r_singularity",
+      "max_elongation",
+      "B20_variation",
+      "DMerc_times_r2",
+      "min_L_grad_B",
+      "axis_length",
+      "min_R0",
+      "L_grad_grad_B"
+    ]
   },
   "parquet_release_url": "https://github.com/uwplasma/Stellarator_Webapp/releases/download/data-xgstels-v1/xgstels-v1.parquet",
   "columns": {
@@ -83,7 +113,6 @@
       "nan_sentinel": -32768,
       "null_count": 0,
       "raw_bytes": 490056,
-      "max_abs_err": 2.9308778655423584e-06,
       "max_rel_err": 5.838391036071052e-05,
       "sha256": "79dd05899cc46fb3567125dbbddd112c7537b3862001949d8d7e822eb6eee924"
     },
@@ -97,7 +126,6 @@
       "nan_sentinel": -32768,
       "null_count": 0,
       "raw_bytes": 490056,
-      "max_abs_err": 6.0802529019632345e-05,
       "max_rel_err": 2.7822894595536564e-05,
       "sha256": "2aa3fca521889561ab6939dad5bc6692030e7f0be5d4bbc50a481a1ff53eff23"
     },
@@ -111,7 +139,6 @@
       "nan_sentinel": -32768,
       "null_count": 0,
       "raw_bytes": 490056,
-      "max_abs_err": 3.757192353504024e-05,
       "max_rel_err": 0.00023707729394953548,
       "sha256": "0dba45e4d788acea9a74560e925485b7b77554b0a999ae29d674b2451cf2a3b5"
     },
@@ -140,7 +167,6 @@
       "nan_sentinel": -32768,
       "null_count": 0,
       "raw_bytes": 490056,
-      "max_abs_err": 3.894526618974936e-06,
       "max_rel_err": 1.6159370710535435e-05,
       "sha256": "c5c1c3a696c2a22f923b7608a08196a41d6763aa43e9687125b3a0ead75865b7"
     },
@@ -262,7 +288,6 @@
       "nan_sentinel": -32768,
       "null_count": 0,
       "raw_bytes": 490056,
-      "max_abs_err": 0.0001318318562439913,
       "max_rel_err": 1.954711941756354e-05,
       "sha256": "23c02e2b917ef832ae2c07e6b664d1eee3e630d537a3c5a03f766ecc43d7e5c8"
     },
@@ -276,7 +301,6 @@
       "nan_sentinel": -32768,
       "null_count": 0,
       "raw_bytes": 490056,
-      "max_abs_err": 5.129912666823611e-06,
       "max_rel_err": 1.6686965095288105e-05,
       "sha256": "d003269302dc1418836687d994c6162e5e1a68cef552c7bf35a4f9604dd3e55e"
     },
@@ -290,7 +314,6 @@
       "nan_sentinel": -32768,
       "null_count": 0,
       "raw_bytes": 490056,
-      "max_abs_err": 3.2149350762955553e-06,
       "max_rel_err": 3.142071914653502e-05,
       "sha256": "5ee7b1d731e992293ca6b9d566801060849b260a83fb9309b472e6ad5ab58f36"
     }

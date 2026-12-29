@@ -14,7 +14,8 @@
     "check": "astro check",
     "test": "vitest run",
     "test:py": "python3 -m unittest discover -s tests -v",
-    "budget": "python3 scripts/check_budgets.py"
+    "budget": "python3 scripts/check_budgets.py",
+    "typecheck": "astro check"
   },
   "dependencies": {
     "@astrojs/react": "^4.2.1",

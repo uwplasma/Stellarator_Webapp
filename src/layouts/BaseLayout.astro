@@ -8,7 +8,7 @@ interface Props {
 
 const {
   title,
-  description = "Pure-static stellarator catalog, interactive near-axis builder, and open-source JAX fusion software from UWPlasma at UW-Madison.",
+  description = "Interactive stellarator catalog, near-axis builder, and open-source JAX fusion codes from the UWPlasma group at the University of Wisconsin-Madison.",
 } = Astro.props;
 
 const base = import.meta.env.BASE_URL.endsWith("/")
@@ -19,8 +19,8 @@ const pathname = Astro.url.pathname;
 const navLinks = [
   { href: `${base}`, label: "Home" },
   { href: `${base}science/`, label: "Science" },
-  { href: `${base}catalog/`, label: "Catalog (245k)" },
-  { href: `${base}explore/`, label: "Builder & Poincare" },
+  { href: `${base}catalog/`, label: "Catalog" },
+  { href: `${base}explore/`, label: "Near-Axis Builder" },
   { href: `${base}codes/`, label: "Codes" },
   { href: `${base}about/`, label: "About" },
 ];
@@ -68,14 +68,14 @@ function isCurrent(href: string): boolean {
     <footer class="site-footer">
       <div class="site-footer-inner">
         <div>
-          <strong>UWPlasma Group</strong>, Department of Physics, University of Wisconsin-Madison (2026). Pure-static portal built with Astro, TypeScript, WebGL, and Web Workers.
+          <strong>UWPlasma Group</strong>, Department of Physics, University of Wisconsin-Madison.
         </div>
         <div>
           <a href="https://github.com/uwplasma/Stellarator_Webapp" rel="noopener noreferrer">
             GitHub Repository
           </a>
           {" / "}
-          <a href={`${base}about/`}>Methods &amp; Verification</a>
+          <a href={`${base}about/`}>About &amp; Methods</a>
         </div>
       </div>
     </footer>

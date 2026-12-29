@@ -1,15 +1,16 @@
 import type { CatalogRow } from "./binaryCatalog";
-import type { FourierBoundary } from "./nearAxisMath";
 
+const FORMULA_PREFIX = /^[=+\-@\t\r]/;
+
+/** Prevent spreadsheet formula injection while preserving signed numbers. */
 export function sanitizeCsvCell(value: unknown): string {
   if (value === null || value === undefined) return "";
   if (typeof value === "number") {
     return Number.isFinite(value) ? String(value) : "";
   }
   const str = String(value);
-  const needsPrefix = /^[=+\-@\t\r]/.test(str);
-  const safe = needsPrefix ? `'${str}` : str;
-  if (/[",\n\r]/.test(safe)) {
+  const safe = FORMULA_PREFIX.test(str) ? `'${str}` : str;
+  if (safe.includes(",") || safe.includes('"') || safe.includes("\n")) {
     return `"${safe.replace(/"/g, '""')}"`;
   }
   return safe;
@@ -18,10 +19,16 @@ export function sanitizeCsvCell(value: unknown): string {
 export function buildNearaxPythonScript(row: CatalogRow): string {
   const rc = [1.0, row.rc1 ?? 0.0, row.rc2 ?? 0.0, row.rc3 ?? 0.0];
   const zs = [0.0, row.zs1 ?? 0.0, row.zs2 ?? 0.0, row.zs3 ?? 0.0];
-  const rEval = Math.min(0.1, 0.5 * row.r_singularity);
+  const hasCatalogSing = Number.isFinite(row.r_singularity) && row.r_singularity > 0;
+  const rEval = hasCatalogSing ? Math.min(0.1, 0.5 * row.r_singularity) : 0.08;
+  const title = row.id > 0 ? `XGStels configuration #${row.id}` : "Custom near-axis configuration";
 
   return `#!/usr/bin/env python3
-"""NEARAX script for XGStels configuration #${row.id}."""
+"""Reproduce ${title} with NEARAX on CPU (float64).
+
+Install NEARAX from GitHub:
+    pip install git+https://github.com/uwplasma/NEARAX.git
+"""
 
 import os
 
@@ -47,90 +54,48 @@ stel = near_axis(
     nphi=71,
 )
 
-print("Config ID:", ${row.id})
+print("Configuration:", "${title}")
 print("iota:", float(stel.iota))
 print("axis_length:", float(stel.axis_length))
 print("max_elongation:", float(stel.elongation.max()))
 print("r_singularity:", float(stel.r_singularity))
+print("B20_variation:", float(stel.B20_variation))
 
-# Safe evaluation radius strictly below r_singularity
-boundary = stel.get_boundary(r=${rEval.toPrecision(5)})
-print("Boundary computed at r =", ${rEval.toPrecision(5)})
+# Evaluate boundary strictly below r_singularity
+r_eval = min(${rEval.toPrecision(5)}, 0.5 * float(stel.r_singularity))
+boundary = stel.get_boundary(r=r_eval)
+print("Boundary computed at r =", r_eval)
 `;
 }
 
-export function buildEssosPythonScript(row: CatalogRow): string {
-  const rc = [1.0, row.rc1 ?? 0.0, row.rc2 ?? 0.0, row.rc3 ?? 0.0];
-  const zs = [0.0, row.zs1 ?? 0.0, row.zs2 ?? 0.0, row.zs3 ?? 0.0];
-
-  return `#!/usr/bin/env python3
-"""ESSOS guiding-center tracing starter for XGStels configuration #${row.id}."""
-
-import os
-
-os.environ["CUDA_VISIBLE_DEVICES"] = ""
-os.environ["JAX_PLATFORMS"] = "cpu"
-os.environ["JAX_ENABLE_X64"] = "1"
-os.environ["ESSOS_CPU_DEVICES"] = "1"
-
-import jax.numpy as jnp
-from nearax.near_axis import near_axis
-from essos.dynamics import Tracing
-
-field = near_axis(
-    rc=[${rc.map((v) => v.toPrecision(8)).join(", ")}],
-    zs=[${zs.map((v) => v.toPrecision(8)).join(", ")}],
-    nfp=${row.nfp},
-    etabar=${(row.etabar ?? 1.0).toPrecision(8)},
-    B2c=${(row.B2c ?? 0.0).toPrecision(8)},
-    p2=${(row.p2 ?? 0.0).toPrecision(8)},
-    order="r2",
-    nphi=71,
-)
-
-# Launch a small batch of particles near the magnetic axis
-r_init = ${Math.min(0.05, 0.35 * row.r_singularity).toPrecision(5)}
-R0 = float(field.R0[0]) + r_init
-tracing = Tracing(
-    field=field,
-    model="GuidingCenter",
-    initial_conditions=jnp.array([[R0, 0.0, 0.0, 1.0e5, 0.5]]),
-    maxtime=1.0e-4,
-    times_to_trace=200,
-)
-print("Traced trajectory shape:", tracing.trajectories.shape)
-`;
-}
-
-export function buildVmexInputFile(row: CatalogRow, boundary: FourierBoundary): string {
-  const rAxis = [1.0, row.rc1 ?? 0.0, row.rc2 ?? 0.0, row.rc3 ?? 0.0];
-  const zAxis = [0.0, row.zs1 ?? 0.0, row.zs2 ?? 0.0, row.zs3 ?? 0.0];
-  const phiEdge = Math.PI * boundary.rEval * boundary.rEval;
-
-  const lines = [
-    `! VMEX / VMEC input generated from XGStels configuration #${row.id}`,
-    `! Near-axis boundary evaluated at r = ${boundary.rEval.toPrecision(5)} m (r_singularity = ${row.r_singularity.toPrecision(5)} m)`,
-    `&INDATA`,
-    `  NFP = ${boundary.nfp}`,
-    `  LASYM = F`,
-    `  MPOL = ${boundary.mpol + 1}`,
-    `  NTOR = ${boundary.ntor}`,
-    `  NS_ARRAY = 16 33 65`,
-    `  FTOL_ARRAY = 1.0E-09 1.0E-11 1.0E-13`,
-    `  NITER_ARRAY = 2000 3000 5000`,
-    `  PHIEDGE = ${phiEdge.toExponential(6)}`,
-    `  GAMMA = 0.0`,
-    `  RAXIS_CC = ${rAxis.map((v) => v.toExponential(6)).join(" ")}`,
-    `  ZAXIS_CS = ${zAxis.map((v) => v.toExponential(6)).join(" ")}`,
-  ];
-
-  for (const mode of boundary.modes) {
-    lines.push(
-      `  RBC(${mode.n},${mode.m}) = ${mode.rbc.toExponential(6)}  ZBS(${mode.n},${mode.m}) = ${mode.zbs.toExponential(6)}`
-    );
-  }
-  lines.push(`/`, ``);
-  return lines.join("\n");
+export function rowToJson(row: CatalogRow): string {
+  const payload = {
+    source: row.id > 0 ? "XGStels.db" : "custom_near_axis",
+    id: row.id > 0 ? row.id : null,
+    inputs: {
+      nfp: row.nfp,
+      rc: [1.0, row.rc1 ?? 0.0, row.rc2 ?? 0.0, row.rc3 ?? 0.0],
+      zs: [0.0, row.zs1 ?? 0.0, row.zs2 ?? 0.0, row.zs3 ?? 0.0],
+      etabar: row.etabar ?? 1.0,
+      B2c: row.B2c ?? 0.0,
+      p2: row.p2 ?? 0.0,
+      I2: 0.0,
+      B0: 1.0,
+    },
+    diagnostics: {
+      iota: row.iota,
+      axis_length: row.axis_length,
+      min_R0: row.min_R0,
+      max_elongation: row.max_elongation,
+      min_L_grad_B: row.min_L_grad_B,
+      r_singularity: row.r_singularity,
+      B20_variation: row.B20_variation,
+      beta: row.beta,
+      DMerc_times_r2: row.DMerc_times_r2,
+      L_grad_grad_B: row.L_grad_grad_B,
+    },
+  };
+  return JSON.stringify(payload, null, 2) + "\n";
 }
 
 export function rowsToCsv(rows: CatalogRow[], maxRows = 10000): string {
@@ -167,17 +132,8 @@ export function rowsToCsv(rows: CatalogRow[], maxRows = 10000): string {
   return lines.join("\n") + "\n";
 }
 
-export function rowToTxt(row: CatalogRow): string {
-  return (
-    Object.entries(row)
-      .filter(([, v]) => v !== undefined)
-      .map(([k, v]) => `${k}: ${v}`)
-      .join("\n") + "\n"
-  );
-}
-
 export function triggerTextDownload(filename: string, content: string, mime = "text/plain"): void {
-  const blob = new Blob([content], { type: `${mime},charset=utf-8` });
+  const blob = new Blob([content], { type: `${mime};charset=utf-8` });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;

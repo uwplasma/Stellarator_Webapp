@@ -1,21 +1,19 @@
 ---
 title: "About UWPlasma and Methods"
-subtitle: "Group overview, verification methodology, data provenance, and citation policy."
+subtitle: "Group overview, verification methodology, data provenance, and citation status."
 updated: "2026-12-28"
 ---
 
 ## UWPlasma Research Group
 
-UWPlasma is a fusion theory and computational plasma physics group in the Department of Physics at the University of Wisconsin-Madison. Our work focuses on stellarator optimization, differentiable plasma physics in JAX, kinetic turbulence, neoclassical transport, and fusion blanket modeling.
+UWPlasma is a fusion theory and computational plasma physics group in the Department of Physics at the University of Wisconsin-Madison. Our research spans stellarator optimization, differentiable plasma physics in JAX, kinetic turbulence, neoclassical transport, and fusion blanket modeling.
 
-## Static Architecture and Reproducibility
+## Catalog Data and Solver Verification
 
-This portal runs as a pure-static site built with Astro, TypeScript, WebGL, and Web Workers. There is no database server and no live compute backend.
+- **XGStels Catalog Compilation:** All 245,028 rows of `XGStels.db` across all six field periods (`nfp = 1..6`) and both signs of `iota` (164,168 negative and 80,860 non-negative) are compiled into compact binary columns and 1,000-row blocks. All nine near-axis input parameters and signed `iota` preserve IEEE-754 `Float32` precision (`<= 6e-8` relative error), and all stored diagnostic columns round-trip within `<= 2.5e-4` relative error.
+- **Browser 1st-Order Physics Solver:** The interactive browser solver (`src/lib/nearAxisMath.ts`) implements the exact 1st-order Garren-Boozer near-axis equations in `Float64`. Continuous integration verifies 1st-order `iota` (`<= 1e-6` absolute error), `axis_length` (`<= 1e-6` relative error), and `iota` sign agreement across 20 representative `XGStels.db` configurations covering `nfp = 1..6` and both signs of `iota`. Displayed 2nd-order quantities (`r_singularity`, `B20_variation`, `beta`, `DMerc_times_r2`, and `L_grad_grad_B`) are read directly from `XGStels.db` rather than approximated in the browser.
+- **NEARAX 100-Row Reconciliation:** A deterministic 100-row stratified and worst-case parity harness (`scripts/verify_nearax_parity.py`) is checked in continuous integration in dry-run mode. Live 100-row CPU execution against `NEARAX` is pending on a host with `NEARAX` installed (see `RECONCILIATION.md`).
 
-- **Catalog Compilation:** `scripts/build_catalog.py` compiles all 245,028 rows of `XGStels.db` into little-endian typed-array binary columns (`public/data/xgstels-v1/`). All 9 near-axis physics inputs and signed `iota` remain exact IEEE-754 `Float32` (`<= 6e-8` relative error), and all 6 field periods (`nfp = 1..6`) plus all 164,168 negative-`iota` rows are preserved.
-- **Browser Solver Parity:** The interactive browser near-axis solver (`src/lib/nearAxisMath.ts`) is verified in continuous integration against 20 representative configurations in `tests/fixtures/nearax_golden_v1.json`. Live 100-row reconciliation against `NEARAX` via `scripts/verify_nearax_parity.py` is staged and pending execution on a `NEARAX` CPU host (see `RECONCILIATION.md`).
-- **Bounded Browser Tracing:** Live field-line and illustrative drift Poincare tracing in `/explore` runs inside a dedicated Web Worker with strict step limits (`<= 50,000` steps per trajectory), start caps (`<= 16`), and a 3-second main-thread watchdog. The drift mode uses a prescribed illustrative drift coefficient (`0.018` scale) rather than full Lorentz or `ESSOS` guiding-center equations, and counts trajectories that stayed inside for the requested transits rather than claiming physical particle confinement.
+## Licensing and Data Citation
 
-## Open-Source Code and Licensing
-
-Portal source code and compilation scripts live at `github.com/uwplasma/Stellarator_Webapp`. For larger JAX optimizations or high-statistics guiding-center runs, use the linked Google Colab notebooks or run `NEARAX`, `VMEX`, and `ESSOS` locally.
+Portal source code lives at `github.com/uwplasma/Stellarator_Webapp`. The repository license and the canonical citation for the `XGStels.db` dataset are pending confirmation before public release. For full 2nd-order and 3rd-order near-axis optimization or guiding-center particle tracing, export a configuration from the catalog and run `NEARAX`, `VMEX`, or `ESSOS` locally in Python.

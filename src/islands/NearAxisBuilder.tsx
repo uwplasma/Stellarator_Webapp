@@ -1,15 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { fetchCatalogMeta, fetchFullRowById, type CatalogRow } from "../lib/binaryCatalog";
 import {
-  buildEssosPythonScript,
   buildNearaxPythonScript,
-  buildVmexInputFile,
+  rowToJson,
+  rowsToCsv,
   triggerTextDownload,
 } from "../lib/exportFormats";
-import type { BoozerHeatmap, FluxSurfaceMesh, FourierBoundary } from "../lib/nearAxisMath";
+import type { BoozerHeatmap, FluxSurfaceMesh } from "../lib/nearAxisMath";
 import DiagnosticChart from "./DiagnosticChart";
-import FluxSurface3D, { type RibbonOverlay } from "./FluxSurface3D";
-import OrbitPoincareLab from "./OrbitPoincareLab";
+import FluxSurface3D from "./FluxSurface3D";
 
 interface NearAxisBuilderProps {
   baseUrl: string;
@@ -32,8 +31,8 @@ interface PresetSpec {
 
 const PRESETS: PresetSpec[] = [
   {
-    slug: "qa-landreman-paul",
-    label: "QA (Landreman-Paul)",
+    slug: "qa-example",
+    label: "QA example (2-period)",
     nfp: 2,
     rc1: 0.17,
     rc2: 0.015,
@@ -46,8 +45,8 @@ const PRESETS: PresetSpec[] = [
     p2: -10000,
   },
   {
-    slug: "qh-hsx-like",
-    label: "QH (HSX-like)",
+    slug: "qh-example",
+    label: "QH example (4-period)",
     nfp: 4,
     rc1: 0.19,
     rc2: 0.02,
@@ -60,8 +59,8 @@ const PRESETS: PresetSpec[] = [
     p2: -25000,
   },
   {
-    slug: "w7x-like-five-period",
-    label: "W7-X-like (5-period)",
+    slug: "five-period-example",
+    label: "5-period example",
     nfp: 5,
     rc1: 0.095,
     rc2: 0.012,
@@ -74,8 +73,8 @@ const PRESETS: PresetSpec[] = [
     p2: -15000,
   },
   {
-    slug: "ncsx-like-three-period",
-    label: "NCSX-like (3-period QA)",
+    slug: "three-period-example",
+    label: "3-period example",
     nfp: 3,
     rc1: 0.145,
     rc2: 0.018,
@@ -89,11 +88,16 @@ const PRESETS: PresetSpec[] = [
   },
 ];
 
-const COLAB_NEARAX =
-  "https://colab.research.google.com/github/uwplasma/Stellarator_Webapp/blob/main/notebooks/nearax_quickstart.ipynb";
+// Legacy preset slug mapping so older links keep working.
+const LEGACY_PRESET_MAP: Record<string, string> = {
+  "qa-landreman-paul": "qa-example",
+  "qh-hsx-like": "qh-example",
+  "w7x-like-five-period": "five-period-example",
+  "ncsx-like-three-period": "three-period-example",
+};
 
 interface BuilderSolution {
-  order: "r1" | "r2";
+  order: "r1";
   nfp: number;
   helicity: number;
   axis_length: number;
@@ -101,8 +105,7 @@ interface BuilderSolution {
   iota: number;
   max_elongation: number;
   min_L_grad_B: number;
-  r_singularity: number;
-  B20_variation: number;
+  geometricMaxRadius: number;
   phi: Float64Array;
   R0: Float64Array;
   Z0: Float64Array;
@@ -111,7 +114,10 @@ interface BuilderSolution {
   sigma: Float64Array;
   elongation: Float64Array;
   L_grad_B: Float64Array;
-  B20: Float64Array;
+}
+
+function clampSlider(val: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, val));
 }
 
 export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
@@ -125,22 +131,24 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
   const [etabar, setEtabar] = useState(PRESETS[0].etabar);
   const [B2c, setB2c] = useState(PRESETS[0].B2c);
   const [p2, setP2] = useState(PRESETS[0].p2);
-  const [order, setOrder] = useState<"r1" | "r2">("r2");
   const [radius, setRadius] = useState(0.08);
-  const [showOrbitRibbons, setShowOrbitRibbons] = useState(true);
-  const [loadedNote, setLoadedNote] = useState<string>("Preset: QA (Landreman-Paul)");
+  const [loadedNote, setLoadedNote] = useState<string>("Preset: QA example (2-period)");
+  const [loadedCatalogRow, setLoadedCatalogRow] = useState<CatalogRow | null>(null);
+  const [catalogModified, setCatalogModified] = useState(false);
 
   const [solution, setSolution] = useState<BuilderSolution | null>(null);
   const [mesh, setMesh] = useState<FluxSurfaceMesh | null>(null);
   const [boozer, setBoozer] = useState<BoozerHeatmap | null>(null);
-  const [fourier, setFourier] = useState<FourierBoundary | null>(null);
   const [runtimeMs, setRuntimeMs] = useState(0);
   const [infeasibleReason, setInfeasibleReason] = useState<string | null>(null);
-  const [ribbons, setRibbons] = useState<RibbonOverlay[]>([]);
 
   const workerRef = useRef<Worker | null>(null);
   const reqIdRef = useRef(0);
   const boozerCanvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  const markEdited = () => {
+    if (loadedCatalogRow) setCatalogModified(true);
+  };
 
   const applyPreset = (p: PresetSpec) => {
     setNfp(p.nfp);
@@ -153,15 +161,18 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
     setEtabar(p.etabar);
     setB2c(p.B2c);
     setP2(p.p2);
+    setLoadedCatalogRow(null);
+    setCatalogModified(false);
     setLoadedNote(`Preset: ${p.label}`);
   };
 
-  // Handle URL import (?preset=<slug> or ?id=<catalogId>).
+  // Handle URL import (?preset=<slug> or ?id=<catalogId>) with FULL numeric precision.
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    const presetSlug = params.get("preset");
-    if (presetSlug) {
-      const match = PRESETS.find((p) => p.slug === presetSlug);
+    const rawSlug = params.get("preset");
+    if (rawSlug) {
+      const resolvedSlug = LEGACY_PRESET_MAP[rawSlug] ?? rawSlug;
+      const match = PRESETS.find((p) => p.slug === resolvedSlug);
       if (match) applyPreset(match);
       return;
     }
@@ -172,23 +183,24 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
         .then((meta) => fetchFullRowById(baseUrl, meta, parsedId))
         .then((row) => {
           setNfp(row.nfp);
-          setRc1(Number((row.rc1 ?? 0).toFixed(4)));
-          setRc2(Number((row.rc2 ?? 0).toFixed(4)));
-          setRc3(Number((row.rc3 ?? 0).toFixed(4)));
-          setZs1(Number((row.zs1 ?? 0).toFixed(4)));
-          setZs2(Number((row.zs2 ?? 0).toFixed(4)));
-          setZs3(Number((row.zs3 ?? 0).toFixed(4)));
-          setEtabar(Number((row.etabar ?? 1).toFixed(4)));
-          setB2c(Number((row.B2c ?? 0).toFixed(4)));
-          setP2(Math.round(row.p2 ?? -10000));
-          setRadius(Number(Math.min(0.08, 0.5 * row.r_singularity).toFixed(3)));
-          setLoadedNote(`Loaded XGStels Configuration #${row.id}`);
+          setRc1(row.rc1 ?? 0);
+          setRc2(row.rc2 ?? 0);
+          setRc3(row.rc3 ?? 0);
+          setZs1(row.zs1 ?? 0);
+          setZs2(row.zs2 ?? 0);
+          setZs3(row.zs3 ?? 0);
+          setEtabar(row.etabar ?? 1);
+          setB2c(row.B2c ?? 0);
+          setP2(row.p2 ?? 0);
+          setRadius(Math.max(0.02, Math.min(0.08, 0.5 * row.r_singularity)));
+          setLoadedCatalogRow(row);
+          setCatalogModified(false);
+          setLoadedNote(`Loaded XGStels Configuration #${row.id} (exact Float32 parameters)`);
         })
         .catch(() => {});
     }
   }, [baseUrl]);
 
-  // Spawn dedicated near-axis Web Worker.
   useEffect(() => {
     const w = new Worker(new URL("../workers/nearAxisPhysics.worker.ts", import.meta.url), {
       type: "module",
@@ -203,7 +215,6 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
         setSolution(msg.solution);
         setMesh(msg.mesh);
         setBoozer(msg.boozer);
-        setFourier(msg.fourier);
       } else {
         setInfeasibleReason(msg.reason || "Parameters produced an infeasible near-axis geometry.");
       }
@@ -211,7 +222,11 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
     return () => w.terminate();
   }, []);
 
-  // Post updated parameters to Web Worker.
+  const activeCatalog = loadedCatalogRow && !catalogModified ? loadedCatalogRow : null;
+  const maxRadius = activeCatalog
+    ? Math.max(0.025, 0.85 * activeCatalog.r_singularity)
+    : Math.max(0.025, solution?.geometricMaxRadius ?? 0.15);
+
   useEffect(() => {
     if (!workerRef.current) return;
     const reqId = ++reqIdRef.current;
@@ -222,18 +237,15 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
         zs: [0.0, zs1, zs2, zs3],
         nfp,
         etabar,
-        B2c,
-        p2,
-        order,
         nphi: 71,
       },
       requestedRadius: radius,
+      maxRadiusOverride: activeCatalog ? 0.85 * activeCatalog.r_singularity : undefined,
       includeBoozer: true,
-      includeFourier: true,
     });
-  }, [nfp, rc1, rc2, rc3, zs1, zs2, zs3, etabar, B2c, p2, order, radius]);
+  }, [nfp, rc1, rc2, rc3, zs1, zs2, zs3, etabar, radius, activeCatalog]);
 
-  // Render Boozer |B|(theta, varphi) heatmap canvas.
+  // Render 1st-order Boozer |B|(theta_B, varphi) heatmap canvas.
   useEffect(() => {
     const canvas = boozerCanvasRef.current;
     if (!canvas || !boozer) return;
@@ -262,14 +274,14 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
   }, [boozer]);
 
   const exportRow: CatalogRow = {
-    id: 0,
+    id: activeCatalog ? activeCatalog.id : 0,
     nfp,
-    iota: solution?.iota ?? 0,
-    beta: Math.abs(p2) * 4e-7 * Math.PI * 0.01,
-    r_singularity: solution?.r_singularity ?? 0.1,
+    iota: solution?.iota ?? activeCatalog?.iota ?? 0,
+    beta: activeCatalog ? activeCatalog.beta : Number.NaN,
+    r_singularity: activeCatalog ? activeCatalog.r_singularity : Number.NaN,
     max_elongation: solution?.max_elongation ?? 1,
-    B20_variation: solution?.B20_variation ?? 0,
-    DMerc_times_r2: 0,
+    B20_variation: activeCatalog ? activeCatalog.B20_variation : Number.NaN,
+    DMerc_times_r2: activeCatalog ? activeCatalog.DMerc_times_r2 : Number.NaN,
     min_L_grad_B: solution?.min_L_grad_B ?? 0,
     rc1,
     rc2,
@@ -280,9 +292,49 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
     etabar,
     B2c,
     p2,
+    axis_length: solution?.axis_length,
+    min_R0: solution?.min_R0,
   };
 
-  const maxRadius = Math.max(0.03, Math.min(0.2, 0.8 * (solution?.r_singularity ?? 0.15)));
+  const renderControl = (
+    id: string,
+    label: string,
+    value: number,
+    min: number,
+    max: number,
+    step: number,
+    setter: (v: number) => void
+  ) => (
+    <div className="slider-row" key={id}>
+      <label htmlFor={id}>{label}</label>
+      <input
+        id={id}
+        type="range"
+        min={min}
+        max={max}
+        step={step}
+        value={clampSlider(value, min, max)}
+        onChange={(e) => {
+          markEdited();
+          setter(Number(e.target.value));
+        }}
+      />
+      <input
+        type="number"
+        step="any"
+        aria-label={`${label} numeric value`}
+        className="input-sm"
+        value={Number.isFinite(value) ? value : 0}
+        onChange={(e) => {
+          const parsed = Number(e.target.value);
+          if (Number.isFinite(parsed)) {
+            markEdited();
+            setter(parsed);
+          }
+        }}
+      />
+    </div>
+  );
 
   return (
     <div>
@@ -301,7 +353,11 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
               type="button"
               className="btn btn-sm btn-primary"
               onClick={() =>
-                triggerTextDownload("nearax_custom.py", buildNearaxPythonScript(exportRow), "text/x-python")
+                triggerTextDownload(
+                  activeCatalog ? `nearax_xgstels_${activeCatalog.id}.py` : "nearax_custom.py",
+                  buildNearaxPythonScript(exportRow),
+                  "text/x-python"
+                )
               }
             >
               Export NEARAX .py
@@ -309,31 +365,34 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
             <button
               type="button"
               className="btn btn-sm"
-              disabled={!fourier}
-              onClick={() => {
-                if (fourier) {
-                  triggerTextDownload("input.nearax_custom", buildVmexInputFile(exportRow, fourier), "text/plain");
-                }
-              }}
+              onClick={() =>
+                triggerTextDownload(
+                  activeCatalog ? `xgstels_${activeCatalog.id}.json` : "near_axis_custom.json",
+                  rowToJson(exportRow),
+                  "application/json"
+                )
+              }
             >
-              Export VMEX input
+              Export JSON
             </button>
             <button
               type="button"
               className="btn btn-sm"
               onClick={() =>
-                triggerTextDownload("essos_custom.py", buildEssosPythonScript(exportRow), "text/x-python")
+                triggerTextDownload(
+                  activeCatalog ? `xgstels_${activeCatalog.id}.csv` : "near_axis_custom.csv",
+                  rowsToCsv([exportRow]),
+                  "text/csv"
+                )
               }
             >
-              Export ESSOS .py
+              Export CSV
             </button>
-            <a className="btn btn-sm btn-accent" href={COLAB_NEARAX} target="_blank" rel="noopener noreferrer">
-              Open in Colab
-            </a>
           </div>
         </div>
         <div style={{ fontSize: "0.8rem", color: "var(--ink-muted)", marginTop: "0.45rem" }}>
-          {loadedNote} / Web Worker solve time: <span className="mono">{runtimeMs.toFixed(1)} ms</span>
+          {loadedNote}
+          {catalogModified ? " (edited locally)" : ""} / 1st-order solve: <span className="mono">{runtimeMs.toFixed(1)} ms</span>
         </div>
       </div>
 
@@ -341,116 +400,107 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
       <div className="panel-split">
         <aside className="card" aria-label="Near-axis parameters">
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.65rem" }}>
-            <strong>Near-Axis Controls</strong>
-            <div className="btn-row">
-              <button
-                type="button"
-                className={`btn btn-sm ${order === "r1" ? "btn-active" : ""}`}
-                onClick={() => setOrder("r1")}
-              >
-                r1
-              </button>
-              <button
-                type="button"
-                className={`btn btn-sm ${order === "r2" ? "btn-active" : ""}`}
-                onClick={() => setOrder("r2")}
-              >
-                r2
-              </button>
-            </div>
+            <strong>1st-Order Axis &amp; Field Controls</strong>
+            <span className="badge badge-accent">r1 exact</span>
           </div>
 
           <div className="slider-row">
             <label htmlFor="sl-nfp">nfp</label>
-            <input id="sl-nfp" type="range" min={1} max={6} step={1} value={nfp} onChange={(e) => setNfp(Number(e.target.value))} />
+            <input
+              id="sl-nfp"
+              type="range"
+              min={1}
+              max={6}
+              step={1}
+              value={nfp}
+              onChange={(e) => {
+                markEdited();
+                setNfp(Number(e.target.value));
+              }}
+            />
             <span className="mono">{nfp}</span>
           </div>
-          <div className="slider-row">
-            <label htmlFor="sl-rc1">rc1</label>
-            <input id="sl-rc1" type="range" min={-0.35} max={0.35} step={0.005} value={rc1} onChange={(e) => setRc1(Number(e.target.value))} />
-            <span className="mono">{rc1.toFixed(3)}</span>
-          </div>
-          <div className="slider-row">
-            <label htmlFor="sl-rc2">rc2</label>
-            <input id="sl-rc2" type="range" min={-0.12} max={0.12} step={0.002} value={rc2} onChange={(e) => setRc2(Number(e.target.value))} />
-            <span className="mono">{rc2.toFixed(3)}</span>
-          </div>
-          <div className="slider-row">
-            <label htmlFor="sl-zs1">zs1</label>
-            <input id="sl-zs1" type="range" min={-0.35} max={0.35} step={0.005} value={zs1} onChange={(e) => setZs1(Number(e.target.value))} />
-            <span className="mono">{zs1.toFixed(3)}</span>
-          </div>
-          <div className="slider-row">
-            <label htmlFor="sl-zs2">zs2</label>
-            <input id="sl-zs2" type="range" min={-0.12} max={0.12} step={0.002} value={zs2} onChange={(e) => setZs2(Number(e.target.value))} />
-            <span className="mono">{zs2.toFixed(3)}</span>
-          </div>
-          <div className="slider-row">
-            <label htmlFor="sl-eta">etabar</label>
-            <input id="sl-eta" type="range" min={-2.5} max={2.5} step={0.02} value={etabar} onChange={(e) => setEtabar(Number(e.target.value))} />
-            <span className="mono">{etabar.toFixed(2)}</span>
-          </div>
-          <div className="slider-row">
-            <label htmlFor="sl-b2c">B2c (r2)</label>
-            <input id="sl-b2c" type="range" min={-4.0} max={2.5} step={0.05} value={B2c} disabled={order === "r1"} onChange={(e) => setB2c(Number(e.target.value))} />
-            <span className="mono">{B2c.toFixed(2)}</span>
-          </div>
-          <div className="slider-row">
-            <label htmlFor="sl-p2">p2 (Pa/m^2)</label>
-            <input id="sl-p2" type="range" min={-150000} max={0} step={2000} value={p2} disabled={order === "r1"} onChange={(e) => setP2(Number(e.target.value))} />
-            <span className="mono">{(p2 / 1000).toFixed(0)}k</span>
-          </div>
+
+          {renderControl("sl-rc1", "rc1", rc1, -0.85, 0.85, 0.005, setRc1)}
+          {renderControl("sl-rc2", "rc2", rc2, -0.65, 0.65, 0.002, setRc2)}
+          {renderControl("sl-rc3", "rc3", rc3, -0.2, 0.2, 0.001, setRc3)}
+          {renderControl("sl-zs1", "zs1", zs1, -1.15, 1.15, 0.005, setZs1)}
+          {renderControl("sl-zs2", "zs2", zs2, -0.8, 0.8, 0.002, setZs2)}
+          {renderControl("sl-zs3", "zs3", zs3, -0.2, 0.2, 0.001, setZs3)}
+          {renderControl("sl-eta", "etabar", etabar, -3.5, 3.5, 0.02, setEtabar)}
+
           <div className="slider-row">
             <label htmlFor="sl-rad">Radius r</label>
             <input
               id="sl-rad"
               type="range"
               min={0.02}
-              max={Number(maxRadius.toFixed(3))}
+              max={Number(maxRadius.toFixed(4))}
               step={0.002}
               value={Math.min(radius, maxRadius)}
               onChange={(e) => setRadius(Number(e.target.value))}
             />
             <span className="mono">{Math.min(radius, maxRadius).toFixed(3)} m</span>
           </div>
+          <div style={{ fontSize: "0.74rem", color: "var(--ink-muted)", marginBottom: "0.7rem" }}>
+            {activeCatalog
+              ? `Display radius capped at 0.85 * stored r_singularity (${activeCatalog.r_singularity.toFixed(3)} m).`
+              : `Display radius capped at a conservative 1st-order geometric bound (${maxRadius.toFixed(3)} m).`}
+          </div>
 
-          <div style={{ marginTop: "0.75rem", paddingTop: "0.65rem", borderTop: "1px solid var(--border-soft)" }}>
-            <label style={{ display: "flex", alignItems: "center", gap: "0.45rem", fontSize: "0.84rem" }}>
-              <input
-                type="checkbox"
-                checked={showOrbitRibbons}
-                onChange={(e) => setShowOrbitRibbons(e.target.checked)}
-              />
-              Overlay 3D traced field-line ribbons
-            </label>
+          <div style={{ marginTop: "0.7rem", paddingTop: "0.65rem", borderTop: "1px solid var(--border-soft)" }}>
+            <div style={{ fontSize: "0.8rem", fontWeight: 600, marginBottom: "0.2rem" }}>
+              2nd-Order NEARAX Export Inputs
+            </div>
+            <p style={{ fontSize: "0.74rem", color: "var(--ink-muted)", margin: "0 0 0.5rem" }}>
+              Included in exported NEARAX Python, JSON, and CSV files. They do not change the 1st-order browser render.
+            </p>
+            {renderControl("sl-b2c", "B2c", B2c, -7.5, 3.5, 0.05, setB2c)}
+            {renderControl("sl-p2", "p2 (Pa/m^2)", p2, -3500000, 0, 5000, setP2)}
           </div>
 
           {/* Boozer Heatmap */}
-          <div style={{ marginTop: "0.85rem" }}>
+          <div style={{ marginTop: "0.85rem", paddingTop: "0.65rem", borderTop: "1px solid var(--border-soft)" }}>
             <div style={{ fontSize: "0.82rem", fontWeight: 600, marginBottom: "0.3rem" }}>
-              Boozer |B|(theta, varphi) Quasisymmetry Contours
+              Boozer |B|(theta, varphi) 1st-Order Contours
             </div>
-            <div className="canvas-box" style={{ height: 150 }}>
-              <canvas
-                ref={boozerCanvasRef}
-                style={{ width: "100%", height: "100%", display: "block", imageRendering: "auto" }}
-                aria-label="Boozer magnetic field strength contour heatmap"
-              />
+            <div style={{ display: "grid", gridTemplateColumns: "18px minmax(0, 1fr)", gap: "0.3rem", alignItems: "center" }}>
+              <div
+                style={{
+                  fontSize: "0.7rem",
+                  color: "var(--ink-muted)",
+                  writingMode: "vertical-rl",
+                  transform: "rotate(180deg)",
+                  textAlign: "center",
+                }}
+              >
+                theta (0..2pi)
+              </div>
+              <div className="canvas-box" style={{ height: 150 }}>
+                <canvas
+                  ref={boozerCanvasRef}
+                  style={{ width: "100%", height: "100%", display: "block", imageRendering: "auto" }}
+                  aria-label="Boozer magnetic field strength contour heatmap with varphi on the horizontal axis and theta on the vertical axis"
+                />
+              </div>
+            </div>
+            <div style={{ textAlign: "center", fontSize: "0.7rem", color: "var(--ink-muted)", marginTop: "0.15rem" }}>
+              varphi (one field period, 0..2pi/nfp)
             </div>
             <div style={{ fontSize: "0.74rem", color: "var(--ink-muted)", marginTop: "0.25rem" }}>
               {solution?.helicity === 0
-                ? "QA (M = 0): straight vertical bands indicate toroidal symmetry."
-                : `QH (M = ${solution?.helicity ?? 0}): straight helical bands indicate quasihelical symmetry.`}
+                ? "QA (N = 0): straight horizontal bands show that |B| depends on poloidal angle theta and is independent of toroidal angle varphi."
+                : `QH (N = ${solution?.helicity ?? 0}): straight diagonal bands show helical quasisymmetry along theta - N varphi.`}
             </div>
           </div>
         </aside>
 
-        <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: "1rem", minWidth: 0 }}>
           {infeasibleReason && <div className="alert-banner">Infeasible geometry: {infeasibleReason}</div>}
 
           <div className="grid-4">
             <div className="stat-card">
-              <div className="stat-label">Signed iota</div>
+              <div className="stat-label">Signed iota (1st order)</div>
               <div className="stat-value">{solution ? solution.iota.toFixed(4) : "..."}</div>
             </div>
             <div className="stat-card">
@@ -462,19 +512,47 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
               <div className="stat-value">{solution ? solution.min_L_grad_B.toFixed(4) : "..."}</div>
             </div>
             <div className="stat-card">
-              <div className="stat-label">r_singularity / M</div>
+              <div className="stat-label">Helicity N / Axis (m)</div>
               <div className="stat-value">
-                {solution ? `${solution.r_singularity.toFixed(3)} / ${solution.helicity}` : "..."}
+                {solution ? `${solution.helicity} / ${solution.axis_length.toFixed(2)}` : "..."}
               </div>
             </div>
           </div>
 
+          {activeCatalog && (
+            <div className="card">
+              <strong style={{ fontSize: "0.9rem" }}>
+                Stored 2nd-Order Catalog Diagnostics (XGStels #{activeCatalog.id})
+              </strong>
+              <p style={{ margin: "0.2rem 0 0.6rem", fontSize: "0.8rem", color: "var(--ink-muted)" }}>
+                Precomputed 2nd-order values from XGStels.db. Editing any parameter clears this panel until you run NEARAX locally.
+              </p>
+              <div className="grid-4">
+                <div className="stat-card">
+                  <div className="stat-label">r_singularity</div>
+                  <div className="stat-value">{activeCatalog.r_singularity.toFixed(4)} m</div>
+                </div>
+                <div className="stat-card">
+                  <div className="stat-label">B20_variation</div>
+                  <div className="stat-value">{activeCatalog.B20_variation.toFixed(4)} T</div>
+                </div>
+                <div className="stat-card">
+                  <div className="stat-label">beta</div>
+                  <div className="stat-value">{activeCatalog.beta.toExponential(2)}</div>
+                </div>
+                <div className="stat-card">
+                  <div className="stat-label">DMerc * r^2</div>
+                  <div className="stat-value">{activeCatalog.DMerc_times_r2.toExponential(2)}</div>
+                </div>
+              </div>
+            </div>
+          )}
+
           <div className="card">
             <FluxSurface3D
               mesh={mesh}
-              ribbons={showOrbitRibbons ? ribbons : []}
-              height={390}
-              title={`Interactive Near-Axis Flux Surface (nfp = ${nfp}, order = ${order})`}
+              height={400}
+              title="Interactive 1st-Order 3D Flux Surface"
             />
           </div>
 
@@ -483,15 +561,6 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
           )}
         </div>
       </div>
-
-      {/* Linked Field-Line Poincare & Guiding-Center Orbit Lab */}
-      <OrbitPoincareLab
-        nfp={nfp}
-        iota={solution?.iota ?? 0.62}
-        rc1={rc1}
-        zs1={zs1}
-        onRibbonsChange={setRibbons}
-      />
     </div>
   );
 }

@@ -359,6 +359,49 @@ def render_reconciliation_md(
     return "\n".join(lines)
 
 
+
+
+def select_golden_20(sample: list[dict[str, Any]], target: int = 20) -> list[dict[str, Any]]:
+    """Select 20 golden rows, reserving nfp=1..6 and both iota signs before filling remaining slots."""
+    selected: list[dict[str, Any]] = []
+    seen: set[int] = set()
+    by_nfp: dict[int, list[dict[str, Any]]] = {k: [] for k in range(1, 7)}
+    for row in sample:
+        by_nfp[int(row["nfp"])].append(row)
+
+    # Pass 1: reserve at least one negative-iota and one positive-iota row for each nfp in 1..6.
+    for nfp in range(1, 7):
+        group = by_nfp[nfp]
+        neg = next((r for r in group if float(r["iota"]) < 0.0 and int(r["id"]) not in seen), None)
+        if neg is not None:
+            selected.append(neg)
+            seen.add(int(neg["id"]))
+        pos = next((r for r in group if float(r["iota"]) > 0.0 and int(r["id"]) not in seen), None)
+        if pos is not None:
+            selected.append(pos)
+            seen.add(int(pos["id"]))
+        if not any(int(r["nfp"]) == nfp for r in selected) and group:
+            selected.append(group[0])
+            seen.add(int(group[0]["id"]))
+
+    # Pass 2: fill remaining slots to target using round-robin across nfp=1..6.
+    while len(selected) < target:
+        added_any = False
+        for nfp in range(1, 7):
+            if len(selected) >= target:
+                break
+            nxt = next((r for r in by_nfp[nfp] if int(r["id"]) not in seen), None)
+            if nxt is not None:
+                selected.append(nxt)
+                seen.add(int(nxt["id"]))
+                added_any = True
+        if not added_any:
+            break
+
+    selected.sort(key=lambda r: (int(r["nfp"]), int(r["id"])))
+    return selected[:target]
+
+
 def validate_golden_fixture(path: Path) -> None:
     if not path.is_file():
         raise FileNotFoundError(f"Golden fixture missing: {path}")
@@ -427,6 +470,15 @@ def main() -> int:
     if len(ids) != 100 or len(set(ids)) != 100:
         raise RuntimeError("Sample must contain exactly 100 unique row IDs")
 
+    # Verify golden-20 selection invariants before touching any files.
+    dry_golden = select_golden_20(sample)
+    dry_nfps = {int(r["nfp"]) for r in dry_golden}
+    dry_iotas = [float(r["iota"]) for r in dry_golden]
+    if len(dry_golden) != 20 or dry_nfps != {1, 2, 3, 4, 5, 6} or not (
+        any(x < 0 for x in dry_iotas) and any(x > 0 for x in dry_iotas)
+    ):
+        raise RuntimeError("Golden-20 selector failed nfp=1..6 or signed iota coverage invariants")
+
     if args.dry_run:
         if args.write_reconciliation:
             md_text = render_reconciliation_md(stratified, worst_case, eval_report=None)
@@ -435,7 +487,9 @@ def main() -> int:
             validate_golden_fixture(args.golden_json)
         print(
             f"Dry-run OK: selected 100 unique rows (70 stratified, 30 worst-case), "
-            f"nfp=1..6 covered, neg_iota={sum(1 for r in sample if float(r['iota']) < 0)}, "
+            f"golden-20 selector verified (nfp=1..6, neg={sum(1 for x in dry_iotas if x < 0)}, "
+            f"pos={sum(1 for x in dry_iotas if x > 0)}), "
+            f"sample neg_iota={sum(1 for r in sample if float(r['iota']) < 0)}, "
             f"pos_iota={sum(1 for r in sample if float(r['iota']) >= 0)}"
         )
         return 0
@@ -467,34 +521,34 @@ def main() -> int:
         )
         return 1
 
-    # Emit 20-case golden fixture from the live NEARAX run, requiring all 6 nfp and both iota signs.
+    # Emit 20-case golden fixture from the live NEARAX run, reserving all 6 nfp and both iota signs first.
+    out_by_id = {int(row_out["id"]): row_out for row_out in eval_report["rows"]}
+    selected_golden = select_golden_20(sample)
     golden_cases = []
-    by_nfp_seen: dict[int, int] = {k: 0 for k in range(1, 7)}
-    for row_in, row_out in zip(sample, eval_report["rows"]):
-        r2 = row_out["orders"].get("r2", {})
+    for row_in in selected_golden:
+        rid = int(row_in["id"])
         nfp = int(row_in["nfp"])
-        if len(golden_cases) < 20 and (by_nfp_seen[nfp] < 4 or len(golden_cases) < 12):
-            by_nfp_seen[nfp] += 1
-            golden_cases.append(
-                {
-                    "id": int(row_in["id"]),
-                    "label": f"XGStels #{int(row_in['id'])} (nfp={nfp})",
-                    "inputs": {
-                        "rc": [1.0, float(row_in["rc1"]), float(row_in["rc2"]), float(row_in["rc3"])],
-                        "zs": [0.0, float(row_in["zs1"]), float(row_in["zs2"]), float(row_in["zs3"])],
-                        "nfp": nfp,
-                        "etabar": float(row_in["etabar"]),
-                        "B2c": float(row_in["B2c"]),
-                        "p2": float(row_in["p2"]),
-                        "I2": 0.0,
-                        "B0": 1.0,
-                    },
-                    "expected": {
-                        k: r2["diffs"][k]["computed"]
-                        for k in ("axis_length", "iota", "max_elongation", "min_L_grad_B", "r_singularity", "B20_variation")
-                    },
-                }
-            )
+        r2 = out_by_id[rid]["orders"].get("r2", {})
+        golden_cases.append(
+            {
+                "id": rid,
+                "label": f"XGStels #{rid} (nfp={nfp})",
+                "inputs": {
+                    "rc": [1.0, float(row_in["rc1"]), float(row_in["rc2"]), float(row_in["rc3"])],
+                    "zs": [0.0, float(row_in["zs1"]), float(row_in["zs2"]), float(row_in["zs3"])],
+                    "nfp": nfp,
+                    "etabar": float(row_in["etabar"]),
+                    "B2c": float(row_in["B2c"]),
+                    "p2": float(row_in["p2"]),
+                    "I2": 0.0,
+                    "B0": 1.0,
+                },
+                "expected": {
+                    k: r2["diffs"][k]["computed"]
+                    for k in ("axis_length", "iota", "max_elongation", "min_L_grad_B", "r_singularity", "B20_variation")
+                },
+            }
+        )
     golden_obj = {
         "schema_version": 1,
         "generated_utc": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),

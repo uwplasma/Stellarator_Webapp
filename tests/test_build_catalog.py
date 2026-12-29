@@ -148,5 +148,29 @@ class TestBuildCatalog(unittest.TestCase):
                 self.assertEqual(pos_count, 80860)
 
 
+
+    def test_row_chunks_complete_and_bounded(self) -> None:
+        rc = self.meta.get("row_chunks")
+        self.assertIsNotNone(rc, "Missing row_chunks metadata")
+        chunk_dir = OUT_DIR / rc["dir"]
+        self.assertEqual(rc["rows_per_chunk"], 1000)
+        self.assertEqual(rc["row_stride_bytes"], 60)
+        self.assertEqual(rc["chunk_count"], 246)
+        total = 0
+        for cidx in range(rc["chunk_count"]):
+            cpath = chunk_dir / f"chunk_{cidx:03d}.bin"
+            self.assertTrue(cpath.is_file(), f"Missing chunk {cpath.name}")
+            sz = cpath.stat().st_size
+            self.assertLessEqual(sz, 60_000)
+            total += sz
+        self.assertEqual(total, rc["total_bytes"])
+        self.assertEqual(total, EXPECTED_ROW_COUNT * 60)
+
+        sys.path.insert(0, str(ROOT / "scripts"))
+        import build_catalog
+
+        self.assertTrue(build_catalog.catalog_is_complete(OUT_DIR))
+
+
 if __name__ == "__main__":
     unittest.main()
