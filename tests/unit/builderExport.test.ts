@@ -1,3 +1,8 @@
+import {
+  builderSolveInputKey,
+  selectCurrentBuilderResult,
+  type AcceptedWorkerResult,
+} from "../../src/lib/builderWorkerState";
 import { describe, it, expect } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
@@ -207,5 +212,105 @@ describe("NearAxisBuilder export safety and curated XGStels presets", () => {
     );
     expect(tinyMesh.rEval).toBeLessThanOrEqual(0.85 * tinySing + 1e-12);
     expect(tinyMesh.rEval).toBeLessThan(tinySing);
+  });
+});
+
+
+describe("delayed worker race protection", () => {
+  it("hides stale results and blocks export while a delayed worker handles etabar = 0", () => {
+    const validInputs = {
+      nfp: 2,
+      rc1: -0.625766,
+      rc2: 0.088263,
+      rc3: -0.008568,
+      zs1: 0.62834,
+      zs2: -0.072578,
+      zs3: 0.00791,
+      etabar: -0.955723,
+    };
+    const invalidInputs = { ...validInputs, etabar: 0 };
+
+    let latestReqId = 0;
+    const keyById = new Map<number, string>();
+    const pending: Array<{ requestId: number; inputs: typeof validInputs }> = [];
+    let accepted: AcceptedWorkerResult<ReturnType<typeof solveNearAxis>> | null = null;
+
+    function dispatch(inputs: typeof validInputs) {
+      const requestId = ++latestReqId;
+      keyById.set(requestId, builderSolveInputKey(inputs));
+      pending.push({ requestId, inputs });
+      return requestId;
+    }
+
+    function deliver(reqId: number) {
+      const idx = pending.findIndex((item) => item.requestId === reqId);
+      const [job] = pending.splice(idx, 1);
+      const reqKey = keyById.get(job.requestId);
+      keyById.delete(job.requestId);
+      if (job.requestId !== latestReqId || !reqKey) return;
+      try {
+        const input = {
+          rc: [1.0, job.inputs.rc1, job.inputs.rc2, job.inputs.rc3],
+          zs: [0.0, job.inputs.zs1, job.inputs.zs2, job.inputs.zs3],
+          nfp: job.inputs.nfp,
+          etabar: job.inputs.etabar,
+          nphi: 71,
+        };
+        const sol = solveNearAxis(input);
+        if (sol.status !== "ok") {
+          accepted = {
+            key: reqKey,
+            status: "error",
+            solution: null,
+            mesh: null,
+            boozer: null,
+            reason: sol.reason || "Infeasible",
+          };
+          return;
+        }
+        const mesh = buildFluxSurfaceMesh(sol, input, 0.06, 36);
+        accepted = { key: reqKey, status: "ok", solution: sol, mesh, boozer: null, reason: null };
+      } catch (err) {
+        accepted = {
+          key: reqKey,
+          status: "error",
+          solution: null,
+          mesh: null,
+          boozer: null,
+          reason: err instanceof Error ? err.message : "Infeasible",
+        };
+      }
+    }
+
+    const req1 = dispatch(validInputs);
+    deliver(req1);
+    const validKey = builderSolveInputKey(validInputs);
+    const state1 = selectCurrentBuilderResult<ReturnType<typeof solveNearAxis>>(accepted, validKey);
+    expect(state1.isCurrent).toBe(true);
+    expect(state1.solution).not.toBeNull();
+    expect(buildBuilderExportRecord(state1.solution, null, { ...validInputs, B2c: 0, p2: 0 })).not.toBeNull();
+
+    const req2 = dispatch(invalidInputs);
+    const invalidKey = builderSolveInputKey(invalidInputs);
+    const stateBusy = selectCurrentBuilderResult<ReturnType<typeof solveNearAxis>>(accepted, invalidKey);
+    expect(stateBusy.isCurrent).toBe(false);
+    expect(stateBusy.isComputing).toBe(true);
+    expect(stateBusy.solution).toBeNull();
+    expect(stateBusy.mesh).toBeNull();
+    expect(buildBuilderExportRecord(stateBusy.solution, null, { ...invalidInputs, B2c: 0, p2: 0 })).toBeNull();
+
+    deliver(req2);
+    const stateErr = selectCurrentBuilderResult<ReturnType<typeof solveNearAxis>>(accepted, invalidKey);
+    expect(stateErr.isCurrent).toBe(true);
+    expect(stateErr.solution).toBeNull();
+    expect(stateErr.infeasibleReason).toBeTruthy();
+    expect(buildBuilderExportRecord(stateErr.solution, null, { ...invalidInputs, B2c: 0, p2: 0 })).toBeNull();
+
+    const req3 = dispatch(validInputs);
+    const req4 = dispatch(invalidInputs);
+    deliver(req3);
+    expect(selectCurrentBuilderResult<ReturnType<typeof solveNearAxis>>(accepted, invalidKey).solution).toBeNull();
+    deliver(req4);
+    expect(selectCurrentBuilderResult<ReturnType<typeof solveNearAxis>>(accepted, invalidKey).solution).toBeNull();
   });
 });

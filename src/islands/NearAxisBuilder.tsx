@@ -7,7 +7,11 @@ import {
   rowsToCsv,
   triggerTextDownload,
 } from "../lib/exportFormats";
-import type { BoozerHeatmap, FluxSurfaceMesh } from "../lib/nearAxisMath";
+import {
+  builderSolveInputKey,
+  selectCurrentBuilderResult,
+  type AcceptedWorkerResult,
+} from "../lib/builderWorkerState";
 import DiagnosticChart from "./DiagnosticChart";
 import FluxSurface3D from "./FluxSurface3D";
 
@@ -230,11 +234,9 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
   );
   const [catalogModified, setCatalogModified] = useState(false);
 
-  const [solution, setSolution] = useState<BuilderSolution | null>(null);
-  const [mesh, setMesh] = useState<FluxSurfaceMesh | null>(null);
-  const [boozer, setBoozer] = useState<BoozerHeatmap | null>(null);
+  const [accepted, setAccepted] = useState<AcceptedWorkerResult<BuilderSolution> | null>(null);
   const [runtimeMs, setRuntimeMs] = useState(0);
-  const [infeasibleReason, setInfeasibleReason] = useState<string | null>(null);
+  const reqKeyByIdRef = useRef<Map<number, string>>(new Map());
 
   const workerRef = useRef<Worker | null>(null);
   const reqIdRef = useRef(0);
@@ -303,22 +305,51 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
     workerRef.current = w;
     w.onmessage = (ev: MessageEvent) => {
       const msg = ev.data;
-      if (msg.requestId !== reqIdRef.current) return;
+      const reqKey = reqKeyByIdRef.current.get(msg.requestId);
+      reqKeyByIdRef.current.delete(msg.requestId);
+      if (msg.requestId !== reqIdRef.current || !reqKey) return;
       setRuntimeMs(msg.runtimeMs ?? 0);
       if (msg.status === "ok") {
-        setInfeasibleReason(null);
-        setSolution(msg.solution);
-        setMesh(msg.mesh);
-        setBoozer(msg.boozer);
+        setAccepted({
+          key: reqKey,
+          status: "ok",
+          solution: msg.solution,
+          mesh: msg.mesh,
+          boozer: msg.boozer ?? null,
+          reason: null,
+        });
       } else {
-        setSolution(null);
-        setMesh(null);
-        setBoozer(null);
-        setInfeasibleReason(msg.reason || "Parameters produced an infeasible near-axis geometry.");
+        setAccepted({
+          key: reqKey,
+          status: "error",
+          solution: null,
+          mesh: null,
+          boozer: null,
+          reason: msg.reason || "Parameters produced an infeasible near-axis geometry.",
+        });
       }
     };
     return () => w.terminate();
   }, []);
+
+  const currentSolveKey = builderSolveInputKey({
+    nfp,
+    rc1,
+    rc2,
+    rc3,
+    zs1,
+    zs2,
+    zs3,
+    etabar,
+  });
+  const {
+    isCurrent,
+    isComputing,
+    solution,
+    mesh,
+    boozer,
+    infeasibleReason,
+  } = selectCurrentBuilderResult(accepted, currentSolveKey);
 
   const activeCatalog = loadedCatalogRow && !catalogModified ? loadedCatalogRow : null;
   const maxRadius = activeCatalog
@@ -330,6 +361,7 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
   useEffect(() => {
     if (!workerRef.current) return;
     const reqId = ++reqIdRef.current;
+    reqKeyByIdRef.current.set(reqId, currentSolveKey);
     workerRef.current.postMessage({
       requestId: reqId,
       input: {
@@ -343,7 +375,7 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
       maxRadiusOverride: activeCatalog ? 0.85 * activeCatalog.r_singularity : undefined,
       includeBoozer: true,
     });
-  }, [nfp, rc1, rc2, rc3, zs1, zs2, zs3, etabar, displayRadius, activeCatalog]);
+  }, [nfp, rc1, rc2, rc3, zs1, zs2, zs3, etabar, displayRadius, activeCatalog, currentSolveKey]);
 
   // Render 1st-order Boozer |B|(theta_B, varphi) heatmap canvas, or clear stale pixels on error.
   useEffect(() => {
@@ -390,7 +422,7 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
     B2c,
     p2,
   });
-  const canExport = exportRecord !== null && !infeasibleReason;
+  const canExport = isCurrent && exportRecord !== null && !infeasibleReason;
 
   const renderControl = (
     id: string,
@@ -618,6 +650,11 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
         </aside>
 
         <div style={{ display: "flex", flexDirection: "column", gap: "1rem", minWidth: 0 }}>
+          {isComputing && (
+            <div className="panel" role="status" aria-live="polite" style={{ marginTop: "0.75rem" }}>
+              Updating 1st-order solution for current inputs. Exports are disabled until computation finishes.
+            </div>
+          )}
           {infeasibleReason && (
             <div className="alert-banner">
               Infeasible geometry: {infeasibleReason} Results cleared and exports disabled until inputs are valid.
