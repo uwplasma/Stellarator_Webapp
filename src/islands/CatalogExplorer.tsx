@@ -459,7 +459,7 @@ export default function CatalogExplorer({ baseUrl }: CatalogExplorerProps) {
         </div>
       ) : (
         <div className="panel-split">
-          <aside className="card" aria-label="Catalog filters">
+          <aside className="studio-rail" aria-label="Catalog filters">
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.65rem" }}>
               <strong>Filters</strong>
               <button type="button" className="btn btn-sm" onClick={resetFilters}>

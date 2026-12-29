@@ -1,94 +1,145 @@
 ---
-import { getEntry, render } from "astro:content";
+import { getCollection, getEntry, render } from "astro:content";
 import BaseLayout from "../layouts/BaseLayout.astro";
+import HeroStellarator3D from "../islands/HeroStellarator3D";
 
 const entry = await getEntry("pages", "home");
 if (!entry) throw new Error("Missing content/pages/home.md");
 const { Content } = await render(entry);
+
+const codeEntries = (await getCollection("codes")).sort((a, b) => a.data.order - b.data.order);
 
 const base = import.meta.env.BASE_URL.endsWith("/")
   ? import.meta.env.BASE_URL
   : `${import.meta.env.BASE_URL}/`;
 ---
 
-<BaseLayout title="Home" description={entry.data.subtitle}>
-  <section class="hero">
-    <div>
-      <h1>UWPlasma Stellarator Portal</h1>
-      <p>{entry.data.subtitle}</p>
-      <div class="btn-row">
-        <a class="btn btn-primary" href={`${base}nearax/`}>NEARAX QA / QH / QI DB</a>
-        <a class="btn btn-accent" href={`${base}explore/`}>Live Near-Axis Builder</a>
-        <a class="btn" href={`${base}coils/`}>Live Coil Solver</a>
-        <a class="btn" href={`${base}catalog/`}>XGStels 245k Catalog</a>
+<BaseLayout title="UWPlasma Stellarator Portal" description={entry.data.subtitle} fullBleed>
+  <section class="band band-white" style="padding-top: 2rem; padding-bottom: 3.5rem;">
+    <div class="band-inner">
+      <div class="editorial-hero">
+        <div>
+          <p class="page-kicker">University of Wisconsin-Madison · Plasma Physics</p>
+          <h1>Three-dimensional magnetic fields for steady-state fusion.</h1>
+          <p class="editorial-hero-lead">
+            Explore curated quasisymmetric and smooth quasi-isodynamic stellarators, solve 1st- and 2nd-order near-axis equilibria in real time, and optimize modular filament and winding-surface coils directly in your browser.
+          </p>
+          <div class="hero-actions">
+            <a class="editorial-cta" href={`${base}nearax/`}>Explore configurations &rarr;</a>
+            <a class="editorial-link" href={`${base}explore/`}>Launch live solver</a>
+          </div>
+          <div class="hero-ledger">
+            <div>
+              <div class="ledger-value">245,028</div>
+              <div class="ledger-label">XGStels equilibria (nfp 1..6)</div>
+            </div>
+            <div>
+              <div class="ledger-value">20</div>
+              <div class="ledger-label">NEARAX QA, QH, smooth QI cases</div>
+            </div>
+            <div>
+              <div class="ledger-value">&lt; 20 ms</div>
+              <div class="ledger-label">Client-side Float64 near-axis solve</div>
+            </div>
+          </div>
+        </div>
+        <div>
+          <HeroStellarator3D client:load baseUrl={base} />
+        </div>
       </div>
     </div>
-    <div>
-      <img
-        class="hero-img"
-        src={`${base}images/uwplasma-stellarator.png`}
-        alt="Three-dimensional first-order near-axis stellarator flux surface from the XGStels catalog, colored by magnetic field strength"
-        width="640"
-        height="400"
-        loading="eager"
-      />
+  </section>
+
+  <section class="band band-stone">
+    <div class="band-inner">
+      <p class="page-kicker">Interactive Research Workbench</p>
+      <h2 style="margin: 0 0 2rem; font-size: clamp(1.65rem, 2.6vw, 2.15rem);">
+        From near-axis equilibria to modular coil sets
+      </h2>
+
+      <div class="feature-list">
+        <div class="feature-row">
+          <h3>Near-Axis Database</h3>
+          <p>
+            Twenty curated QA, QH, and smooth QI configurations generated with NEARAX across field periods nfp = 1..5 and expansion orders r1, r2, and r3. Inspect 3D VMEC surfaces, Boozer |B| contours, magnetic well, elongation, and L_grad_B with one-click VMEC and VMEX exports.
+          </p>
+          <a class="editorial-link" href={`${base}nearax/`}>Open database &rarr;</a>
+        </div>
+
+        <div class="feature-row">
+          <h3>Live Near-Axis Builder</h3>
+          <p>
+            Adjust magnetic axis harmonics, B2c, pressure p2, and plasma minor radius to solve 1st- and 2nd-order (r1/r2) Qsc and smooth Qic periodic equations directly in Float64 TypeScript. Inspect B20 uniformity, r_sing, and magnetic well, with one-click VMEC, VMEX (r3), and NEARAX script export.
+          </p>
+          <a class="editorial-link" href={`${base}explore/`}>Launch builder &rarr;</a>
+        </div>
+
+        <div class="feature-row">
+          <h3>Modular Plasma-Coil Solver</h3>
+          <p>
+            Optimize modular Fourier filament coils directly against the NEARAX on-axis external field jet (B_ext, grad B_ext) via L-BFGS with curvature and clearance regularization, or compute winding-surface current-potential coils (REGCOIL), and export coils.* with NEARAX, ESSOS, and VMEX scripts.
+          </p>
+          <a class="editorial-link" href={`${base}coils/`}>Design coils &rarr;</a>
+        </div>
+
+        <div class="feature-row">
+          <h3>XGStels 245k Archive</h3>
+          <p>
+            Filter 245,028 quasisymmetric near-axis configurations across all six field periods in client-side typed arrays. Plot signed or absolute rotational transform, compute exact 2D Pareto frontiers, inspect 3D surfaces, and export reproducible datasets.
+          </p>
+          <a class="editorial-link" href={`${base}catalog/`}>Search archive &rarr;</a>
+        </div>
+      </div>
     </div>
   </section>
 
-  <section class="grid-4" style="margin-bottom: 1.75rem;">
-    <div class="stat-card">
-      <div class="stat-label">XGStels Catalog</div>
-      <div class="stat-value">245,028</div>
-    </div>
-    <div class="stat-card">
-      <div class="stat-label">NEARAX QA / QH / QI</div>
-      <div class="stat-value">20 (nfp 1..5)</div>
-    </div>
-    <div class="stat-card">
-      <div class="stat-label">Browser Physics</div>
-      <div class="stat-value">QS, QI &amp; Coils</div>
-    </div>
-    <div class="stat-card">
-      <div class="stat-label">Open-Source Codes</div>
-      <div class="stat-value">11 in JAX</div>
+  <section class="band band-white">
+    <div class="band-inner">
+      <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 1rem; margin-bottom: 1.75rem;">
+        <div>
+          <p class="page-kicker">Open-Source Software</p>
+          <h2 style="margin: 0; font-size: clamp(1.65rem, 2.6vw, 2.15rem);">
+            UWPlasma differentiable JAX ecosystem
+          </h2>
+        </div>
+        <a class="editorial-link" href={`${base}codes/`}>Full software index &rarr;</a>
+      </div>
+
+      <div class="table-wrap">
+        <table class="index-list">
+          <thead>
+            <tr>
+              <th>Package</th>
+              <th>Domain</th>
+              <th>Description</th>
+              <th>Repository</th>
+            </tr>
+          </thead>
+          <tbody>
+            {codeEntries.map((c) => (
+              <tr>
+                <td class="index-name">{c.data.name}</td>
+                <td class="index-cat">{c.data.category}</td>
+                <td style="color: var(--ink-secondary); white-space: normal; max-width: 56ch;">
+                  {c.data.summary}
+                </td>
+                <td style="white-space: nowrap;">
+                  <a href={c.data.repo} target="_blank" rel="noopener noreferrer">
+                    GitHub &rarr;
+                  </a>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   </section>
 
-  <div class="grid-2" style="margin-bottom: 1.75rem;">
-    <article class="card">
-      <h2>General Near-Axis Database (QA, QH, Smooth QI)</h2>
-      <p>
-        Browse curated NEARAX configurations across field periods nfp = 1..5 and expansion orders r1, r2, and r3. Inspect 3D surfaces, Boozer |B| contours, magnetic well, elongation, and L_grad_B, with 1-click VMEC input and VMEX script exports.
-      </p>
-      <a class="btn btn-primary" href={`${base}nearax/`}>Open NEARAX Database</a>
-    </article>
-
-    <article class="card">
-      <h2>Live Near-Axis Builder (QS &amp; Smooth QI)</h2>
-      <p>
-        Adjust axis harmonics, field modulation, and plasma minor radius to solve 1st-order Qsc and smooth Qic equilibria in under 20 ms directly in TypeScript. Export runnable VMEC, VMEX, and NEARAX code or pass the surface to the coil solver.
-      </p>
-      <a class="btn btn-accent" href={`${base}explore/`}>Open Near-Axis Builder</a>
-    </article>
-
-    <article class="card">
-      <h2>Live Plasma-Coil Solver (REGCOIL)</h2>
-      <p>
-        Compute modular stellarator coils directly in the browser via a regularized winding-surface current-potential least-squares solve and closed Marching Squares contour extraction. Inspect discrete Biot-Savart B.n/|B| error and export coils.* plus ESSOS/VMEX scripts.
-      </p>
-      <a class="btn btn-primary" href={`${base}coils/`}>Open Coil Solver</a>
-    </article>
-
-    <article class="card">
-      <h2>XGStels 245,028 Stellarator Catalog</h2>
-      <p>
-        Filter 245,028 quasisymmetric near-axis configurations across all six field periods. Compare signed or absolute rotational transform, inspect exact Pareto tradeoffs, view 3D flux surfaces, and download runnable NEARAX scripts or data tables.
-      </p>
-      <a class="btn" href={`${base}catalog/`}>Open XGStels Catalog</a>
-    </article>
-  </div>
-
-  <article class="card prose narrow">
-    <Content />
-  </article>
+  <section class="band band-stone">
+    <div class="band-inner-narrow prose">
+      <p class="page-kicker">Background</p>
+      <Content />
+    </div>
+  </section>
 </BaseLayout>

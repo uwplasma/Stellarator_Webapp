@@ -6,16 +6,15 @@ const baseUrl = import.meta.env.BASE_URL;
 ---
 
 <BaseLayout
-  title="Stellarator Catalog (245,028)"
+  title="XGStels Archive (245,028)"
   description="Filter, plot, inspect in 3D, and export 245,028 XGStels near-axis quasisymmetric stellarator configurations in your browser."
 >
-  <div style="margin-bottom: 1rem;">
-    <h1 style="margin: 0 0 0.25rem; font-size: 1.7rem;">
-      XGStels Stellarator Catalog
-    </h1>
-    <p style="margin: 0; color: var(--ink-muted);">
-      Search 245,028 near-axis quasisymmetric configurations across nfp = 1..6 with signed and magnitude iota filtering, exact Pareto frontiers, and 3D inspection.
+  <header class="page-header">
+    <p class="page-kicker">245,028 Near-Axis Equilibria</p>
+    <h1 class="page-title">XGStels Stellarator Archive</h1>
+    <p class="page-lead">
+      Search 245,028 quasisymmetric near-axis configurations across nfp = 1..6 with signed and magnitude rotational transform filtering, exact 2D Pareto frontiers, and interactive 3D inspection.
     </p>
-  </div>
+  </header>
   <CatalogExplorer client:load baseUrl={baseUrl} />
 </BaseLayout>

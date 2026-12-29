@@ -318,8 +318,8 @@ export default function NearaxDatabase({ baseUrl }: NearaxDatabaseProps) {
 
       {selected && (
         <div className="panel-split">
-          <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
-            <div className="card">
+          <aside className="studio-rail">
+            <div className="card" style={{ paddingTop: 0 }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: "0.5rem" }}>
                 <h2 style={{ margin: "0 0 0.25rem", fontSize: "1.12rem" }}>{selected.name}</h2>
                 <span className="mono" style={{ fontSize: "0.78rem", color: "var(--accent)" }}>
@@ -396,7 +396,7 @@ export default function NearaxDatabase({ baseUrl }: NearaxDatabaseProps) {
                 }
               />
             </div>
-          </div>
+          </aside>
 
           <div style={{ display: "flex", flexDirection: "column", gap: "1rem", minWidth: 0 }}>
             <div className="grid-4">
@@ -458,7 +458,7 @@ export default function NearaxDatabase({ baseUrl }: NearaxDatabaseProps) {
             <div className="card">
               <FluxSurface3D
                 mesh={mesh}
-                height={420}
+                height={500}
                 title={`${selected.name} — ${selected.order.toUpperCase()} VMEC Surface (${selected.vmec_boundary.modes.length} Fourier modes)`}
               />
             </div>

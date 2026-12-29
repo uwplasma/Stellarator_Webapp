@@ -43,17 +43,17 @@ export default function BoozerContourCanvas({
     canvas.width = W;
     canvas.height = H;
 
-    const padL = 34;
-    const padR = 12;
-    const padT = 10;
-    const padB = 24;
+    const padL = 32;
+    const padR = 10;
+    const padT = 8;
+    const padB = 22;
     const plotW = W - padL - padR;
     const plotH = H - padT - padB;
 
-    ctx.fillStyle = "#0b1220";
+    // Clean warm paper background matching editorial layout
+    ctx.fillStyle = "#faf9f6";
     ctx.fillRect(0, 0, W, H);
 
-    // Draw pixel heatmap into offscreen canvas then scale smoothly
     const off = document.createElement("canvas");
     off.width = heatmap.nPhi;
     off.height = heatmap.nTheta;
@@ -63,7 +63,7 @@ export default function BoozerContourCanvas({
     const img = offCtx.createImageData(heatmap.nPhi, heatmap.nTheta);
     const span = Math.max(1e-6, heatmap.bMax - heatmap.bMin);
     for (let it = 0; it < heatmap.nTheta; it++) {
-      const yRow = heatmap.nTheta - 1 - it; // theta = 0 at bottom
+      const yRow = heatmap.nTheta - 1 - it;
       for (let ip = 0; ip < heatmap.nPhi; ip++) {
         const val = heatmap.values[it * heatmap.nPhi + ip];
         const [r, g, b] = viridisRgb((val - heatmap.bMin) / span);
@@ -78,10 +78,10 @@ export default function BoozerContourCanvas({
     ctx.imageSmoothingEnabled = true;
     ctx.drawImage(off, padL, padT, plotW, plotH);
 
-    // Draw crisp iso-|B| contour lines via marching segments
+    // Crisp iso-|B| contour lines
     const nLevels = 9;
-    ctx.strokeStyle = "rgba(15, 23, 42, 0.58)";
-    ctx.lineWidth = 0.9;
+    ctx.strokeStyle = "rgba(15, 23, 42, 0.52)";
+    ctx.lineWidth = 0.85;
     const nP = heatmap.nPhi;
     const nT = heatmap.nTheta;
     const dx = plotW / nP;
@@ -119,10 +119,9 @@ export default function BoozerContourCanvas({
       ctx.stroke();
     }
 
-    // Optional field-line trajectory overlay (slope = iota)
     if (iota !== undefined && Number.isFinite(iota)) {
       const period = (2 * Math.PI) / nfp;
-      ctx.strokeStyle = "rgba(255, 255, 255, 0.85)";
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.9)";
       ctx.setLineDash([4, 3]);
       ctx.lineWidth = 1.2;
       ctx.beginPath();
@@ -147,17 +146,16 @@ export default function BoozerContourCanvas({
       ctx.setLineDash([]);
     }
 
-    // Axes frame and labels
-    ctx.strokeStyle = "#475569";
+    ctx.strokeStyle = "#b8b4a8";
     ctx.lineWidth = 1;
     ctx.strokeRect(padL, padT, plotW, plotH);
 
-    ctx.fillStyle = "#cbd5e1";
+    ctx.fillStyle = "#3b414c";
     ctx.font = "10px ui-monospace, monospace";
     ctx.textAlign = "center";
-    ctx.fillText("0", padL, H - 8);
-    ctx.fillText(`pi/${nfp}`, padL + plotW * 0.5, H - 8);
-    ctx.fillText(`2pi/${nfp}`, padL + plotW - 10, H - 8);
+    ctx.fillText("0", padL, H - 6);
+    ctx.fillText(`pi/${nfp}`, padL + plotW * 0.5, H - 6);
+    ctx.fillText(`2pi/${nfp}`, padL + plotW - 10, H - 6);
     ctx.textAlign = "right";
     ctx.fillText("2pi", padL - 4, padT + 9);
     ctx.fillText("pi", padL - 4, padT + plotH * 0.5 + 3);
@@ -168,7 +166,7 @@ export default function BoozerContourCanvas({
     <div>
       <canvas
         ref={canvasRef}
-        style={{ width: "100%", height, display: "block", borderRadius: 6 }}
+        style={{ width: "100%", height, display: "block", borderRadius: 2 }}
         aria-label="Boozer magnetic field strength contours over one field period"
       />
       {heatmap && (
@@ -187,7 +185,7 @@ export default function BoozerContourCanvas({
         </div>
       )}
       {caption && (
-        <p style={{ margin: "0.25rem 0 0", fontSize: "0.76rem", color: "var(--ink-muted)" }}>
+        <p style={{ margin: "0.25rem 0 0", fontSize: "0.78rem", color: "var(--ink-muted)" }}>
           {caption}
         </p>
       )}

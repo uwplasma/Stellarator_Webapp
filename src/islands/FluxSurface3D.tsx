@@ -19,6 +19,8 @@ interface FluxSurface3DProps {
   windingBoundary?: VmecBoundaryData | null;
   windingNfp?: number;
   bnOverlay?: BnOverlayData | null;
+  canvasBg?: "light" | "white";
+  minimal?: boolean;
 }
 
 /** Viridis-inspired RGB colormap for |B| scalar values in [0, 1]. */
@@ -41,28 +43,32 @@ function divergingBnColor(normVal: number): [number, number, number] {
   const x = Math.max(-1, Math.min(1, normVal));
   if (x < 0) {
     const u = -x;
-    return [0.95 - 0.8 * u, 0.96 - 0.55 * u, 0.98 - 0.1 * u];
+    return [0.95 - 0.78 * u, 0.96 - 0.56 * u, 0.98 - 0.16 * u];
   }
   const u = x;
-  return [0.95 - 0.05 * u, 0.96 - 0.76 * u, 0.98 - 0.8 * u];
+  return [0.95 - 0.12 * u, 0.96 - 0.78 * u, 0.98 - 0.8 * u];
 }
 
-const COIL_PALETTE = [0xf59e0b, 0x38bdf8, 0xfb7185, 0x34d399, 0xa78bfa, 0xfbbf24, 0x60a5fa, 0xf472b6];
+const COIL_PALETTE_LIGHT = [0xb45309, 0x1d4ed8, 0x9b1c2c, 0x0f766e, 0x475569, 0x92400e, 0x1e3a8a, 0x7c2d12];
+const COIL_PALETTE_DARK = [0xf59e0b, 0x38bdf8, 0xfb7185, 0x34d399, 0xa78bfa, 0xfbbf24, 0x60a5fa, 0xf472b6];
 
 export default function FluxSurface3D({
   mesh,
-  height = 380,
-  title = "3D Flux Surface colored by |B|",
+  height = 460,
+  title = "3D Flux Surface",
   coils = null,
   windingBoundary = null,
   windingNfp = 2,
   bnOverlay = null,
+  canvasBg = "light",
+  minimal = false,
 }: FluxSurface3DProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [wireframe, setWireframe] = useState(false);
   const [showAxis, setShowAxis] = useState(true);
   const [showCoils, setShowCoils] = useState(true);
   const [showWinding, setShowWinding] = useState(false);
+  const [darkCanvas, setDarkCanvas] = useState(false);
   const [colorMode, setColorMode] = useState<"bmag" | "bn">("bmag");
   const [autoRotate, setAutoRotate] = useState(false);
   const [webglError, setWebglError] = useState<string | null>(null);
@@ -71,15 +77,22 @@ export default function FluxSurface3D({
   const hasBn = Boolean(bnOverlay && bnOverlay.values.length > 0);
   const effectiveColorMode = colorMode === "bn" && hasBn ? "bn" : "bmag";
 
+  const userZoomedRef = useRef(false);
   const stateRef = useRef({
-    theta: 0.7,
-    phi: 0.52,
-    radius: hasCoils ? 3.5 : 3.1,
+    theta: 0.72,
+    phi: 0.48,
+    radius: hasCoils ? (minimal ? 4.05 : 3.9) : 3.05,
     dragging: false,
     lastX: 0,
     lastY: 0,
     autoRotate: false,
   });
+
+  useEffect(() => {
+    if (!userZoomedRef.current) {
+      stateRef.current.radius = hasCoils ? (minimal ? 4.05 : 3.9) : 3.05;
+    }
+  }, [hasCoils, minimal]);
 
   useEffect(() => {
     const reduced =
@@ -108,10 +121,11 @@ export default function FluxSurface3D({
     }
 
     setWebglError(null);
-    const width = container.clientWidth || 560;
+    const width = container.clientWidth || 640;
     renderer.setSize(width, height);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    renderer.setClearColor(0x0b1220, 1);
+    const clearHex = darkCanvas ? 0x132030 : canvasBg === "white" ? 0xffffff : 0xfaf9f6;
+    renderer.setClearColor(clearHex, 1);
 
     const dom = renderer.domElement;
     dom.style.touchAction = "none";
@@ -120,16 +134,20 @@ export default function FluxSurface3D({
     container.appendChild(dom);
 
     const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(42, width / height, 0.05, 50);
+    const camera = new THREE.PerspectiveCamera(40, width / height, 0.05, 50);
 
-    const amb = new THREE.AmbientLight(0xffffff, 0.7);
-    scene.add(amb);
-    const dir1 = new THREE.DirectionalLight(0xffffff, 0.8);
-    dir1.position.set(4, 5, 6);
-    scene.add(dir1);
-    const dir2 = new THREE.DirectionalLight(0x93c5fd, 0.35);
-    dir2.position.set(-4, -3, -4);
-    scene.add(dir2);
+    // Balanced studio lighting for crisp 3D depth on light editorial paper
+    const hemi = new THREE.HemisphereLight(0xffffff, darkCanvas ? 0x1e293b : 0xd8d4c8, darkCanvas ? 0.72 : 0.92);
+    scene.add(hemi);
+    const keyLight = new THREE.DirectionalLight(0xfffaf0, 0.95);
+    keyLight.position.set(4.5, 6, 5.5);
+    scene.add(keyLight);
+    const fillLight = new THREE.DirectionalLight(0xdbeafe, 0.42);
+    fillLight.position.set(-4.5, 1.5, -3.5);
+    scene.add(fillLight);
+    const rimLight = new THREE.DirectionalLight(0xffffff, 0.3);
+    rimLight.position.set(0, -5, -4);
+    scene.add(rimLight);
 
     const geom = new THREE.BufferGeometry();
     geom.setAttribute("position", new THREE.BufferAttribute(mesh.positions, 3));
@@ -170,8 +188,8 @@ export default function FluxSurface3D({
 
     const mat = new THREE.MeshStandardMaterial({
       vertexColors: true,
-      roughness: 0.42,
-      metalness: 0.08,
+      roughness: 0.38,
+      metalness: 0.06,
       wireframe,
       side: THREE.DoubleSide,
     });
@@ -182,10 +200,10 @@ export default function FluxSurface3D({
     const extraGeoms: THREE.BufferGeometry[] = [geom];
     const extraMats: THREE.Material[] = [mat];
 
-    if (showAxis) {
+    if (showAxis && !minimal) {
       const axGeom = new THREE.BufferGeometry();
       axGeom.setAttribute("position", new THREE.BufferAttribute(mesh.axisPositions, 3));
-      const axMat = new THREE.LineBasicMaterial({ color: 0xf8fafc });
+      const axMat = new THREE.LineBasicMaterial({ color: darkCanvas ? 0xf8fafc : 0x1e293b });
       const axLine = new THREE.Line(axGeom, axMat);
       axLine.rotation.x = -Math.PI / 2;
       scene.add(axLine);
@@ -194,8 +212,9 @@ export default function FluxSurface3D({
     }
 
     if (showCoils && coils && coils.length > 0) {
+      const palette = darkCanvas ? COIL_PALETTE_DARK : COIL_PALETTE_LIGHT;
       const matCache = new Map<number, THREE.MeshStandardMaterial>();
-      const tubeRadius = Math.max(0.01, Math.min(0.022, 0.016));
+      const tubeRadius = 0.015;
       for (const coil of coils) {
         const n = coil.points.length / 3;
         const pts: THREE.Vector3[] = [];
@@ -203,14 +222,14 @@ export default function FluxSurface3D({
           pts.push(new THREE.Vector3(coil.points[i * 3], coil.points[i * 3 + 1], coil.points[i * 3 + 2]));
         }
         const curve = new THREE.CatmullRomCurve3(pts, true, "centripetal");
-        const tubeGeom = new THREE.TubeGeometry(curve, n, tubeRadius, 7, true);
-        const colorHex = COIL_PALETTE[coil.baseIndex % COIL_PALETTE.length];
+        const tubeGeom = new THREE.TubeGeometry(curve, n, tubeRadius, 8, true);
+        const colorHex = palette[coil.baseIndex % palette.length];
         let cMat = matCache.get(colorHex);
         if (!cMat) {
           cMat = new THREE.MeshStandardMaterial({
             color: colorHex,
-            roughness: 0.32,
-            metalness: 0.45,
+            roughness: 0.34,
+            metalness: 0.42,
           });
           matCache.set(colorHex, cMat);
           extraMats.push(cMat);
@@ -228,10 +247,10 @@ export default function FluxSurface3D({
       wGeom.setAttribute("position", new THREE.BufferAttribute(wMeshData.positions, 3));
       wGeom.setIndex(new THREE.BufferAttribute(wMeshData.indices, 1));
       const wMat = new THREE.MeshBasicMaterial({
-        color: 0x94a3b8,
+        color: darkCanvas ? 0x94a3b8 : 0x64748b,
         wireframe: true,
         transparent: true,
-        opacity: 0.22,
+        opacity: 0.2,
       });
       const wMesh = new THREE.Mesh(wGeom, wMat);
       wMesh.rotation.x = -Math.PI / 2;
@@ -278,6 +297,7 @@ export default function FluxSurface3D({
     const onWheel = (e: WheelEvent) => {
       if (!e.shiftKey && !e.ctrlKey && !e.metaKey) return;
       e.preventDefault();
+      userZoomedRef.current = true;
       stateRef.current.radius = Math.max(1.4, Math.min(8.5, stateRef.current.radius + e.deltaY * 0.002));
       updateCamera();
     };
@@ -290,7 +310,7 @@ export default function FluxSurface3D({
 
     const onResize = () => {
       if (!container) return;
-      const w = container.clientWidth || 560;
+      const w = container.clientWidth || 640;
       camera.aspect = w / height;
       camera.updateProjectionMatrix();
       renderer.setSize(w, height);
@@ -301,7 +321,7 @@ export default function FluxSurface3D({
     const animate = () => {
       rafId = requestAnimationFrame(animate);
       if (stateRef.current.autoRotate && !stateRef.current.dragging) {
-        stateRef.current.theta += 0.0045;
+        stateRef.current.theta += 0.004;
         updateCamera();
       }
       renderer.render(scene, camera);
@@ -320,7 +340,22 @@ export default function FluxSurface3D({
       for (const m of extraMats) m.dispose();
       renderer.dispose();
     };
-  }, [mesh, height, wireframe, showAxis, showCoils, showWinding, coils, windingBoundary, windingNfp, effectiveColorMode, bnOverlay]);
+  }, [
+    mesh,
+    height,
+    wireframe,
+    showAxis,
+    showCoils,
+    showWinding,
+    coils,
+    windingBoundary,
+    windingNfp,
+    effectiveColorMode,
+    bnOverlay,
+    darkCanvas,
+    canvasBg,
+    minimal,
+  ]);
 
   const handleKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const s = stateRef.current;
@@ -337,98 +372,122 @@ export default function FluxSurface3D({
       s.phi = Math.max(-1.45, s.phi - 0.1);
       e.preventDefault();
     } else if (e.key === "+" || e.key === "=") {
+      userZoomedRef.current = true;
       s.radius = Math.max(1.4, s.radius - 0.25);
       e.preventDefault();
     } else if (e.key === "-") {
+      userZoomedRef.current = true;
       s.radius = Math.min(8.5, s.radius + 0.25);
       e.preventDefault();
     }
   };
 
+  const bgCss = darkCanvas ? "#132030" : canvasBg === "white" ? "#ffffff" : "#faf9f6";
+
   return (
     <div>
-      <div
-        style={{
-          display: "flex",
-          flexWrap: "wrap",
-          justifyContent: "space-between",
-          alignItems: "center",
-          gap: "0.5rem",
-          marginBottom: "0.5rem",
-        }}
-      >
-        <strong style={{ fontSize: "0.95rem" }}>{title}</strong>
-        <div className="btn-row">
-          {hasCoils && (
-            <button
-              type="button"
-              className={`btn btn-sm ${showCoils ? "btn-active" : ""}`}
-              onClick={() => setShowCoils((v) => !v)}
-            >
-              {showCoils ? "Hide Coils" : "Show Coils"}
-            </button>
-          )}
-          {windingBoundary && (
-            <button
-              type="button"
-              className={`btn btn-sm ${showWinding ? "btn-active" : ""}`}
-              onClick={() => setShowWinding((v) => !v)}
-            >
-              {showWinding ? "Hide Winding" : "Winding Surface"}
-            </button>
-          )}
-          {hasBn && (
-            <button
-              type="button"
-              className={`btn btn-sm ${effectiveColorMode === "bn" ? "btn-active" : ""}`}
-              onClick={() => setColorMode((m) => (m === "bmag" ? "bn" : "bmag"))}
-            >
-              {effectiveColorMode === "bn" ? "Color: B.n / |B|" : "Color: |B|"}
-            </button>
-          )}
-          <button
-            type="button"
-            className={`btn btn-sm ${wireframe ? "btn-active" : ""}`}
-            onClick={() => setWireframe((v) => !v)}
-          >
-            Wireframe
-          </button>
-          <button
-            type="button"
-            className={`btn btn-sm ${showAxis ? "btn-active" : ""}`}
-            onClick={() => setShowAxis((v) => !v)}
-          >
-            Axis
-          </button>
-          <button
-            type="button"
-            className={`btn btn-sm ${autoRotate ? "btn-active" : ""}`}
-            onClick={() => setAutoRotate((v) => !v)}
-          >
-            {autoRotate ? "Pause" : "Rotate"}
-          </button>
-          <button
-            type="button"
-            className="btn btn-sm"
-            onClick={() => {
-              stateRef.current.radius = Math.max(1.4, stateRef.current.radius - 0.35);
+      {!minimal && (
+        <div
+          style={{
+            display: "flex",
+            flexWrap: "wrap",
+            justifyContent: "space-between",
+            alignItems: "center",
+            gap: "0.5rem",
+            marginBottom: "0.65rem",
+          }}
+        >
+          <span
+            style={{
+              fontFamily: "var(--serif)",
+              fontSize: "1.08rem",
+              fontWeight: 500,
+              color: "var(--ink)",
             }}
-            aria-label="Zoom in"
           >
-            +
-          </button>
-          <button
-            type="button"
-            className="btn btn-sm"
-            onClick={() => {
-              stateRef.current.radius = Math.min(8.5, stateRef.current.radius + 0.35);
-            }}
-            aria-label="Zoom out"
-          >
-            -
-          </button>
+            {title}
+          </span>
+          <div className="btn-row">
+            {hasCoils && (
+              <button
+                type="button"
+                className={`btn btn-sm ${showCoils ? "btn-active" : ""}`}
+                onClick={() => setShowCoils((v) => !v)}
+              >
+                {showCoils ? "Coils" : "Show Coils"}
+              </button>
+            )}
+            {windingBoundary && (
+              <button
+                type="button"
+                className={`btn btn-sm ${showWinding ? "btn-active" : ""}`}
+                onClick={() => setShowWinding((v) => !v)}
+              >
+                Winding
+              </button>
+            )}
+            {hasBn && (
+              <button
+                type="button"
+                className={`btn btn-sm ${effectiveColorMode === "bn" ? "btn-active" : ""}`}
+                onClick={() => setColorMode((m) => (m === "bmag" ? "bn" : "bmag"))}
+              >
+                {effectiveColorMode === "bn" ? "B.n / |B|" : "|B|"}
+              </button>
+            )}
+            <button
+              type="button"
+              className={`btn btn-sm ${wireframe ? "btn-active" : ""}`}
+              onClick={() => setWireframe((v) => !v)}
+            >
+              Mesh
+            </button>
+            <button
+              type="button"
+              className={`btn btn-sm ${showAxis ? "btn-active" : ""}`}
+              onClick={() => setShowAxis((v) => !v)}
+            >
+              Axis
+            </button>
+            <button
+              type="button"
+              className={`btn btn-sm ${darkCanvas ? "btn-active" : ""}`}
+              onClick={() => setDarkCanvas((v) => !v)}
+            >
+              {darkCanvas ? "Light" : "Dark"}
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => setAutoRotate((v) => !v)}
+            >
+              {autoRotate ? "Pause" : "Rotate"}
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => {
+                userZoomedRef.current = true;
+                stateRef.current.radius = Math.max(1.4, stateRef.current.radius - 0.35);
+              }}
+              aria-label="Zoom in"
+            >
+              +
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => {
+                userZoomedRef.current = true;
+                stateRef.current.radius = Math.min(8.5, stateRef.current.radius + 0.35);
+              }}
+              aria-label="Zoom out"
+            >
+              -
+            </button>
+          </div>
         </div>
-      </div>
+      )}
 
       <div
         className="canvas-box"
@@ -436,12 +495,12 @@ export default function FluxSurface3D({
         role="region"
         aria-label={`${title}. Use drag or arrow keys to rotate and plus or minus to zoom.`}
         onKeyDown={handleKeyDown}
-        style={{ height }}
+        style={{ height, background: bgCss }}
       >
         {webglError ? (
           <div
             style={{
-              color: "#e2e8f0",
+              color: "var(--ink-muted)",
               height: "100%",
               display: "flex",
               alignItems: "center",
@@ -456,7 +515,7 @@ export default function FluxSurface3D({
         ) : !mesh ? (
           <div
             style={{
-              color: "#94a3b8",
+              color: "var(--ink-muted)",
               height: "100%",
               display: "flex",
               alignItems: "center",
@@ -467,18 +526,18 @@ export default function FluxSurface3D({
             Computing 3D flux surface...
           </div>
         ) : (
-          <div ref={containerRef} style={{ width: "100%", height: "100%" }} />
+          <div ref={containerRef} style={{ width: "100%", height: "100%", cursor: "grab" }} />
         )}
       </div>
 
-      {mesh && (
+      {mesh && !minimal && (
         <div
           style={{
             display: "flex",
             flexWrap: "wrap",
             alignItems: "center",
-            gap: "0.65rem",
-            marginTop: "0.45rem",
+            gap: "0.7rem",
+            marginTop: "0.55rem",
             fontSize: "0.78rem",
             color: "var(--ink-muted)",
           }}
@@ -489,10 +548,10 @@ export default function FluxSurface3D({
               <span
                 style={{
                   display: "inline-block",
-                  width: 120,
-                  height: 10,
-                  borderRadius: 4,
-                  background: "linear-gradient(90deg, #2669e0, #f2f5fa, #e63333)",
+                  width: 110,
+                  height: 8,
+                  borderRadius: 2,
+                  background: "linear-gradient(90deg, #2b67d1, #f2f5fa, #c93333)",
                 }}
               />
               <span className="mono">+max B.n/|B|</span>
@@ -503,16 +562,16 @@ export default function FluxSurface3D({
               <span
                 style={{
                   display: "inline-block",
-                  width: 120,
-                  height: 10,
-                  borderRadius: 4,
+                  width: 110,
+                  height: 8,
+                  borderRadius: 2,
                   background: "linear-gradient(90deg, #29247a, #337a9e, #84bf6b, #fae824)",
                 }}
               />
               <span className="mono">{mesh.bMax.toFixed(3)} T</span>
             </>
           )}
-          <span>Drag to orbit, Shift+scroll or +/- to zoom, arrow keys when focused</span>
+          <span>Drag to orbit · Shift+scroll or +/- to zoom</span>
         </div>
       )}
     </div>

@@ -78,11 +78,11 @@ export default function ParetoScatter({
     canvas.width = width;
     canvas.height = height;
 
-    ctx.fillStyle = "#0b1220";
+    ctx.fillStyle = "#faf9f6";
     ctx.fillRect(0, 0, width, height);
 
     if (!data || data.x.length === 0) {
-      ctx.fillStyle = "#94a3b8";
+      ctx.fillStyle = "#5a616d";
       ctx.font = "14px system-ui, sans-serif";
       ctx.fillText("No matching configurations to plot.", 24, 40);
       return;
@@ -190,7 +190,7 @@ export default function ParetoScatter({
 
       // Draw exact Pareto frontier polyline if enabled.
       if (data.paretoX.length > 0) {
-        ctx.strokeStyle = "#fde047";
+        ctx.strokeStyle = "#9b1c2c";
         ctx.lineWidth = 2.2;
         ctx.beginPath();
         for (let i = 0; i < data.paretoX.length; i++) {
@@ -203,7 +203,7 @@ export default function ParetoScatter({
         }
         ctx.stroke();
 
-        ctx.fillStyle = "#fde047";
+        ctx.fillStyle = "#9b1c2c";
         for (let i = 0; i < data.paretoX.length; i++) {
           const xv = canLogX ? Math.log10(data.paretoX[i]) : data.paretoX[i];
           const yv = canLogY ? Math.log10(data.paretoY[i]) : data.paretoY[i];
@@ -223,7 +223,7 @@ export default function ParetoScatter({
             const yv = canLogY ? Math.log10(data.y[i]) : data.y[i];
             const px = padL + ((xv - xMin) / xSpan) * plotW;
             const py = padT + (1 - (yv - yMin) / ySpan) * plotH;
-            ctx.strokeStyle = "#ffffff";
+            ctx.strokeStyle = "#17191c";
             ctx.lineWidth = 2.5;
             ctx.beginPath();
             ctx.arc(px, py, 6, 0, Math.PI * 2);
@@ -233,11 +233,11 @@ export default function ParetoScatter({
         }
       }
 
-      ctx.strokeStyle = "#64748b";
+      ctx.strokeStyle = "#cfccc2";
       ctx.lineWidth = 1;
       ctx.strokeRect(padL, padT, plotW, plotH);
 
-      ctx.fillStyle = "#cbd5e1";
+      ctx.fillStyle = "#3b414c";
       ctx.font = "11px ui-monospace, monospace";
       ctx.textAlign = "right";
       ctx.fillText((canLogY ? Math.pow(10, yMax) : yMax).toPrecision(3), padL - 6, padT + 10);
@@ -307,9 +307,9 @@ export default function ParetoScatter({
 
       for (let k = 1; k <= 6; k++) {
         const pan = panels[k];
-        ctx.strokeStyle = "#334155";
+        ctx.strokeStyle = "#e5e3dc";
         ctx.strokeRect(pan.ox, pan.oy, pan.pw, pan.ph);
-        ctx.fillStyle = "#e2e8f0";
+        ctx.fillStyle = "#17191c";
         ctx.font = "12px ui-monospace, monospace";
         ctx.textAlign = "left";
         ctx.fillText(`nfp = ${k} (${exactCounts[k].toLocaleString()})`, pan.ox + 6, pan.oy + 14);

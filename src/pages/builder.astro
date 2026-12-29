@@ -7,15 +7,14 @@ const baseUrl = import.meta.env.BASE_URL;
 
 <BaseLayout
   title="Near-Axis Stellarator Builder"
-  description="Interactive 1st-order near-axis stellarator builder with 3D flux surfaces, Boozer magnetic field contours, and NEARAX script export."
+  description="Interactive 1st- and 2nd-order near-axis stellarator builder with 3D flux surfaces, Boozer |B| contours, B20, r_sing, magnetic well, and VMEX/NEARAX export."
 >
-  <div style="margin-bottom: 1rem;">
-    <h1 style="margin: 0 0 0.25rem; font-size: 1.7rem;">
-      Near-Axis Stellarator Builder
-    </h1>
-    <p style="margin: 0; color: var(--ink-muted);">
-      Adjust magnetic axis harmonics and field strength modulation to compute exact 1st-order near-axis equilibria, 3D flux surfaces, and Boozer |B| contours directly in your browser.
+  <header class="page-header">
+    <p class="page-kicker">Client-Side Float64 Solver · r1 &amp; r2</p>
+    <h1 class="page-title">Live Near-Axis Builder</h1>
+    <p class="page-lead">
+      Adjust magnetic axis harmonics, B2c, pressure p2, and field strength modulation to compute 1st- and 2nd-order near-axis equilibria, 3D flux surfaces, Boozer |B| contours, and VMEX (r3) exports directly in your browser.
     </p>
-  </div>
+  </header>
   <NearAxisBuilder client:load baseUrl={baseUrl} />
 </BaseLayout>

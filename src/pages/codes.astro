@@ -11,36 +11,45 @@ const rendered = await Promise.all(
 );
 ---
 
-<BaseLayout title="UWPlasma Open-Source Codes">
-  <div style="margin-bottom: 1.25rem;">
-    <h1 style="margin: 0 0 0.35rem; font-size: 1.75rem;">UWPlasma Open-Source JAX Software Ecosystem</h1>
-    <p style="margin: 0; color: var(--ink-muted); max-width: 780px;">
-      Differentiable plasma physics and fusion engineering packages developed by the UWPlasma group at UW-Madison.
-    </p>
-  </div>
+<BaseLayout title="Open-Source Software" fullBleed>
+  <section class="band band-stone" style="padding: 3rem 0;">
+    <div class="band-inner">
+      <p class="page-kicker">UWPlasma Software Stack</p>
+      <h1 class="page-title">Open-Source JAX Codes for Fusion</h1>
+      <p class="page-lead">
+        Differentiable plasma physics, equilibrium, coil design, kinetic transport, and fusion engineering packages developed at the University of Wisconsin-Madison.
+      </p>
+    </div>
+  </section>
 
-  <div class="grid-3">
-    {rendered.map(({ entry, Content }) => (
-      <article class="card" style="display: flex; flex-direction: column; justify-content: space-between; gap: 0.75rem;">
-        <div>
-          <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; margin-bottom: 0.35rem;">
-            <h2 style="margin: 0; font-size: 1.2rem;">{entry.data.name}</h2>
-            <span class="badge badge-accent">{entry.data.category}</span>
-          </div>
-          <p style="font-size: 0.9rem; font-weight: 500; margin: 0.35rem 0;">{entry.data.summary}</p>
-          <div style="font-size: 0.85rem; color: var(--ink-muted);">
-            <Content />
-          </div>
-          {entry.data.install && (
-            <pre class="mono" style="font-size: 0.78rem; background: #0f172a; color: #e2e8f0; padding: 0.45rem 0.65rem; border-radius: 6px; overflow-x: auto;">{entry.data.install}</pre>
-          )}
-        </div>
-        <div>
-          <a class="btn btn-sm" href={entry.data.repo} target="_blank" rel="noopener noreferrer">
-            View on GitHub
-          </a>
-        </div>
-      </article>
-    ))}
-  </div>
+  <section class="band band-white" style="padding: 2.5rem 0 4.5rem;">
+    <div class="band-inner">
+      <div class="feature-list">
+        {rendered.map(({ entry, Content }) => (
+          <article class="feature-row" style="grid-template-columns: minmax(0, 0.55fr) minmax(0, 1.45fr) auto;">
+            <div>
+              <h2 style="margin: 0 0 0.25rem; font-size: 1.45rem;">{entry.data.name}</h2>
+              <div class="index-cat">{entry.data.category}</div>
+            </div>
+            <div>
+              <p style="font-weight: 500; color: var(--ink); margin-bottom: 0.45rem;">
+                {entry.data.summary}
+              </p>
+              <div style="font-size: 0.92rem; color: var(--ink-secondary); max-width: 64ch;">
+                <Content />
+              </div>
+              {entry.data.install && (
+                <pre class="mono" style="margin: 0.65rem 0 0; font-size: 0.8rem; background: var(--paper); border: 1px solid var(--rule); color: var(--ink); padding: 0.45rem 0.75rem; border-radius: 3px; overflow-x: auto; max-width: 60ch;">{entry.data.install}</pre>
+              )}
+            </div>
+            <div style="white-space: nowrap;">
+              <a class="editorial-link" href={entry.data.repo} target="_blank" rel="noopener noreferrer">
+                GitHub &rarr;
+              </a>
+            </div>
+          </article>
+        ))}
+      </div>
+    </div>
+  </section>
 </BaseLayout>
