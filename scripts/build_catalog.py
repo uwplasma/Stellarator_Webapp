@@ -383,6 +383,25 @@ def compile_catalog(
     return meta_obj
 
 
+
+def catalog_is_complete(out_dir: Path) -> bool:
+    meta_path = out_dir / "catalog.meta.json"
+    preview_path = out_dir / "scatter_preview.json"
+    if not (meta_path.is_file() and preview_path.is_file()):
+        return False
+    try:
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        cols = meta.get("columns", {})
+        if not cols:
+            return False
+        for col in cols.values():
+            bin_path = out_dir / col["file"]
+            if not bin_path.is_file() or bin_path.stat().st_size != int(col["raw_bytes"]):
+                return False
+    except Exception:
+        return False
+    return True
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description="Compile XGStels SQLite database into static typed-array binary columns."
@@ -400,11 +419,19 @@ def main() -> int:
         help="Output directory for binary columns and metadata",
     )
     parser.add_argument(
+        "--ensure",
+        action="store_true",
+        help="Only rebuild if any catalog column or preview artifact is missing",
+    )
+    parser.add_argument(
         "--allow-new-db",
         action="store_true",
         help="Bypass pinned XGStels.db SHA-256 and row-count checks",
     )
     args = parser.parse_args()
+    if args.ensure and catalog_is_complete(args.out_dir):
+        print(f"Catalog already complete in {args.out_dir}")
+        return 0
 
     meta = compile_catalog(args.db, args.out_dir, allow_new_db=args.allow_new_db)
     print(

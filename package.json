@@ -6,7 +6,9 @@
   "scripts": {
     "dev": "astro dev",
     "build:catalog": "python3 scripts/build_catalog.py",
-    "prebuild": "test -f public/data/xgstels-v1/catalog.meta.json || python3 scripts/build_catalog.py",
+    "ensure:catalog": "python3 scripts/build_catalog.py --ensure",
+    "predev": "npm run ensure:catalog",
+    "prebuild": "npm run ensure:catalog",
     "build": "astro build",
     "preview": "astro preview",
     "check": "astro check",

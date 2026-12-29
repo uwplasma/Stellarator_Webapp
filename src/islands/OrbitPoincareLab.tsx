@@ -253,7 +253,7 @@ export default function OrbitPoincareLab({
               setPitchLambda(0.65);
             }}
           >
-            Preset: Guiding-Center Drift
+            Preset: Illustrative Drift
           </button>
           <a
             className="btn btn-sm btn-accent"
@@ -303,7 +303,7 @@ export default function OrbitPoincareLab({
                 className={`btn btn-sm ${traceKind === "guiding_center" ? "btn-active" : ""}`}
                 onClick={() => setTraceKind("guiding_center")}
               >
-                Guiding-Center Drift
+                Illustrative Drift
               </button>
             </div>
           </div>
@@ -369,7 +369,7 @@ export default function OrbitPoincareLab({
           {result && (
             <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "0.45rem", marginTop: "0.75rem" }}>
               <div className="stat-card">
-                <div className="stat-label">Confined</div>
+                <div className="stat-label">Stayed inside ({nTransits} transits)</div>
                 <div className="stat-value" style={{ color: "var(--ok)" }}>
                   {result.counts.confined}
                 </div>

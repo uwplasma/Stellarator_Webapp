@@ -4,7 +4,7 @@
   "title": "XGStels Near-Axis Quasisymmetric Stellarator Database",
   "source_db": "XGStels.db",
   "source_sha256": "c4eebba8bcf4f7224c5d8f6893f6714e0d8792248718f62cef1b6992480cdb5a",
-  "generated_utc": "2026-12-28T23:58:05Z",
+  "generated_utc": "2026-12-29T00:06:35Z",
   "row_count": 245028,
   "id_mode": "contiguous_1_based",
   "endianness": "little",

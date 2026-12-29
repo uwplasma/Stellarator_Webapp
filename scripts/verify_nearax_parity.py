@@ -453,13 +453,25 @@ def main() -> int:
     md_text = render_reconciliation_md(stratified, worst_case, eval_report=eval_report)
     args.reconciliation_md.write_text(md_text, encoding="utf-8")
 
-    # Emit 20-case golden fixture from the live NEARAX run.
+    # Abort if any sampled row failed live NEARAX evaluation before touching the golden fixture.
+    failed = [
+        row_out["id"]
+        for row_out in eval_report["rows"]
+        if row_out["orders"].get("r2", {}).get("status") != "ok"
+    ]
+    if failed:
+        print(
+            f"Live NEARAX parity failed on {len(failed)} row(s): {failed[:10]}. "
+            "Refusing to overwrite golden fixture.",
+            file=sys.stderr,
+        )
+        return 1
+
+    # Emit 20-case golden fixture from the live NEARAX run, requiring all 6 nfp and both iota signs.
     golden_cases = []
     by_nfp_seen: dict[int, int] = {k: 0 for k in range(1, 7)}
     for row_in, row_out in zip(sample, eval_report["rows"]):
         r2 = row_out["orders"].get("r2", {})
-        if r2.get("status") != "ok":
-            continue
         nfp = int(row_in["nfp"])
         if len(golden_cases) < 20 and (by_nfp_seen[nfp] < 4 or len(golden_cases) < 12):
             by_nfp_seen[nfp] += 1
@@ -491,6 +503,16 @@ def main() -> int:
         "nphi": args.nphi,
         "cases": golden_cases,
     }
+    golden_nfps = {int(c["inputs"]["nfp"]) for c in golden_cases}
+    golden_iotas = [float(c["expected"]["iota"]) for c in golden_cases]
+    if golden_nfps != {1, 2, 3, 4, 5, 6} or not (
+        any(x < 0 for x in golden_iotas) and any(x > 0 for x in golden_iotas)
+    ):
+        print(
+            "Golden selection missing required nfp=1..6 or both iota signs. Refusing to write.",
+            file=sys.stderr,
+        )
+        return 1
     args.golden_json.parent.mkdir(parents=True, exist_ok=True)
     args.golden_json.write_text(json.dumps(golden_obj, indent=2) + "\n", encoding="utf-8")
     validate_golden_fixture(args.golden_json)

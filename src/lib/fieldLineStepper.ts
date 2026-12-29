@@ -139,7 +139,7 @@ export function runFieldLineTrace(req: FieldLineTraceRequest): FieldLineTraceRes
   let unresolved = 0;
   let totalSteps = 0;
 
-  // Guiding-center vertical grad-B/curvature drift scale (demonstrates orbit shift vs field line).
+  // Prescribed illustrative drift scale (0.018) to visualize drift-surface shifts, not full ESSOS guiding-center physics.
   const isGC = req.traceKind === "guiding_center";
   const pitchLambda = Math.max(0.0, Math.min(0.95, req.pitchLambda ?? 0.45));
   const driftCoeff = isGC ? 0.018 * (1.0 + 0.8 * pitchLambda) : 0.0;
