@@ -1,0 +1,19 @@
+<!DOCTYPE html><html lang="en"> <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="description" content="Interactive stellarator catalog, near-axis builder, and open-source JAX fusion codes from the UWPlasma group at the University of Wisconsin-Madison."><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; worker-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'self'"><link rel="icon" type="image/svg+xml" href="/Stellarator_Webapp/favicon.svg"><title>Page Not Found | UWPlasma Stellarator Portal</title><link rel="stylesheet" href="/Stellarator_Webapp/_astro/about.Dl4-slvs.css"></head> <body> <a class="skip-link" href="#main-content">Skip to main content</a> <header class="site-header"> <div class="site-header-inner"> <a class="brand" href="/Stellarator_Webapp/"> <img src="/Stellarator_Webapp/favicon.svg" alt="" width="28" height="28"> <span>UWPlasma Stellarator Portal</span> <span class="brand-tag">UW-Madison</span> </a> <nav class="site-nav" aria-label="Primary navigation"> <a href="/Stellarator_Webapp/"> Home </a><a href="/Stellarator_Webapp/science/"> Science </a><a href="/Stellarator_Webapp/catalog/"> Catalog </a><a href="/Stellarator_Webapp/explore/"> Near-Axis Builder </a><a href="/Stellarator_Webapp/codes/"> Codes </a><a href="/Stellarator_Webapp/about/"> About </a> </nav> </div> </header> <main id="main-content" class="container">  <div class="card narrow"> <h1>Page Not Found</h1> <p id="redirect-note">
+The requested path could not be found. If you followed an older catalog link, you will be redirected automatically.
+</p> <div class="btn-row"> <a class="btn btn-primary" href="/Stellarator_Webapp/catalog/">Open Stellarator Catalog</a> <a class="btn btn-accent" href="/Stellarator_Webapp/explore/">Open Near-Axis Builder</a> <a class="btn" href="/Stellarator_Webapp/">Return Home</a> </div> </div> <script>(function(){const base = "/Stellarator_Webapp/";
+
+    const path = window.location.pathname;
+    const plotMatch = path.match(/\/app\/plot\/(\d+)\/?$/);
+    if (plotMatch) {
+      const note = document.getElementById("redirect-note");
+      if (note) {
+        note.textContent = `Redirecting legacy configuration #${plotMatch[1]} to the diagnostics page...`;
+      }
+      window.location.replace(`${base}config/?catalog=xg&v=1&id=${plotMatch[1]}`);
+    } else if (/\/app\/?$/.test(path)) {
+      window.location.replace(`${base}catalog/`);
+    }
+  })();</script>  </main> <footer class="site-footer"> <div class="site-footer-inner"> <div> <strong>UWPlasma Group</strong>, Department of Physics, University of Wisconsin-Madison.
+</div> <div> <a href="https://github.com/uwplasma/Stellarator_Webapp" rel="noopener noreferrer">
+GitHub Repository
+</a>  /  <a href="/Stellarator_Webapp/about/">About &amp; Methods</a> </div> </div> </footer> </body></html>
