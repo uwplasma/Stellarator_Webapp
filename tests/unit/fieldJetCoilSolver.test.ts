@@ -5,6 +5,7 @@ import { solveNearAxis } from "../../src/lib/nearAxisMath";
 import { solveNearAxisQi } from "../../src/lib/nearAxisQi";
 import {
   buildFieldJetTargetFromNearAxis,
+  isVacuumZeroCurrentZeroPressure,
   solveFieldJetCoils,
 } from "../../src/lib/fieldJetCoilSolver";
 import type { NearaxDatabaseEntry } from "../../src/lib/wave2Exports";
@@ -257,6 +258,24 @@ describe("Near-axis plasma-coil field-jet filament optimizer", () => {
     });
     expect(p2Res.status).toBe("infeasible");
     expect(p2Res.reason).toContain("p2");
+
+    // 3. Shared 1e-10 vacuum guard rejects tiny nonzero p2 = 1e-8 in BOTH UI helper and solver
+    const tinyCheck = isVacuumZeroCurrentZeroPressure(0.0, 1e-8);
+    expect(tinyCheck.ok).toBe(false);
+    expect(tinyCheck.hasCurrent).toBe(false);
+    expect(tinyCheck.hasPressure).toBe(true);
+    const tinyTarget = { ...p2Target, I2: 0.0, p2: 1e-8 };
+    const tinyRes = solveFieldJetCoils({
+      target: tinyTarget,
+      coilsPerHalfPeriod: 4,
+      coilRadius: 0.30,
+      fourierOrder: 4,
+      maxCurvatureTarget: 6.0,
+      curvatureWeight: 0.5,
+      clearanceWeight: 1.0,
+    });
+    expect(tinyRes.status).toBe("infeasible");
+    expect(tinyRes.reason).toContain("p2");
   });
 
   it("converges precise-qh well below 1% |B| error, flags max-iteration cap honestly, and warns when peak curvature exceeds target", () => {

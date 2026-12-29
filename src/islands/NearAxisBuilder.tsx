@@ -1067,7 +1067,7 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
                   triggerTextDownload(`vmex_${spec.slug}.py`, buildVmexPythonScript(spec), "text/x-python");
                 }}
               >
-                VMEX (r3) .py
+                VMEX ({mode === "qi" ? "r1" : qsOrder}) .py
               </button>
               <button
                 type="button"
@@ -1075,7 +1075,7 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
                 disabled={!canExportVmec}
                 onClick={async () => {
                   notifyCopy(
-                    "VMEX (r3) .py",
+                    `VMEX (${mode === "qi" ? "r1" : qsOrder}) .py`,
                     await copyTextToClipboard(buildVmexPythonScript(currentScriptSpec()))
                   );
                 }}

@@ -83,6 +83,10 @@ describe("NEARAX QA/QH/QI database schema and Wave 2 VMEC/VMEX/ESSOS exports", (
     });
     expect(nearaxQi).toContain("nax.Qic(");
     expect(nearaxQi).toContain("simple-fourier");
+    expect(nearaxQi).toContain("MPOL, NTOR = 12, 60");
+    expect(nearaxQi).toContain("ntor_max=NTOR");
+    expect(nearaxQi).toContain("nphi=151");
+    expect(nearaxQi).toContain("MAX_BOUNDARY_REL_ERROR = 0.02");
 
     const vmexScript = buildVmexPythonScript({
       title: qa.name,

@@ -105,8 +105,44 @@ function fmtArr(arr: number[]): string {
 
 /** Generate a runnable flat NEARAX Python script for Qsc (r1/r2/r3) or smooth Qic. */
 export function buildNearaxWave2Script(spec: NearaxScriptSpec): string {
-  const nphi = spec.nphi ?? 99;
+  const isJorgeQi = spec.slug === "qi-nfp1-jorge-sf" || spec.slug === "qi-nfp1-jorge-nzs";
+  const mpolUse = isJorgeQi ? 12 : Math.max(spec.vmecMpol ?? 12, spec.mode === "qi" ? 12 : 8);
+  const ntorUse = isJorgeQi ? 60 : Math.max(spec.vmecNtor ?? 30, spec.mode === "qi" ? 30 : 12);
+  const nthetaUse = Math.max(36, 2 * (mpolUse + 1));
+  const nphi = isJorgeQi ? Math.max(spec.nphi ?? 151, 151) : (spec.nphi ?? 99);
   const rEval = spec.evalRadius.toPrecision(5);
+
+  const guardBlock = `export = nax.to_vmec(
+    solution,
+    VMEC_OUTPUT,
+    r=RADIUS,
+    ntheta=NTHETA,
+    mpol=MPOL,
+    ntor=NTOR,
+    ntor_max=NTOR,
+    newton_iterations=8,
+)
+b = export.boundary
+ntheta_b, nphi_b = b.R.shape
+theta_b = np.linspace(0.0, 2.0 * np.pi, ntheta_b, endpoint=False)
+phi_b = np.linspace(0.0, 2.0 * np.pi / ${spec.nfp}, nphi_b, endpoint=False)
+m_arr = np.arange(b.mpol + 1)
+n_arr = np.arange(-b.ntor, b.ntor + 1)
+c_r = np.asarray(b.RBC) - 1j * np.asarray(b.RBS)
+c_z = np.asarray(b.ZBC) - 1j * np.asarray(b.ZBS)
+e_t = np.exp(1j * theta_b[:, None] * m_arr[None, :])
+e_p = np.exp(-1j * (n_arr[:, None] * ${spec.nfp}) * phi_b[None, :])
+R_fit = np.real(e_t @ (c_r.T @ e_p))
+Z_fit = np.real(e_t @ (c_z.T @ e_p))
+max_pt_err = float(np.max(np.hypot(R_fit - np.asarray(b.R), Z_fit - np.asarray(b.Z))))
+rel_err = max_pt_err / RADIUS
+print(f"Written VMEC boundary pointwise error: {100.0 * rel_err:.3f}% of r ({1000.0 * max_pt_err:.3f} mm)")
+if (not bool(b.toroidal_angle_converged)) or (not math.isfinite(rel_err)) or rel_err > MAX_BOUNDARY_REL_ERROR:
+    raise RuntimeError(
+        f"Written VMEC boundary error {100.0 * rel_err:.2f}% exceeds 2% limit at r={RADIUS} "
+        f"(mpol={MPOL}, ntor={NTOR}). Reduce RADIUS or increase MPOL/NTOR."
+    )
+print("Wrote VMEC boundary:", export.path)`;
 
   if (spec.mode === "qi") {
     const b0 = spec.B0_vals ?? [1.0, 0.12];
@@ -130,6 +166,7 @@ Install NEARAX:
     pip install git+https://github.com/uwplasma/NEARAX.git
 """
 
+import math
 import os
 from pathlib import Path
 
@@ -144,6 +181,9 @@ import nearax as nax
 jax.config.update("jax_enable_x64", True)
 
 RADIUS = ${rEval}
+MPOL, NTOR = ${mpolUse}, ${ntorUse}
+NTHETA = ${nthetaUse}
+MAX_BOUNDARY_REL_ERROR = 0.02
 VMEC_OUTPUT = Path("input.${spec.slug}")
 
 solution = nax.Qic(
@@ -166,8 +206,7 @@ print("axis_length [m]:", float(solution.axis_length))
 print("max_elongation:", float(np.max(solution.elongation)))
 print("min_L_grad_B [m]:", float(np.min(solution.L_grad_B)))
 
-export = nax.to_vmec(solution, VMEC_OUTPUT, r=RADIUS, mpol=6, ntor=14)
-print("Wrote VMEC boundary:", export.path)
+${guardBlock}
 `;
   }
 
@@ -178,6 +217,7 @@ Install NEARAX:
     pip install git+https://github.com/uwplasma/NEARAX.git
 """
 
+import math
 import os
 from pathlib import Path
 
@@ -192,6 +232,9 @@ import nearax as nax
 jax.config.update("jax_enable_x64", True)
 
 RADIUS = ${rEval}
+MPOL, NTOR = ${mpolUse}, ${ntorUse}
+NTHETA = ${nthetaUse}
+MAX_BOUNDARY_REL_ERROR = 0.02
 VMEC_OUTPUT = Path("input.${spec.slug}")
 
 solution = nax.Qsc(
@@ -221,8 +264,7 @@ if solution.order in ("r2", "r3"):
     print("DMerc * r^2:", float(solution.DMerc_times_r2))
     print("B20_variation [T/m^2]:", float(solution.B20_variation))
 
-export = nax.to_vmec(solution, VMEC_OUTPUT, r=RADIUS, mpol=8, ntor=12)
-print("Wrote VMEC boundary:", export.path)
+${guardBlock}
 `;
 }
 

@@ -697,7 +697,7 @@ export function formatVmecInputNamelist(
     `  DELT = 0.9`,
     `  TCON0 = 1.0`,
     `  NS_ARRAY = 16, 49`,
-    `  FTOL_ARRAY = 1.0e-10, 1.0e-14`,
+    `  FTOL_ARRAY = 1.0e-10, 1.0e-12`,
     `  NITER_ARRAY = 2000, 10000`,
     `  LASYM = ${boundary.lasym ? "T" : "F"}`,
     `  LFREEB = F`,

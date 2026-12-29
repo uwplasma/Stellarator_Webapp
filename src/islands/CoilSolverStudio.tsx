@@ -5,6 +5,7 @@ import {
   type FieldJetCoilInput,
   type FieldJetCoilResult,
   type NearAxisFieldJetTarget,
+  isVacuumZeroCurrentZeroPressure,
 } from "../lib/fieldJetCoilSolver";
 import { solveNearAxis, type BoozerHeatmap } from "../lib/nearAxisMath";
 import { solveNearAxisQi } from "../lib/nearAxisQi";
@@ -427,11 +428,14 @@ export default function CoilSolverStudio({ baseUrl }: CoilSolverStudioProps) {
   const boundaryValid = Boolean(boundaryCheck?.ok);
   const boundaryErrorReason = boundaryCheck && !boundaryCheck.ok ? boundaryCheck.reason : null;
 
-  const hasCurrent = Boolean(activePlasma && Math.abs(activePlasma.I2 ?? 0.0) > 1e-10);
-  const hasPressure = Boolean(activePlasma && Math.abs(activePlasma.p2 ?? 0.0) > 1e-10);
+  const vacCheck = activePlasma
+    ? isVacuumZeroCurrentZeroPressure(activePlasma.I2, activePlasma.p2)
+    : { ok: true, hasCurrent: false, hasPressure: false };
+  const hasCurrent = vacCheck.hasCurrent;
+  const hasPressure = vacCheck.hasPressure;
   const fjBlockedReason =
     method === "field-jet" && activePlasma
-      ? hasCurrent || hasPressure
+      ? !vacCheck.ok
         ? `Vacuum on-axis field-jet filament optimization requires a vacuum equilibrium (I2 = 0 and p2 = 0), while ${activePlasma.name} has ${[
             hasCurrent ? `I2 = ${(activePlasma.I2 ?? 0).toPrecision(4)}` : "",
             hasPressure ? `p2 = ${(activePlasma.p2 ?? 0).toExponential(2)} Pa/m^2` : "",
@@ -1067,17 +1071,26 @@ export default function CoilSolverStudio({ baseUrl }: CoilSolverStudioProps) {
               REGCOIL are disabled for this entry, while axis-only Field-Jet optimization remains valid.
             </div>
           )}
-          {validFj && (!validFj.converged || validFj.warnings.length > 0) && (
-            <div
-              className="alert-banner"
-              style={{ borderLeftColor: "var(--warn)", background: "#fdf7ee", color: "#6b3b09" }}
-            >
-              <strong>Coil quality warning:</strong>{" "}
-              {validFj.warnings.length > 0
-                ? validFj.warnings.join(" ")
-                : "L-BFGS reached its iteration limit before full gradient convergence."}
-            </div>
-          )}
+          {validFj && (!validFj.converged || validFj.warnings.length > 0) && (() => {
+            const isPlateauOnly =
+              validFj.warnings.length > 0 &&
+              validFj.warnings.every((w) => w.startsWith("L-BFGS "));
+            return (
+              <div
+                className="alert-banner"
+                style={
+                  isPlateauOnly
+                    ? { borderLeftColor: "var(--ink-muted)", background: "#f6f5f0", color: "var(--ink-soft)" }
+                    : { borderLeftColor: "var(--warn)", background: "#fdf7ee", color: "#6b3b09" }
+                }
+              >
+                <strong>{isPlateauOnly ? "Optimization note:" : "Coil quality warning:"}</strong>{" "}
+                {validFj.warnings.length > 0
+                  ? validFj.warnings.join(" ")
+                  : "L-BFGS reached its iteration limit before full gradient convergence."}
+              </div>
+            );
+          })()}
           {validReg && validReg.warnings.length > 0 && (
             <div
               className="alert-banner"

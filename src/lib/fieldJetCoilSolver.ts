@@ -222,6 +222,19 @@ export function buildFieldJetTargetFromNearAxis(
  * Run fast in-browser L-BFGS optimization of modular filament coils matching the near-axis
  * field jet (B, grad B) on the magnetic axis with exact analytic reverse-mode gradients.
  */
+/** Shared tolerance for vacuum equilibrium checks (I2 = 0 and p2 = 0). */
+export const VACUUM_ZERO_TOL = 1e-10;
+
+/** Return whether an equilibrium has zero toroidal current (I2 = 0) and zero pressure (p2 = 0) within 1e-10. */
+export function isVacuumZeroCurrentZeroPressure(
+  I2?: number,
+  p2?: number
+): { ok: boolean; hasCurrent: boolean; hasPressure: boolean } {
+  const hasCurrent = Math.abs(I2 ?? 0.0) > VACUUM_ZERO_TOL;
+  const hasPressure = Math.abs(p2 ?? 0.0) > VACUUM_ZERO_TOL;
+  return { ok: !hasCurrent && !hasPressure, hasCurrent, hasPressure };
+}
+
 export function solveFieldJetCoils(input: FieldJetCoilInput): FieldJetCoilResult {
   const t0 = performance.now();
   const target = input.target;
@@ -236,9 +249,8 @@ export function solveFieldJetCoils(input: FieldJetCoilInput): FieldJetCoilResult
   const maxIter = Math.max(20, Math.min(600, input.maxIterations ?? 260));
 
   // Vacuum-only guard: near-axis vacuum on-axis field (B_0, grad B_0) equals total field only when I2 = 0 and p2 = 0
-  const hasCurrent = Math.abs(target.I2 ?? 0.0) > 1e-10;
-  const hasPressure = Math.abs(target.p2 ?? 0.0) > 1e-6;
-  if (hasCurrent || hasPressure) {
+  const { ok: isVacuum, hasCurrent, hasPressure } = isVacuumZeroCurrentZeroPressure(target.I2, target.p2);
+  if (!isVacuum) {
     const parts: string[] = [];
     if (hasCurrent) parts.push(`I2 = ${(target.I2 ?? 0).toPrecision(4)}`);
     if (hasPressure) parts.push(`p2 = ${(target.p2 ?? 0).toExponential(2)} Pa/m^2`);

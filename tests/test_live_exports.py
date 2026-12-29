@@ -72,6 +72,7 @@ const qh = getEntry("precise-qh");
 const beta = getEntry("r2-section-5-3-beta");
 const qiPlh = getEntry("qi-nfp1-plh-buffer");
 const qiNzs = getEntry("qi-nfp1-jorge-nzs");
+const qiJorgeSf = getEntry("qi-nfp1-jorge-sf");
 
 const toSpec = (e: any) => ({{
   title: e.name,
@@ -105,6 +106,30 @@ const toSpec = (e: any) => ({{
 fs.writeFileSync(path.join(outDir, "nearax_beta.py"), buildNearaxWave2Script(toSpec(beta)));
 fs.writeFileSync(path.join(outDir, "nearax_qi_plh.py"), buildNearaxWave2Script(toSpec(qiPlh)));
 fs.writeFileSync(path.join(outDir, "nearax_qi_nzs.py"), buildNearaxWave2Script(toSpec(qiNzs)));
+fs.writeFileSync(path.join(outDir, "nearax_qi_jorge_sf.py"), buildNearaxWave2Script(toSpec(qiJorgeSf)));
+const builderQi5 = QI_BUILDER_PRESETS.find((p) => p.slug === "qi-nfp5-smooth")!;
+fs.writeFileSync(
+  path.join(outDir, "nearax_builder_qi_nfp5.py"),
+  buildNearaxWave2Script({{
+    title: builderQi5.label,
+    slug: builderQi5.slug,
+    mode: "qi",
+    order: "r1",
+    nfp: builderQi5.nfp,
+    rc: builderQi5.rc,
+    zs: builderQi5.zs,
+    evalRadius: builderQi5.radius,
+    B0_vals: [1.0, builderQi5.B0_1],
+    d_over_curvature: builderQi5.d_over_curvature,
+    d_svals: builderQi5.d_svals,
+    omn_method: builderQi5.omn_method,
+    k_buffer: builderQi5.k_buffer,
+    p_buffer: builderQi5.p_buffer,
+    delta: builderQi5.delta,
+    vmecMpol: 12,
+    vmecNtor: 30,
+  }})
+);
 
 // 2. Builder 12/30 VMEX script for precise-qh (default Builder preset, order="r2", 12/30 modes)
 const builderQhPreset = QS_BUILDER_PRESETS.find((p) => p.slug === "precise-qh")!;
@@ -223,6 +248,8 @@ fs.writeFileSync(
     beta_iota: beta.metrics.iota,
     qi_plh_iota: qiPlh.metrics.iota,
     qi_nzs_iota: qiNzs.metrics.iota,
+    qi_jorge_sf_iota: qiJorgeSf.metrics.iota,
+    qi_nfp5_iota: solveNearAxisQi({{ nfp: builderQi5.nfp, rc: builderQi5.rc, zs: builderQi5.zs, B0_vals: [1.0, builderQi5.B0_1], d_over_curvature: builderQi5.d_over_curvature, d_svals: builderQi5.d_svals, omn_method: builderQi5.omn_method, k_buffer: builderQi5.k_buffer, p_buffer: builderQi5.p_buffer, delta: builderQi5.delta, nphi: 99 }}).iota,
     preset_decks: presetDecks,
     exportable_catalog_scripts: exportableCatalogScripts,
     fj_axis_pts: Array.from(fjTarget.axisPoints),
@@ -291,6 +318,8 @@ class TestLivePythonExports(unittest.TestCase):
             ("nearax_beta.py", self.meta["beta_iota"]),
             ("nearax_qi_plh.py", self.meta["qi_plh_iota"]),
             ("nearax_qi_nzs.py", self.meta["qi_nzs_iota"]),
+            ("nearax_qi_jorge_sf.py", self.meta["qi_jorge_sf_iota"]),
+            ("nearax_builder_qi_nfp5.py", self.meta["qi_nfp5_iota"]),
         ]:
             proc = subprocess.run(
                 [sys.executable, str(self.tmp_dir / script_name)],
@@ -304,6 +333,9 @@ class TestLivePythonExports(unittest.TestCase):
             self.assertTrue(iota_line, f"Missing iota output from {script_name}: {proc.stdout}")
             got_iota = float(iota_line[0].split(":", 1)[1].strip())
             self.assertAlmostEqual(got_iota, expected_iota, delta=1e-3, msg=script_name)
+            err_ln = [ln for ln in proc.stdout.splitlines() if "Written VMEC boundary pointwise error:" in ln]
+            self.assertTrue(err_ln, msg=f"{script_name}: {proc.stdout}")
+            print(f"[NEARAX script] {script_name:28s} iota={got_iota:+.5f} {err_ln[0]}")
 
     @unittest.skipUnless(HAS_NEARAX and HAS_VMEX, "nearax and vmex required")
     def test_exported_builder_12_30_vmex_script_runs_end_to_end(self) -> None:
