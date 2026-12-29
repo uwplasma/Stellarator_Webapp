@@ -3,7 +3,7 @@ name: "NEARAX"
 category: "Near-Axis Equilibrium & Optimization"
 summary: "Differentiable 1st, 2nd, and 3rd order near-axis quasisymmetric (QS) and quasi-isodynamic (QI) stellarator solver in JAX."
 repo: "https://github.com/uwplasma/NEARAX"
-install: "pip install git+https://github.com/uwplasma/NEARAX.git"
+install: "pip install nearax"
 order: 1
 ---
 

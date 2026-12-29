@@ -26,23 +26,23 @@ const rendered = await Promise.all(
     <div class="band-inner">
       <div class="feature-list">
         {rendered.map(({ entry, Content }) => (
-          <article class="feature-row" style="grid-template-columns: minmax(0, 0.55fr) minmax(0, 1.45fr) auto;">
-            <div>
-              <h2 style="margin: 0 0 0.25rem; font-size: 1.45rem;">{entry.data.name}</h2>
-              <div class="index-cat">{entry.data.category}</div>
+          <article class="feature-row code-row">
+            <div class="code-meta">
+              <h2 class="code-name">{entry.data.name}</h2>
+              <div class="index-cat code-category">{entry.data.category}</div>
             </div>
-            <div>
-              <p style="font-weight: 500; color: var(--ink); margin-bottom: 0.45rem;">
+            <div class="code-body">
+              <p class="code-summary">
                 {entry.data.summary}
               </p>
-              <div style="font-size: 0.92rem; color: var(--ink-secondary); max-width: 64ch;">
+              <div class="code-description">
                 <Content />
               </div>
               {entry.data.install && (
-                <pre class="mono" style="margin: 0.65rem 0 0; font-size: 0.8rem; background: var(--paper); border: 1px solid var(--rule); color: var(--ink); padding: 0.45rem 0.75rem; border-radius: 3px; overflow-x: auto; max-width: 60ch;">{entry.data.install}</pre>
+                <pre class="mono code-install">{entry.data.install}</pre>
               )}
             </div>
-            <div style="white-space: nowrap;">
+            <div class="code-links">
               <a class="editorial-link" href={entry.data.repo} target="_blank" rel="noopener noreferrer">
                 GitHub &rarr;
               </a>
@@ -53,3 +53,67 @@ const rendered = await Promise.all(
     </div>
   </section>
 </BaseLayout>
+
+<style>
+  .code-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.75rem;
+    padding: 1.5rem 0;
+  }
+
+  .code-row > * {
+    min-width: 0;
+  }
+
+  .code-name {
+    margin: 0 0 0.25rem;
+    font-size: 1.45rem;
+    overflow-wrap: break-word;
+  }
+
+  .code-category {
+    white-space: normal;
+    overflow-wrap: break-word;
+  }
+
+  .code-summary {
+    font-weight: 500;
+    color: var(--ink);
+    margin-bottom: 0.45rem;
+  }
+
+  .code-description {
+    font-size: 0.92rem;
+    color: var(--ink-secondary);
+    max-width: 64ch;
+    overflow-wrap: break-word;
+  }
+
+  .code-description :global(code) {
+    overflow-wrap: anywhere;
+  }
+
+  .code-install {
+    margin: 0.65rem 0 0;
+    font-size: 0.8rem;
+    background: var(--paper);
+    border: 1px solid var(--rule);
+    color: var(--ink);
+    padding: 0.45rem 0.75rem;
+    border-radius: 3px;
+    overflow-x: auto;
+    max-width: min(60ch, 100%);
+  }
+
+  .code-links {
+    white-space: nowrap;
+  }
+
+  @media (min-width: 900px) {
+    .code-row {
+      grid-template-columns: minmax(0, 0.55fr) minmax(0, 1.45fr) auto;
+      gap: 2rem;
+      padding: 2rem 0;
+    }
+  }
+</style>
