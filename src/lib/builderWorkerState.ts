@@ -32,6 +32,9 @@ export type AcceptedWorkerResult<TSolution> =
 export interface ReconciledBuilderResult<TSolution> {
   isCurrent: boolean;
   isComputing: boolean;
+  /** Non-null only when accepted.status === "ok" and accepted.key matches current inputs. */
+  exportSolution: TSolution | null;
+  /** Last valid result kept visible while computing; cleared only on error or before first solve. */
   solution: TSolution | null;
   mesh: FluxSurfaceMesh | null;
   boozer: BoozerHeatmap | null;
@@ -52,15 +55,41 @@ export function builderSolveInputKey(inputs: BuilderSolveInputs): string {
   ]);
 }
 
-/** Return the active solve result only when it matches the current inputs. */
+/** Reconcile the latest accepted worker result with the current inputs.
+ *  Exports require an exact key match; the display keeps the last valid result dimmed while updating
+ *  and clears only on an explicit solve error or impossible input.
+ */
 export function selectCurrentBuilderResult<TSolution>(
   accepted: AcceptedWorkerResult<TSolution> | null,
   currentKey: string
 ): ReconciledBuilderResult<TSolution> {
-  if (!accepted || accepted.key !== currentKey) {
+  if (!accepted) {
     return {
       isCurrent: false,
       isComputing: true,
+      exportSolution: null,
+      solution: null,
+      mesh: null,
+      boozer: null,
+      infeasibleReason: null,
+    };
+  }
+  if (accepted.key !== currentKey) {
+    if (accepted.status === "ok") {
+      return {
+        isCurrent: false,
+        isComputing: true,
+        exportSolution: null,
+        solution: accepted.solution,
+        mesh: accepted.mesh,
+        boozer: accepted.boozer,
+        infeasibleReason: null,
+      };
+    }
+    return {
+      isCurrent: false,
+      isComputing: true,
+      exportSolution: null,
       solution: null,
       mesh: null,
       boozer: null,
@@ -71,6 +100,7 @@ export function selectCurrentBuilderResult<TSolution>(
     return {
       isCurrent: true,
       isComputing: false,
+      exportSolution: accepted.solution,
       solution: accepted.solution,
       mesh: accepted.mesh,
       boozer: accepted.boozer,
@@ -80,6 +110,7 @@ export function selectCurrentBuilderResult<TSolution>(
   return {
     isCurrent: true,
     isComputing: false,
+    exportSolution: null,
     solution: null,
     mesh: null,
     boozer: null,

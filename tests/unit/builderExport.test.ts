@@ -217,25 +217,23 @@ describe("NearAxisBuilder export safety and curated XGStels presets", () => {
 
 
 describe("delayed worker race protection", () => {
-  it("hides stale results and blocks export while a delayed worker handles etabar = 0", () => {
-    const validInputs = {
-      nfp: 2,
-      rc1: -0.625766,
-      rc2: 0.088263,
-      rc3: -0.008568,
-      zs1: 0.62834,
-      zs2: -0.072578,
-      zs3: 0.00791,
-      etabar: -0.955723,
+  function makeWorkerHarness() {
+    type Inputs = {
+      nfp: number;
+      rc1: number;
+      rc2: number;
+      rc3: number;
+      zs1: number;
+      zs2: number;
+      zs3: number;
+      etabar: number;
     };
-    const invalidInputs = { ...validInputs, etabar: 0 };
-
     let latestReqId = 0;
     const keyById = new Map<number, string>();
-    const pending: Array<{ requestId: number; inputs: typeof validInputs }> = [];
+    const pending: Array<{ requestId: number; inputs: Inputs }> = [];
     let accepted: AcceptedWorkerResult<ReturnType<typeof solveNearAxis>> | null = null;
 
-    function dispatch(inputs: typeof validInputs) {
+    function dispatch(inputs: Inputs) {
       const requestId = ++latestReqId;
       keyById.set(requestId, builderSolveInputKey(inputs));
       pending.push({ requestId, inputs });
@@ -282,35 +280,107 @@ describe("delayed worker race protection", () => {
       }
     }
 
-    const req1 = dispatch(validInputs);
-    deliver(req1);
-    const validKey = builderSolveInputKey(validInputs);
-    const state1 = selectCurrentBuilderResult<ReturnType<typeof solveNearAxis>>(accepted, validKey);
-    expect(state1.isCurrent).toBe(true);
-    expect(state1.solution).not.toBeNull();
-    expect(buildBuilderExportRecord(state1.solution, null, { ...validInputs, B2c: 0, p2: 0 })).not.toBeNull();
+    return {
+      dispatch,
+      deliver,
+      reconcile: (inputs: Inputs) =>
+        selectCurrentBuilderResult<ReturnType<typeof solveNearAxis>>(accepted, builderSolveInputKey(inputs)),
+    };
+  }
 
-    const req2 = dispatch(invalidInputs);
-    const invalidKey = builderSolveInputKey(invalidInputs);
-    const stateBusy = selectCurrentBuilderResult<ReturnType<typeof solveNearAxis>>(accepted, invalidKey);
+  const validInputs = {
+    nfp: 2,
+    rc1: -0.625766,
+    rc2: 0.088263,
+    rc3: -0.008568,
+    zs1: 0.62834,
+    zs2: -0.072578,
+    zs3: 0.00791,
+    etabar: -0.955723,
+  };
+
+  it("keeps the last valid result visible while computing, blocks export, and clears on etabar = 0", () => {
+    const h = makeWorkerHarness();
+    const invalidInputs = { ...validInputs, etabar: 0 };
+
+    const req1 = h.dispatch(validInputs);
+    h.deliver(req1);
+    const state1 = h.reconcile(validInputs);
+    expect(state1.isCurrent).toBe(true);
+    expect(state1.isComputing).toBe(false);
+    expect(state1.solution).not.toBeNull();
+    expect(state1.exportSolution).not.toBeNull();
+    expect(buildBuilderExportRecord(state1.exportSolution, null, { ...validInputs, B2c: 0, p2: 0 })).not.toBeNull();
+
+    // While etabar = 0 is in flight, last valid display stays visible (dimmed) but exportSolution is null.
+    const req2 = h.dispatch(invalidInputs);
+    const stateBusy = h.reconcile(invalidInputs);
     expect(stateBusy.isCurrent).toBe(false);
     expect(stateBusy.isComputing).toBe(true);
-    expect(stateBusy.solution).toBeNull();
-    expect(stateBusy.mesh).toBeNull();
-    expect(buildBuilderExportRecord(stateBusy.solution, null, { ...invalidInputs, B2c: 0, p2: 0 })).toBeNull();
+    expect(stateBusy.solution).not.toBeNull();
+    expect(stateBusy.mesh).not.toBeNull();
+    expect(stateBusy.exportSolution).toBeNull();
+    expect(buildBuilderExportRecord(stateBusy.exportSolution, null, { ...invalidInputs, B2c: 0, p2: 0 })).toBeNull();
 
-    deliver(req2);
-    const stateErr = selectCurrentBuilderResult<ReturnType<typeof solveNearAxis>>(accepted, invalidKey);
+    // Once etabar = 0 settles with an error, both display and export clear completely.
+    h.deliver(req2);
+    const stateErr = h.reconcile(invalidInputs);
     expect(stateErr.isCurrent).toBe(true);
+    expect(stateErr.isComputing).toBe(false);
     expect(stateErr.solution).toBeNull();
+    expect(stateErr.mesh).toBeNull();
+    expect(stateErr.exportSolution).toBeNull();
     expect(stateErr.infeasibleReason).toBeTruthy();
-    expect(buildBuilderExportRecord(stateErr.solution, null, { ...invalidInputs, B2c: 0, p2: 0 })).toBeNull();
+    expect(buildBuilderExportRecord(stateErr.exportSolution, null, { ...invalidInputs, B2c: 0, p2: 0 })).toBeNull();
 
-    const req3 = dispatch(validInputs);
-    const req4 = dispatch(invalidInputs);
-    deliver(req3);
-    expect(selectCurrentBuilderResult<ReturnType<typeof solveNearAxis>>(accepted, invalidKey).solution).toBeNull();
-    deliver(req4);
-    expect(selectCurrentBuilderResult<ReturnType<typeof solveNearAxis>>(accepted, invalidKey).solution).toBeNull();
+    // Out-of-order late valid reply cannot resurrect results or unlock export.
+    const req3 = h.dispatch(validInputs);
+    const req4 = h.dispatch(invalidInputs);
+    h.deliver(req3);
+    expect(h.reconcile(invalidInputs).solution).toBeNull();
+    expect(h.reconcile(invalidInputs).exportSolution).toBeNull();
+    h.deliver(req4);
+    expect(h.reconcile(invalidInputs).solution).toBeNull();
+    expect(h.reconcile(invalidInputs).exportSolution).toBeNull();
+  });
+
+  it("never empties displayed cards across a rapid series of slider edits while blocking stale exports", () => {
+    const h = makeWorkerHarness();
+    const initReq = h.dispatch(validInputs);
+    h.deliver(initReq);
+
+    const stepReqs: Array<{ reqId: number; inputs: typeof validInputs }> = [];
+    for (let i = 1; i <= 20; i++) {
+      const nextInputs = { ...validInputs, rc1: Number((validInputs.rc1 + i * 0.005).toFixed(6)) };
+      const reqId = h.dispatch(nextInputs);
+      stepReqs.push({ reqId, inputs: nextInputs });
+
+      const mid = h.reconcile(nextInputs);
+      expect(mid.isComputing).toBe(true);
+      expect(mid.isCurrent).toBe(false);
+      // Display stays populated so cards and the Quantity menu never unmount.
+      expect(mid.solution).not.toBeNull();
+      expect(mid.mesh).not.toBeNull();
+      // Exports stay disabled until the matching solve finishes.
+      expect(mid.exportSolution).toBeNull();
+      expect(buildBuilderExportRecord(mid.exportSolution, null, { ...nextInputs, B2c: 0, p2: 0 })).toBeNull();
+
+      // Deliver every fourth intermediate reply (which is stale after the next step) and verify continuity.
+      if (i % 4 === 0) {
+        h.deliver(stepReqs[i - 1].reqId);
+        const settled = h.reconcile(nextInputs);
+        expect(settled.isCurrent).toBe(true);
+        expect(settled.isComputing).toBe(false);
+        expect(settled.solution).not.toBeNull();
+        expect(settled.exportSolution).not.toBeNull();
+      }
+    }
+
+    const last = stepReqs[stepReqs.length - 1];
+    const finalState = h.reconcile(last.inputs);
+    expect(finalState.isCurrent).toBe(true);
+    expect(finalState.isComputing).toBe(false);
+    expect(finalState.solution).not.toBeNull();
+    expect(finalState.exportSolution).not.toBeNull();
   });
 });

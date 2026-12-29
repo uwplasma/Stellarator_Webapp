@@ -345,6 +345,7 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
   const {
     isCurrent,
     isComputing,
+    exportSolution,
     solution,
     mesh,
     boozer,
@@ -410,7 +411,7 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
     ctx.putImageData(img, 0, 0);
   }, [boozer]);
 
-  const exportRecord = buildBuilderExportRecord(solution, activeCatalog, {
+  const exportRecord = buildBuilderExportRecord(exportSolution, activeCatalog, {
     nfp,
     rc1,
     rc2,
@@ -524,9 +525,51 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
             </button>
           </div>
         </div>
-        <div style={{ fontSize: "0.8rem", color: "var(--ink-muted)", marginTop: "0.45rem" }}>
-          {loadedNote}
-          {catalogModified ? " (edited locally)" : ""} / 1st-order solve: <span className="mono">{runtimeMs.toFixed(1)} ms</span>
+        <div
+          style={{
+            position: "relative",
+            fontSize: "0.8rem",
+            color: "var(--ink-muted)",
+            marginTop: "0.45rem",
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            flexWrap: "wrap",
+            gap: "0.5rem",
+          }}
+        >
+          <span>
+            {loadedNote}
+            {catalogModified ? " (edited locally)" : ""} / 1st-order solve: <span className="mono">{runtimeMs.toFixed(1)} ms</span>
+          </span>
+          <span
+            aria-hidden={!isComputing}
+            style={{
+              fontSize: "0.78rem",
+              fontWeight: 600,
+              color: "var(--accent)",
+              visibility: isComputing ? "visible" : "hidden",
+            }}
+          >
+            Updating (exports paused)
+          </span>
+          <span
+            role="status"
+            aria-live="polite"
+            style={{
+              position: "absolute",
+              width: 1,
+              height: 1,
+              padding: 0,
+              margin: -1,
+              overflow: "hidden",
+              clip: "rect(0, 0, 0, 0)",
+              whiteSpace: "nowrap",
+              border: 0,
+            }}
+          >
+            {isComputing ? "Updating 1st-order solution. Exports are disabled until computation finishes." : ""}
+          </span>
         </div>
       </div>
 
@@ -610,7 +653,15 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
               >
                 theta (0..2pi)
               </div>
-              <div className="canvas-box" style={{ height: 150, position: "relative" }}>
+              <div
+                className="canvas-box"
+                style={{
+                  height: 150,
+                  position: "relative",
+                  opacity: isComputing && boozer ? 0.6 : 1,
+                  transition: "opacity 120ms ease",
+                }}
+              >
                 <canvas
                   ref={boozerCanvasRef}
                   style={{ width: "100%", height: "100%", display: "block", imageRendering: "auto" }}
@@ -650,11 +701,6 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
         </aside>
 
         <div style={{ display: "flex", flexDirection: "column", gap: "1rem", minWidth: 0 }}>
-          {isComputing && (
-            <div className="panel" role="status" aria-live="polite" style={{ marginTop: "0.75rem" }}>
-              Updating 1st-order solution for current inputs. Exports are disabled until computation finishes.
-            </div>
-          )}
           {infeasibleReason && (
             <div className="alert-banner">
               Infeasible geometry: {infeasibleReason} Results cleared and exports disabled until inputs are valid.
@@ -662,7 +708,13 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
           )}
 
           {solution && (
-            <>
+            <div
+              style={{
+                position: "relative",
+                opacity: isComputing ? 0.6 : 1,
+                transition: "opacity 120ms ease",
+              }}
+            >
               <div className="grid-4">
                 <div className="stat-card">
                   <div className="stat-label">Signed iota (1st order)</div>
@@ -683,10 +735,10 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
                   </div>
                 </div>
               </div>
-              <p style={{ margin: "-0.45rem 0 0", fontSize: "0.78rem", color: "var(--ink-muted)" }}>
+              <p style={{ margin: "0.55rem 0 0", fontSize: "0.78rem", color: "var(--ink-muted)" }}>
                 Browser 1st-order elongation can differ from stored XGStels values by up to 1% due to angular grid resolution (nphi).
               </p>
-            </>
+            </div>
           )}
 
           {activeCatalog && solution && (
@@ -718,7 +770,13 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
             </div>
           )}
 
-          <div className="card">
+          <div
+            className="card"
+            style={{
+              opacity: isComputing && mesh ? 0.6 : 1,
+              transition: "opacity 120ms ease",
+            }}
+          >
             {infeasibleReason ? (
               <div
                 style={{
@@ -744,7 +802,9 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
           </div>
 
           {solution && mesh && (
-            <DiagnosticChart series={solution} crossSections={mesh.crossSections} />
+            <div style={{ opacity: isComputing ? 0.6 : 1, transition: "opacity 120ms ease" }}>
+              <DiagnosticChart series={solution} crossSections={mesh.crossSections} />
+            </div>
           )}
         </div>
       </div>
