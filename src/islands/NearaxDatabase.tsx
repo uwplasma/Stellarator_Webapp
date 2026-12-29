@@ -1,0 +1,474 @@
+import { useEffect, useMemo, useState } from "react";
+import type { BoozerHeatmap } from "../lib/nearAxisMath";
+import { buildVmecFluxSurfaceMesh } from "../lib/vmecSurface";
+import { triggerTextDownload } from "../lib/exportFormats";
+import {
+  buildNearaxWave2Script,
+  buildVmexPythonScript,
+  copyTextToClipboard,
+  formatVmecInputNamelist,
+  type NearaxDatabaseEntry,
+  type NearaxScriptSpec,
+} from "../lib/wave2Exports";
+import BoozerContourCanvas from "./BoozerContourCanvas";
+import FluxSurface3D from "./FluxSurface3D";
+
+interface NearaxDatabaseProps {
+  baseUrl: string;
+}
+
+interface CatalogPayload {
+  schema_version: number;
+  pack_id: string;
+  license: string;
+  attribution: string;
+  count: number;
+  entries: NearaxDatabaseEntry[];
+}
+
+function entryToScriptSpec(e: NearaxDatabaseEntry): NearaxScriptSpec {
+  return {
+    title: e.name,
+    slug: e.slug,
+    mode: e.mode,
+    order: e.order,
+    nfp: e.nfp,
+    rc: e.inputs.rc,
+    zs: e.inputs.zs,
+    evalRadius: e.metrics.eval_radius,
+    nphi: e.inputs.nphi,
+    etabar: e.inputs.etabar,
+    B0: e.inputs.B0,
+    I2: e.inputs.I2,
+    p2: e.inputs.p2,
+    B2c: e.inputs.B2c,
+    B2s: e.inputs.B2s,
+    sigma0: e.inputs.sigma0,
+    B0_vals: e.inputs.B0_vals,
+    d_over_curvature: e.inputs.d_over_curvature,
+    d_svals: e.inputs.d_svals,
+    omn_method: e.inputs.omn_method,
+    k_buffer: e.inputs.k_buffer,
+    p_buffer: e.inputs.p_buffer,
+    delta: e.inputs.delta,
+  };
+}
+
+export default function NearaxDatabase({ baseUrl }: NearaxDatabaseProps) {
+  const base = baseUrl.endsWith("/") ? baseUrl : `${baseUrl}/`;
+  const [payload, setPayload] = useState<CatalogPayload | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  const [familyFilter, setFamilyFilter] = useState<"ALL" | "QA" | "QH" | "QI">("ALL");
+  const [nfpFilter, setNfpFilter] = useState<number | "ALL">("ALL");
+  const [orderFilter, setOrderFilter] = useState<"ALL" | "r1" | "r2" | "r3">("ALL");
+  const [wellOnly, setWellOnly] = useState(false);
+  const [selectedSlug, setSelectedSlug] = useState<string>("precise-qa");
+  const [copyStatus, setCopyStatus] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetch(`${base}data/nearax-db-v1/catalog.json`)
+      .then((res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.json() as Promise<CatalogPayload>;
+      })
+      .then((data) => {
+        if (!active) return;
+        setPayload(data);
+        const params = new URLSearchParams(window.location.search);
+        const slugParam = params.get("slug");
+        if (slugParam && data.entries.some((e) => e.slug === slugParam)) {
+          setSelectedSlug(slugParam);
+        } else if (data.entries.length > 0 && !data.entries.some((e) => e.slug === selectedSlug)) {
+          setSelectedSlug(data.entries[0].slug);
+        }
+      })
+      .catch((err) => {
+        if (!active) return;
+        setLoadError(err instanceof Error ? err.message : "Failed to load NEARAX database");
+      });
+    return () => {
+      active = false;
+    };
+  }, [base]);
+
+  const filtered = useMemo(() => {
+    if (!payload) return [];
+    return payload.entries.filter((e) => {
+      if (familyFilter !== "ALL" && e.family !== familyFilter) return false;
+      if (nfpFilter !== "ALL" && e.nfp !== nfpFilter) return false;
+      if (orderFilter !== "ALL" && e.order !== orderFilter) return false;
+      if (wellOnly && !(e.metrics.d2_volume_d_psi2 !== null && e.metrics.d2_volume_d_psi2 < 0)) {
+        return false;
+      }
+      return true;
+    });
+  }, [payload, familyFilter, nfpFilter, orderFilter, wellOnly]);
+
+  const selected = useMemo(() => {
+    if (!payload) return null;
+    return (
+      filtered.find((e) => e.slug === selectedSlug) ??
+      payload.entries.find((e) => e.slug === selectedSlug) ??
+      filtered[0] ??
+      null
+    );
+  }, [payload, filtered, selectedSlug]);
+
+  const boozerHeatmap: BoozerHeatmap | null = useMemo(() => {
+    if (!selected) return null;
+    return {
+      nPhi: selected.boozer_b.nPhi,
+      nTheta: selected.boozer_b.nTheta,
+      bMin: selected.boozer_b.bMin,
+      bMax: selected.boozer_b.bMax,
+      values: Float32Array.from(selected.boozer_b.values),
+    };
+  }, [selected]);
+
+  const mesh = useMemo(() => {
+    if (!selected) return null;
+    return buildVmecFluxSurfaceMesh(selected.vmec_boundary, selected.nfp, boozerHeatmap, 44, 36);
+  }, [selected, boozerHeatmap]);
+
+  const notifyCopy = (label: string, ok: boolean) => {
+    setCopyStatus(ok ? `Copied ${label} to clipboard.` : `Clipboard copy unavailable for ${label}.`);
+    setTimeout(() => setCopyStatus(null), 2600);
+  };
+
+  if (loadError) {
+    return <div className="alert-banner">Could not load NEARAX catalog: {loadError}</div>;
+  }
+
+  if (!payload) {
+    return <div className="card">Loading NEARAX QA, QH, and smooth QI database...</div>;
+  }
+
+  const handleDownloadVmec = () => {
+    if (!selected) return;
+    const text = formatVmecInputNamelist(selected.vmec_boundary, selected.nfp, selected.name);
+    triggerTextDownload(`input.${selected.slug}`, text, "text/plain");
+  };
+
+  const handleCopyVmec = async () => {
+    if (!selected) return;
+    const text = formatVmecInputNamelist(selected.vmec_boundary, selected.nfp, selected.name);
+    notifyCopy(`VMEC input.${selected.slug}`, await copyTextToClipboard(text));
+  };
+
+  const handleDownloadVmex = () => {
+    if (!selected) return;
+    const text = buildVmexPythonScript(entryToScriptSpec(selected));
+    triggerTextDownload(`vmex_${selected.slug}.py`, text, "text/x-python");
+  };
+
+  const handleCopyVmex = async () => {
+    if (!selected) return;
+    const text = buildVmexPythonScript(entryToScriptSpec(selected));
+    notifyCopy(`VMEX script (${selected.slug})`, await copyTextToClipboard(text));
+  };
+
+  const handleDownloadNearax = () => {
+    if (!selected) return;
+    const text = buildNearaxWave2Script(entryToScriptSpec(selected));
+    triggerTextDownload(`nearax_${selected.slug}.py`, text, "text/x-python");
+  };
+
+  const handleCopyNearax = async () => {
+    if (!selected) return;
+    const text = buildNearaxWave2Script(entryToScriptSpec(selected));
+    notifyCopy(`NEARAX script (${selected.slug})`, await copyTextToClipboard(text));
+  };
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
+      <div className="card">
+        <div
+          style={{
+            display: "flex",
+            flexWrap: "wrap",
+            gap: "0.75rem",
+            alignItems: "center",
+            justifyContent: "space-between",
+          }}
+        >
+          <div className="btn-row" role="group" aria-label="Filter by symmetry family">
+            {(["ALL", "QA", "QH", "QI"] as const).map((fam) => (
+              <button
+                key={fam}
+                type="button"
+                className={`btn btn-sm ${familyFilter === fam ? "btn-active" : ""}`}
+                onClick={() => setFamilyFilter(fam)}
+              >
+                {fam === "ALL" ? `All (${payload.count})` : fam === "QI" ? "Smooth QI" : fam}
+              </button>
+            ))}
+          </div>
+
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem", alignItems: "center" }}>
+            <label style={{ fontSize: "0.82rem", color: "var(--ink-muted)" }}>
+              nfp{" "}
+              <select
+                className="select-sm"
+                value={String(nfpFilter)}
+                onChange={(e) =>
+                  setNfpFilter(e.target.value === "ALL" ? "ALL" : Number(e.target.value))
+                }
+              >
+                <option value="ALL">1..5</option>
+                {[1, 2, 3, 4, 5].map((n) => (
+                  <option key={n} value={n}>
+                    {n}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label style={{ fontSize: "0.82rem", color: "var(--ink-muted)" }}>
+              Order{" "}
+              <select
+                className="select-sm"
+                value={orderFilter}
+                onChange={(e) => setOrderFilter(e.target.value as "ALL" | "r1" | "r2" | "r3")}
+              >
+                <option value="ALL">All</option>
+                <option value="r1">r1</option>
+                <option value="r2">r2</option>
+                <option value="r3">r3</option>
+              </select>
+            </label>
+
+            <label style={{ fontSize: "0.82rem", display: "inline-flex", alignItems: "center", gap: "0.3rem" }}>
+              <input
+                type="checkbox"
+                checked={wellOnly}
+                onChange={(e) => setWellOnly(e.target.checked)}
+              />
+              Magnetic well only
+            </label>
+          </div>
+        </div>
+
+        <div style={{ overflowX: "auto", marginTop: "0.85rem", maxHeight: 280 }}>
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>Configuration</th>
+                <th>Family</th>
+                <th>Order</th>
+                <th>nfp</th>
+                <th>iota</th>
+                <th>Max Elong.</th>
+                <th>min L_grad_B (m)</th>
+                <th>d2V/dpsi2 (Well)</th>
+                <th>r_sing (m)</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filtered.map((e) => {
+                const isSel = selected?.slug === e.slug;
+                const d2v = e.metrics.d2_volume_d_psi2;
+                return (
+                  <tr
+                    key={e.slug}
+                    className={isSel ? "selected" : ""}
+                    style={{ cursor: "pointer" }}
+                    onClick={() => setSelectedSlug(e.slug)}
+                  >
+                    <td>
+                      <strong>{e.name}</strong>
+                    </td>
+                    <td>{e.family}</td>
+                    <td className="mono">{e.order}</td>
+                    <td className="mono">{e.nfp}</td>
+                    <td className="mono">{e.metrics.iota.toFixed(4)}</td>
+                    <td className="mono">{e.metrics.max_elongation.toFixed(2)}</td>
+                    <td className="mono">{e.metrics.min_L_grad_B.toFixed(4)}</td>
+                    <td
+                      className="mono"
+                      style={{
+                        color:
+                          d2v === null
+                            ? "var(--ink-muted)"
+                            : d2v < 0
+                              ? "var(--ok)"
+                              : "var(--warn)",
+                      }}
+                    >
+                      {d2v === null ? "n/a (r1)" : `${d2v.toExponential(2)} (${d2v < 0 ? "well" : "hill"})`}
+                    </td>
+                    <td className="mono">
+                      {e.metrics.r_singularity !== null ? e.metrics.r_singularity.toFixed(4) : "n/a"}
+                    </td>
+                  </tr>
+                );
+              })}
+              {filtered.length === 0 && (
+                <tr>
+                  <td colSpan={9} style={{ textAlign: "center", color: "var(--ink-muted)" }}>
+                    No configurations match the active filters.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {selected && (
+        <div className="panel-split">
+          <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
+            <div className="card">
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: "0.5rem" }}>
+                <h2 style={{ margin: "0 0 0.25rem", fontSize: "1.12rem" }}>{selected.name}</h2>
+                <span className="mono" style={{ fontSize: "0.78rem", color: "var(--accent)" }}>
+                  {selected.family} / {selected.order} / nfp={selected.nfp}
+                </span>
+              </div>
+              <p style={{ margin: "0 0 0.55rem", fontSize: "0.86rem", color: "var(--ink-muted)" }}>
+                {selected.summary}
+              </p>
+              <p style={{ margin: "0 0 0.75rem", fontSize: "0.78rem", color: "var(--ink-muted)" }}>
+                <strong>Reference:</strong> {selected.reference}
+              </p>
+
+              <div className="btn-row" style={{ marginBottom: "0.65rem" }}>
+                <a className="btn btn-sm btn-accent" href={`${base}explore/?nearax=${selected.slug}`}>
+                  Open in Live Builder
+                </a>
+                <a className="btn btn-sm btn-primary" href={`${base}coils/?nearax=${selected.slug}`}>
+                  Design Coils
+                </a>
+              </div>
+
+              <div style={{ borderTop: "1px solid var(--border-soft)", paddingTop: "0.65rem" }}>
+                <strong style={{ fontSize: "0.82rem", display: "block", marginBottom: "0.4rem" }}>
+                  1-Click Code and Boundary Exports
+                </strong>
+                <div className="btn-row" style={{ marginBottom: "0.4rem" }}>
+                  <button type="button" className="btn btn-sm" onClick={handleDownloadVmec}>
+                    VMEC input.*
+                  </button>
+                  <button type="button" className="btn btn-sm" onClick={handleCopyVmec}>
+                    Copy VMEC
+                  </button>
+                </div>
+                <div className="btn-row" style={{ marginBottom: "0.4rem" }}>
+                  <button type="button" className="btn btn-sm" onClick={handleDownloadVmex}>
+                    VMEX .py
+                  </button>
+                  <button type="button" className="btn btn-sm" onClick={handleCopyVmex}>
+                    Copy VMEX
+                  </button>
+                </div>
+                <div className="btn-row">
+                  <button type="button" className="btn btn-sm" onClick={handleDownloadNearax}>
+                    NEARAX .py
+                  </button>
+                  <button type="button" className="btn btn-sm" onClick={handleCopyNearax}>
+                    Copy NEARAX
+                  </button>
+                </div>
+                {copyStatus && (
+                  <p style={{ margin: "0.45rem 0 0", fontSize: "0.78rem", color: "var(--ok)" }}>
+                    {copyStatus}
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <div className="card">
+              <strong style={{ fontSize: "0.9rem", display: "block", marginBottom: "0.5rem" }}>
+                Boozer |B| Contours (r = {selected.metrics.eval_radius.toFixed(3)} m)
+              </strong>
+              <BoozerContourCanvas
+                heatmap={boozerHeatmap}
+                nfp={selected.nfp}
+                iota={selected.metrics.iota}
+                height={200}
+                caption={
+                  selected.family === "QA"
+                    ? "Horizontal contours reflect quasiaxisymmetry along the toroidal Boozer angle. Dashed line shows slope iota."
+                    : selected.family === "QH"
+                      ? "Diagonal contours follow helical quasisymmetry along theta_B - N varphi. Dashed line shows slope iota."
+                      : "Poloidally closed contours reflect smooth quasi-isodynamic confinement with field-strength extrema at symmetry points."
+                }
+              />
+            </div>
+          </div>
+
+          <div style={{ display: "flex", flexDirection: "column", gap: "1rem", minWidth: 0 }}>
+            <div className="grid-4">
+              <div className="stat-card">
+                <div className="stat-label">Rotational Transform iota</div>
+                <div className="stat-value">{selected.metrics.iota.toFixed(4)}</div>
+              </div>
+              <div className="stat-card">
+                <div className="stat-label">Max Elongation</div>
+                <div className="stat-value">{selected.metrics.max_elongation.toFixed(3)}</div>
+              </div>
+              <div className="stat-card">
+                <div className="stat-label">min L_grad_B (m)</div>
+                <div className="stat-value">{selected.metrics.min_L_grad_B.toFixed(4)}</div>
+              </div>
+              <div className="stat-card">
+                <div className="stat-label">Magnetic Well (d2V/dpsi2)</div>
+                <div className="stat-value" style={{ fontSize: "1.05rem" }}>
+                  {selected.metrics.d2_volume_d_psi2 !== null
+                    ? selected.metrics.d2_volume_d_psi2.toExponential(2)
+                    : "n/a (r1)"}
+                </div>
+              </div>
+            </div>
+
+            {selected.order !== "r1" && (
+              <div className="grid-4">
+                <div className="stat-card">
+                  <div className="stat-label">r_singularity (m)</div>
+                  <div className="stat-value">
+                    {selected.metrics.r_singularity !== null
+                      ? selected.metrics.r_singularity.toFixed(4)
+                      : "n/a"}
+                  </div>
+                </div>
+                <div className="stat-card">
+                  <div className="stat-label">B20 Variation (T)</div>
+                  <div className="stat-value">
+                    {selected.metrics.B20_variation !== null
+                      ? selected.metrics.B20_variation.toFixed(4)
+                      : "n/a"}
+                  </div>
+                </div>
+                <div className="stat-card">
+                  <div className="stat-label">DMerc * r^2</div>
+                  <div className="stat-value">
+                    {selected.metrics.DMerc_times_r2 !== null
+                      ? selected.metrics.DMerc_times_r2.toExponential(2)
+                      : "n/a"}
+                  </div>
+                </div>
+                <div className="stat-card">
+                  <div className="stat-label">Axis Length (m)</div>
+                  <div className="stat-value">{selected.metrics.axis_length.toFixed(3)}</div>
+                </div>
+              </div>
+            )}
+
+            <div className="card">
+              <FluxSurface3D
+                mesh={mesh}
+                height={420}
+                title={`${selected.name} — ${selected.order.toUpperCase()} VMEC Surface (${selected.vmec_boundary.modes.length} Fourier modes)`}
+              />
+            </div>
+
+            <p style={{ margin: 0, fontSize: "0.78rem", color: "var(--ink-muted)" }}>
+              Data license: {payload.license}. {payload.attribution}
+            </p>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

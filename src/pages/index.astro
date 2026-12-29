@@ -17,9 +17,10 @@ const base = import.meta.env.BASE_URL.endsWith("/")
       <h1>UWPlasma Stellarator Portal</h1>
       <p>{entry.data.subtitle}</p>
       <div class="btn-row">
-        <a class="btn btn-primary" href={`${base}catalog/`}>Explore 245,028 Stellarators</a>
-        <a class="btn btn-accent" href={`${base}explore/`}>Open Near-Axis Builder</a>
-        <a class="btn" href={`${base}codes/`}>UWPlasma JAX Codes</a>
+        <a class="btn btn-primary" href={`${base}nearax/`}>NEARAX QA / QH / QI DB</a>
+        <a class="btn btn-accent" href={`${base}explore/`}>Live Near-Axis Builder</a>
+        <a class="btn" href={`${base}coils/`}>Live Coil Solver</a>
+        <a class="btn" href={`${base}catalog/`}>XGStels 245k Catalog</a>
       </div>
     </div>
     <div>
@@ -40,34 +41,50 @@ const base = import.meta.env.BASE_URL.endsWith("/")
       <div class="stat-value">245,028</div>
     </div>
     <div class="stat-card">
-      <div class="stat-label">Field Periods</div>
-      <div class="stat-value">nfp = 1..6</div>
+      <div class="stat-label">NEARAX QA / QH / QI</div>
+      <div class="stat-value">20 (nfp 1..5)</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Browser Physics</div>
+      <div class="stat-value">QS, QI &amp; Coils</div>
     </div>
     <div class="stat-card">
       <div class="stat-label">Open-Source Codes</div>
       <div class="stat-value">11 in JAX</div>
     </div>
-    <div class="stat-card">
-      <div class="stat-label">Research Group</div>
-      <div class="stat-value">UW-Madison</div>
-    </div>
   </section>
 
   <div class="grid-2" style="margin-bottom: 1.75rem;">
     <article class="card">
-      <h2>XGStels Stellarator Catalog</h2>
+      <h2>General Near-Axis Database (QA, QH, Smooth QI)</h2>
       <p>
-        Filter 245,028 quasisymmetric near-axis configurations across all six field periods. Compare signed or absolute rotational transform, inspect exact Pareto tradeoffs, view 3D flux surfaces, and download runnable NEARAX scripts or data tables.
+        Browse curated NEARAX configurations across field periods nfp = 1..5 and expansion orders r1, r2, and r3. Inspect 3D surfaces, Boozer |B| contours, magnetic well, elongation, and L_grad_B, with 1-click VMEC input and VMEX script exports.
       </p>
-      <a class="btn btn-primary" href={`${base}catalog/`}>Open Catalog</a>
+      <a class="btn btn-primary" href={`${base}nearax/`}>Open NEARAX Database</a>
     </article>
 
     <article class="card">
-      <h2>Interactive Near-Axis Builder</h2>
+      <h2>Live Near-Axis Builder (QS &amp; Smooth QI)</h2>
       <p>
-        Tune magnetic axis harmonics and field parameters in real time. Inspect 1st-order 3D flux surfaces, Frenet normal-plane cross-sections, Boozer magnetic field contours, and 1D diagnostic profiles, then export exact NEARAX inputs.
+        Adjust axis harmonics, field modulation, and plasma minor radius to solve 1st-order Qsc and smooth Qic equilibria in under 20 ms directly in TypeScript. Export runnable VMEC, VMEX, and NEARAX code or pass the surface to the coil solver.
       </p>
       <a class="btn btn-accent" href={`${base}explore/`}>Open Near-Axis Builder</a>
+    </article>
+
+    <article class="card">
+      <h2>Live Plasma-Coil Solver (REGCOIL)</h2>
+      <p>
+        Compute modular stellarator coils directly in the browser via a regularized winding-surface current-potential least-squares solve and closed Marching Squares contour extraction. Inspect discrete Biot-Savart B.n/|B| error and export coils.* plus ESSOS/VMEX scripts.
+      </p>
+      <a class="btn btn-primary" href={`${base}coils/`}>Open Coil Solver</a>
+    </article>
+
+    <article class="card">
+      <h2>XGStels 245,028 Stellarator Catalog</h2>
+      <p>
+        Filter 245,028 quasisymmetric near-axis configurations across all six field periods. Compare signed or absolute rotational transform, inspect exact Pareto tradeoffs, view 3D flux surfaces, and download runnable NEARAX scripts or data tables.
+      </p>
+      <a class="btn" href={`${base}catalog/`}>Open XGStels Catalog</a>
     </article>
   </div>
 

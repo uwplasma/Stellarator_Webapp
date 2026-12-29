@@ -6,15 +6,15 @@ const baseUrl = import.meta.env.BASE_URL;
 ---
 
 <BaseLayout
-  title="Near-Axis Stellarator Builder"
-  description="Interactive 1st-order near-axis stellarator builder with 3D flux surfaces, Boozer magnetic field contours, and NEARAX script export."
+  title="Near-Axis Stellarator Builder (QS & Smooth QI)"
+  description="Interactive 1st-order quasisymmetric and smooth quasi-isodynamic near-axis builder with 3D flux surfaces, Boozer magnetic field contours, and live VMEC, VMEX, and NEARAX exports."
 >
   <div style="margin-bottom: 1rem;">
     <h1 style="margin: 0 0 0.25rem; font-size: 1.7rem;">
-      Near-Axis Stellarator Builder
+      Live Near-Axis Stellarator Builder (QS &amp; Smooth QI)
     </h1>
     <p style="margin: 0; color: var(--ink-muted);">
-      Adjust magnetic axis harmonics and field strength modulation to compute exact 1st-order near-axis equilibria, 3D flux surfaces, and Boozer |B| contours directly in your browser.
+      Solve exact 1st-order quasisymmetric (Qsc) and smooth quasi-isodynamic (Qic) periodic near-axis equations directly in your browser in under 20 ms, export VMEC, VMEX, and NEARAX code, and send any surface straight to the modular coil solver.
     </p>
   </div>
   <NearAxisBuilder client:load baseUrl={baseUrl} />

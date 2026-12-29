@@ -510,19 +510,28 @@ export function solveNearAxis(input: NearAxisInput): NearAxisResult {
     if (rCap < geoMaxR) geoMaxR = rCap;
   }
 
-  // Exact Landreman (2021) L_grad_B from the symmetric traceless grad(B) tensor on axis.
-  const dKappaDphi = matVec(Dphi, curvature, nphi);
+  // Exact grad(B) tensor on axis matching NEARAX first_order.py (supports arbitrary B0 and I2).
+  const dX1c = matVec(Dvarphi, X1c, nphi);
+  const dY1s = matVec(Dvarphi, Y1s, nphi);
+  const dY1c = matVec(Dvarphi, Y1c, nphi);
+  const absG0OverB0 = axisLength / TWO_PI;
+  const factor = (spsi * B0) / absG0OverB0;
   let minLGradB = Number.POSITIVE_INFINITY;
   for (let i = 0; i < nphi; i++) {
     const k = curvature[i];
     const t = torsion[i];
-    const s = sigma[i];
     const x1c = X1c[i];
-    const dKdl = dKappaDphi[i] / d_l_d_phi[i];
-    const g_nn = -dKdl / k + (iotaN / G0) * s;
-    const g_nb = -t - (iotaN / G0) * (x1c * x1c);
-    const normSq = 2.0 * (k * k + g_nn * g_nn + g_nb * g_nb);
-    const lgb = Math.SQRT2 / Math.sqrt(Math.max(normSq, 1e-18));
+    const y1s = Y1s[i];
+    const y1c = Y1c[i];
+    const twist = sG * spsi * absG0OverB0 * t;
+    const tn = sG * B0 * k;
+    const nt = tn;
+    const bb = factor * (x1c * dY1s[i] - iotaN * x1c * y1c);
+    const nn = factor * (dX1c[i] * y1s + iotaN * x1c * y1c);
+    const bn = factor * (-twist - iotaN * x1c * x1c);
+    const nb = factor * (dY1c[i] * y1s - dY1s[i] * y1c + twist + iotaN * (y1s * y1s + y1c * y1c));
+    const frob2 = nn * nn + bn * bn + nb * nb + bb * bb + tn * tn + nt * nt;
+    const lgb = B0 * Math.sqrt(2.0 / Math.max(frob2, 1e-30));
     L_grad_B[i] = lgb;
     if (lgb < minLGradB) minLGradB = lgb;
   }

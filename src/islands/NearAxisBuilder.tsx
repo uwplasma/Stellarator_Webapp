@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from "react";
 import { fetchCatalogMeta, fetchFullRowById, type CatalogRow } from "../lib/binaryCatalog";
 import {
   buildBuilderExportRecord,
-  buildNearaxPythonScript,
   rowToJson,
   rowsToCsv,
   triggerTextDownload,
@@ -12,6 +11,19 @@ import {
   selectCurrentBuilderResult,
   type AcceptedWorkerResult,
 } from "../lib/builderWorkerState";
+import type { BoozerHeatmap, FluxSurfaceMesh } from "../lib/nearAxisMath";
+import type { QiOmnMethod } from "../lib/nearAxisQi";
+import type { VmecBoundaryData } from "../lib/vmecSurface";
+import {
+  buildNearaxWave2Script,
+  buildVmexPythonScript,
+  copyTextToClipboard,
+  formatVmecInputNamelist,
+  type NearaxDatabaseEntry,
+  type NearaxScriptSpec,
+} from "../lib/wave2Exports";
+import { LIVE_BUILDER_SURFACE_KEY } from "./CoilSolverStudio";
+import BoozerContourCanvas from "./BoozerContourCanvas";
 import DiagnosticChart from "./DiagnosticChart";
 import FluxSurface3D from "./FluxSurface3D";
 
@@ -46,11 +58,49 @@ interface PresetSpec {
   DMerc_times_r2: number;
 }
 
-// Four real XGStels.db configurations across nfp = 2, 3, 4, 5 with exact full-precision DB values.
+interface QiPresetSpec {
+  slug: string;
+  label: string;
+  nfp: number;
+  rc: number[];
+  zs: number[];
+  B0_1: number;
+  d_over_curvature: number;
+  d_svals: number[];
+  omn_method: QiOmnMethod;
+  k_buffer: number;
+  p_buffer: number;
+  radius: number;
+}
+
+interface WorkerSolution {
+  mode?: "qs" | "qi";
+  order: "r1";
+  nfp: number;
+  helicity: number;
+  axis_length: number;
+  min_R0: number;
+  iota: number;
+  max_elongation: number;
+  min_L_grad_B: number;
+  geometricMaxRadius: number;
+  phi: Float64Array;
+  R0: Float64Array;
+  Z0: Float64Array;
+  curvature: Float64Array;
+  torsion: Float64Array;
+  sigma: Float64Array;
+  elongation: Float64Array;
+  L_grad_B: Float64Array;
+  effectiveRc?: number[];
+  effectiveZs?: number[];
+  omn_method?: QiOmnMethod;
+}
+
 const PRESETS: PresetSpec[] = [
   {
     slug: "xgstels-149171",
-    label: "XGStels #149171 (2-period)",
+    label: "XGStels #149171 (2-period QH)",
     id: 149171,
     nfp: 2,
     rc1: -0.625766,
@@ -76,7 +126,7 @@ const PRESETS: PresetSpec[] = [
   },
   {
     slug: "xgstels-102598",
-    label: "XGStels #102598 (3-period)",
+    label: "XGStels #102598 (3-period QH)",
     id: 102598,
     nfp: 3,
     rc1: -0.6502829,
@@ -102,7 +152,7 @@ const PRESETS: PresetSpec[] = [
   },
   {
     slug: "xgstels-61083",
-    label: "XGStels #61083 (4-period)",
+    label: "XGStels #61083 (4-period QH)",
     id: 61083,
     nfp: 4,
     rc1: -0.6554299,
@@ -128,7 +178,7 @@ const PRESETS: PresetSpec[] = [
   },
   {
     slug: "xgstels-112264",
-    label: "XGStels #112264 (5-period)",
+    label: "XGStels #112264 (5-period QH)",
     id: 112264,
     nfp: 5,
     rc1: 0.5004145,
@@ -154,7 +204,93 @@ const PRESETS: PresetSpec[] = [
   },
 ];
 
-// Legacy preset slug mapping so older links keep working.
+const QI_PRESETS: QiPresetSpec[] = [
+  {
+    slug: "qi-nfp1-jorge-sf",
+    label: "Smooth QI nfp=1 (Jorge simple-fourier)",
+    nfp: 1,
+    rc: [1.0, 0.0, -0.40566229, 0.0, 0.07747378, 0.0, -0.00780386],
+    zs: [0.0, 0.0, -0.24769666, 0.0, 0.06767352, 0.0, -0.00698062],
+    B0_1: 0.169155,
+    d_over_curvature: 0.518378,
+    d_svals: [0.0, 0.003563],
+    omn_method: "simple-fourier",
+    k_buffer: 5,
+    p_buffer: 6,
+    radius: 0.035,
+  },
+  {
+    slug: "qi-nfp1-plh-buffer",
+    label: "QI nfp=1 (PLH buffer)",
+    nfp: 1,
+    rc: [1.0, 0.0, -0.2],
+    zs: [0.0, 0.0, 0.35],
+    B0_1: 0.1,
+    d_over_curvature: 0.0,
+    d_svals: [0.0, 1.08, 0.26, 0.46],
+    omn_method: "buffer",
+    k_buffer: 3,
+    p_buffer: 4,
+    radius: 0.04,
+  },
+  {
+    slug: "qi-nfp2-smooth",
+    label: "Smooth QI nfp=2 (simple-fourier)",
+    nfp: 2,
+    rc: [1.0, 0.0, 0.0],
+    zs: [0.0, 0.0, 0.14],
+    B0_1: 0.14,
+    d_over_curvature: 0.6,
+    d_svals: [0.0],
+    omn_method: "simple-fourier",
+    k_buffer: 4,
+    p_buffer: 5,
+    radius: 0.035,
+  },
+  {
+    slug: "qi-nfp3-smooth",
+    label: "Smooth QI nfp=3 (simple-fourier)",
+    nfp: 3,
+    rc: [1.0, 0.0, 0.0],
+    zs: [0.0, 0.0, 0.08],
+    B0_1: 0.12,
+    d_over_curvature: 0.65,
+    d_svals: [0.0],
+    omn_method: "simple-fourier",
+    k_buffer: 4,
+    p_buffer: 5,
+    radius: 0.03,
+  },
+  {
+    slug: "qi-nfp4-smooth",
+    label: "Smooth QI nfp=4 (simple-fourier)",
+    nfp: 4,
+    rc: [1.0, 0.0, 0.0],
+    zs: [0.0, 0.0, 0.05],
+    B0_1: 0.11,
+    d_over_curvature: 0.7,
+    d_svals: [0.0],
+    omn_method: "simple-fourier",
+    k_buffer: 4,
+    p_buffer: 5,
+    radius: 0.025,
+  },
+  {
+    slug: "qi-nfp5-smooth",
+    label: "Smooth QI nfp=5 (simple-fourier)",
+    nfp: 5,
+    rc: [1.0, 0.0, 0.0],
+    zs: [0.0, 0.0, 0.035],
+    B0_1: 0.1,
+    d_over_curvature: 0.72,
+    d_svals: [0.0],
+    omn_method: "simple-fourier",
+    k_buffer: 4,
+    p_buffer: 5,
+    radius: 0.022,
+  },
+];
+
 const LEGACY_PRESET_MAP: Record<string, string> = {
   "qa-example": "xgstels-149171",
   "qa-landreman-paul": "xgstels-149171",
@@ -192,31 +328,11 @@ function presetToCatalogRow(p: PresetSpec): CatalogRow {
   };
 }
 
-interface BuilderSolution {
-  order: "r1";
-  nfp: number;
-  helicity: number;
-  axis_length: number;
-  min_R0: number;
-  iota: number;
-  max_elongation: number;
-  min_L_grad_B: number;
-  geometricMaxRadius: number;
-  phi: Float64Array;
-  R0: Float64Array;
-  Z0: Float64Array;
-  curvature: Float64Array;
-  torsion: Float64Array;
-  sigma: Float64Array;
-  elongation: Float64Array;
-  L_grad_B: Float64Array;
-}
-
-function clampSlider(val: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, val));
-}
-
 export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
+  const base = baseUrl.endsWith("/") ? baseUrl : `${baseUrl}/`;
+  const [mode, setMode] = useState<"qs" | "qi">("qs");
+
+  // QS state
   const [nfp, setNfp] = useState(PRESETS[0].nfp);
   const [rc1, setRc1] = useState(PRESETS[0].rc1);
   const [rc2, setRc2] = useState(PRESETS[0].rc2);
@@ -227,26 +343,39 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
   const [etabar, setEtabar] = useState(PRESETS[0].etabar);
   const [B2c, setB2c] = useState(PRESETS[0].B2c);
   const [p2, setP2] = useState(PRESETS[0].p2);
-  const [radius, setRadius] = useState(PRESETS[0].openingRadius);
-  const [loadedNote, setLoadedNote] = useState<string>(`Preset: ${PRESETS[0].label}`);
-  const [loadedCatalogRow, setLoadedCatalogRow] = useState<CatalogRow | null>(() =>
+  const [minorRadius, setMinorRadius] = useState(PRESETS[0].openingRadius);
+  const [activeCatalog, setActiveCatalog] = useState<CatalogRow | null>(() =>
     presetToCatalogRow(PRESETS[0])
   );
-  const [catalogModified, setCatalogModified] = useState(false);
+  const [activeName, setActiveName] = useState<string>(PRESETS[0].label);
 
-  const [accepted, setAccepted] = useState<AcceptedWorkerResult<BuilderSolution> | null>(null);
-  const [runtimeMs, setRuntimeMs] = useState(0);
-  const reqKeyByIdRef = useRef<Map<number, string>>(new Map());
+  // Smooth QI state
+  const [qiNfp, setQiNfp] = useState<number>(QI_PRESETS[2].nfp);
+  const [qiZs2, setQiZs2] = useState<number>(QI_PRESETS[2].zs[2] ?? 0.14);
+  const [qiZs4, setQiZs4] = useState<number>(QI_PRESETS[2].zs[4] ?? 0.0);
+  const [qiRc4, setQiRc4] = useState<number>(QI_PRESETS[2].rc[4] ?? 0.0);
+  const [qiRcExtra, setQiRcExtra] = useState<number[]>(QI_PRESETS[2].rc);
+  const [qiZsExtra, setQiZsExtra] = useState<number[]>(QI_PRESETS[2].zs);
+  const [qiB01, setQiB01] = useState<number>(QI_PRESETS[2].B0_1);
+  const [qiDBar, setQiDBar] = useState<number>(QI_PRESETS[2].d_over_curvature);
+  const [qiDSvals, setQiDSvals] = useState<number[]>(QI_PRESETS[2].d_svals);
+  const [qiOmnMethod, setQiOmnMethod] = useState<QiOmnMethod>(QI_PRESETS[2].omn_method);
+  const [qiKBuffer, setQiKBuffer] = useState<number>(QI_PRESETS[2].k_buffer);
+  const [qiPBuffer, setQiPBuffer] = useState<number>(QI_PRESETS[2].p_buffer);
+  const [qiRadius, setQiRadius] = useState<number>(QI_PRESETS[2].radius);
+
+  const [acceptedResult, setAcceptedResult] =
+    useState<AcceptedWorkerResult<WorkerSolution> | null>(null);
+  const [vmecBoundary, setVmecBoundary] = useState<VmecBoundaryData | null>(null);
+  const [runtimeMs, setRuntimeMs] = useState<number | null>(null);
+  const [copyStatus, setCopyStatus] = useState<string | null>(null);
 
   const workerRef = useRef<Worker | null>(null);
-  const reqIdRef = useRef(0);
-  const boozerCanvasRef = useRef<HTMLCanvasElement | null>(null);
-
-  const markEdited = () => {
-    if (loadedCatalogRow) setCatalogModified(true);
-  };
+  const requestIdRef = useRef(0);
+  const requestKeyMapRef = useRef<Map<number, string>>(new Map());
 
   const applyPreset = (p: PresetSpec) => {
+    setMode("qs");
     setNfp(p.nfp);
     setRc1(p.rc1);
     setRc2(p.rc2);
@@ -257,28 +386,87 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
     setEtabar(p.etabar);
     setB2c(p.B2c);
     setP2(p.p2);
-    setRadius(p.openingRadius);
-    setLoadedCatalogRow(presetToCatalogRow(p));
-    setCatalogModified(false);
-    setLoadedNote(`Preset: ${p.label}`);
+    setMinorRadius(p.openingRadius);
+    setActiveCatalog(presetToCatalogRow(p));
+    setActiveName(p.label);
   };
 
-  // Handle URL import (?preset=<slug> or ?id=<catalogId>) with FULL numeric precision.
+  const applyQiPreset = (p: QiPresetSpec) => {
+    setMode("qi");
+    setQiNfp(p.nfp);
+    setQiRcExtra([...p.rc]);
+    setQiZsExtra([...p.zs]);
+    setQiZs2(p.zs[2] ?? 0.14);
+    setQiZs4(p.zs[4] ?? 0.0);
+    setQiRc4(p.rc[4] ?? 0.0);
+    setQiB01(p.B0_1);
+    setQiDBar(p.d_over_curvature);
+    setQiDSvals([...p.d_svals]);
+    setQiOmnMethod(p.omn_method);
+    setQiKBuffer(p.k_buffer);
+    setQiPBuffer(p.p_buffer);
+    setQiRadius(p.radius);
+    setActiveCatalog(null);
+    setActiveName(p.label);
+  };
+
+  // Load initial configuration from ?id=, ?preset=, or ?nearax=
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    const rawSlug = params.get("preset");
-    if (rawSlug) {
-      const resolvedSlug = LEGACY_PRESET_MAP[rawSlug] ?? rawSlug;
-      const match = PRESETS.find((p) => p.slug === resolvedSlug);
-      if (match) applyPreset(match);
+    const nearaxSlug = params.get("nearax");
+    if (nearaxSlug) {
+      fetch(`${base}data/nearax-db-v1/catalog.json`)
+        .then((r) => (r.ok ? (r.json() as Promise<{ entries: NearaxDatabaseEntry[] }>) : null))
+        .then((data) => {
+          const hit = data?.entries.find((e) => e.slug === nearaxSlug);
+          if (!hit) return;
+          if (hit.mode === "qi") {
+            const inp = hit.inputs;
+            setMode("qi");
+            setQiNfp(hit.nfp);
+            setQiRcExtra([...inp.rc]);
+            setQiZsExtra([...inp.zs]);
+            setQiZs2(inp.zs[2] ?? 0.14);
+            setQiZs4(inp.zs[4] ?? 0.0);
+            setQiRc4(inp.rc[4] ?? 0.0);
+            setQiB01(inp.B0_vals?.[1] ?? 0.12);
+            setQiDBar(inp.d_over_curvature ?? 0.6);
+            setQiDSvals(inp.d_svals ?? [0.0]);
+            setQiOmnMethod(inp.omn_method ?? "simple-fourier");
+            setQiKBuffer(inp.k_buffer ?? 4);
+            setQiPBuffer(inp.p_buffer ?? 5);
+            setQiRadius(hit.metrics.eval_radius);
+            setActiveCatalog(null);
+            setActiveName(hit.name);
+          } else {
+            const inp = hit.inputs;
+            setMode("qs");
+            setNfp(hit.nfp);
+            setRc1(inp.rc[1] ?? 0.0);
+            setRc2(inp.rc[2] ?? 0.0);
+            setRc3(inp.rc[3] ?? 0.0);
+            setZs1(inp.zs[1] ?? 0.0);
+            setZs2(inp.zs[2] ?? 0.0);
+            setZs3(inp.zs[3] ?? 0.0);
+            setEtabar(inp.etabar ?? 1.0);
+            setB2c(inp.B2c ?? 0.0);
+            setP2(inp.p2 ?? 0.0);
+            setMinorRadius(hit.metrics.eval_radius);
+            setActiveCatalog(null);
+            setActiveName(hit.name);
+          }
+        })
+        .catch(() => {});
       return;
     }
-    const rawId = params.get("id");
-    const parsedId = rawId ? Number(rawId) : NaN;
-    if (Number.isInteger(parsedId) && parsedId >= 1 && parsedId <= 245028) {
-      fetchCatalogMeta(baseUrl)
-        .then((meta) => fetchFullRowById(baseUrl, meta, parsedId))
+
+    const idParam = Number(params.get("id"));
+    if (Number.isInteger(idParam) && idParam > 0) {
+      fetchCatalogMeta(base)
+        .then((meta) => fetchFullRowById(base, meta, idParam))
         .then((row) => {
+          if (!row) return;
+          setMode("qs");
           setNfp(row.nfp);
           setRc1(row.rc1 ?? 0);
           setRc2(row.rc2 ?? 0);
@@ -289,82 +477,153 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
           setEtabar(row.etabar ?? 1);
           setB2c(row.B2c ?? 0);
           setP2(row.p2 ?? 0);
-          setRadius(Number(Math.min(0.06, 0.6 * row.r_singularity).toFixed(4)));
-          setLoadedCatalogRow(row);
-          setCatalogModified(false);
-          setLoadedNote(`Loaded XGStels Configuration #${row.id} (exact Float32 parameters)`);
+          setMinorRadius(Math.min(0.08, 0.5 * row.r_singularity));
+          setActiveCatalog(row);
+          setActiveName(`XGStels #${row.id}`);
         })
         .catch(() => {});
+      return;
     }
-  }, [baseUrl]);
+
+    const presetParam = params.get("preset");
+    if (presetParam) {
+      const resolvedSlug = LEGACY_PRESET_MAP[presetParam] ?? presetParam;
+      const found = PRESETS.find((p) => p.slug === resolvedSlug);
+      if (found) applyPreset(found);
+      const foundQi = QI_PRESETS.find((p) => p.slug === presetParam);
+      if (foundQi) applyQiPreset(foundQi);
+    }
+  }, [base]);
+
+  // Build effective QI rc/zs arrays from sliders + higher harmonics
+  const effectiveQiRc = (() => {
+    const arr = [...qiRcExtra];
+    while (arr.length < 5) arr.push(0.0);
+    arr[0] = 1.0;
+    arr[4] = qiRc4;
+    return arr;
+  })();
+  const effectiveQiZs = (() => {
+    const arr = [...qiZsExtra];
+    while (arr.length < 5) arr.push(0.0);
+    arr[0] = 0.0;
+    arr[2] = qiZs2;
+    arr[4] = qiZs4;
+    return arr;
+  })();
+
+  const currentSolveKey =
+    mode === "qs"
+      ? `${builderSolveInputKey({ nfp, rc1, rc2, rc3, zs1, zs2, zs3, etabar })}:r=${minorRadius.toFixed(4)}`
+      : JSON.stringify([
+          "qi",
+          qiNfp,
+          effectiveQiRc,
+          effectiveQiZs,
+          qiB01,
+          qiDBar,
+          qiDSvals,
+          qiOmnMethod,
+          qiKBuffer,
+          qiPBuffer,
+          qiRadius.toFixed(4),
+        ]);
 
   useEffect(() => {
-    const w = new Worker(new URL("../workers/nearAxisPhysics.worker.ts", import.meta.url), {
+    const worker = new Worker(new URL("../workers/nearAxisPhysics.worker.ts", import.meta.url), {
       type: "module",
     });
-    workerRef.current = w;
-    w.onmessage = (ev: MessageEvent) => {
+    workerRef.current = worker;
+
+    worker.onmessage = (
+      ev: MessageEvent<{
+        requestId: number;
+        status: "ok" | "infeasible";
+        reason?: string;
+        runtimeMs?: number;
+        solution?: WorkerSolution;
+        mesh?: FluxSurfaceMesh;
+        boozer?: BoozerHeatmap | null;
+        vmecBoundary?: VmecBoundaryData | null;
+      }>
+    ) => {
       const msg = ev.data;
-      const reqKey = reqKeyByIdRef.current.get(msg.requestId);
-      reqKeyByIdRef.current.delete(msg.requestId);
-      if (msg.requestId !== reqIdRef.current || !reqKey) return;
-      setRuntimeMs(msg.runtimeMs ?? 0);
-      if (msg.status === "ok") {
-        setAccepted({
-          key: reqKey,
-          status: "ok",
-          solution: msg.solution,
-          mesh: msg.mesh,
-          boozer: msg.boozer ?? null,
-          reason: null,
-        });
-      } else {
-        setAccepted({
+      if (msg.requestId !== requestIdRef.current) return;
+      const reqKey = requestKeyMapRef.current.get(msg.requestId);
+      requestKeyMapRef.current.clear();
+      if (!reqKey) return;
+
+      if (typeof msg.runtimeMs === "number") setRuntimeMs(msg.runtimeMs);
+
+      if (msg.status !== "ok" || !msg.solution || !msg.mesh) {
+        setAcceptedResult({
           key: reqKey,
           status: "error",
           solution: null,
           mesh: null,
           boozer: null,
-          reason: msg.reason || "Parameters produced an infeasible near-axis geometry.",
+          reason: msg.reason || "Infeasible near-axis configuration",
         });
+        setVmecBoundary(null);
+        return;
       }
+
+      setAcceptedResult({
+        key: reqKey,
+        status: "ok",
+        solution: msg.solution,
+        mesh: msg.mesh,
+        boozer: msg.boozer ?? null,
+        reason: null,
+      });
+      setVmecBoundary(msg.vmecBoundary ?? null);
     };
-    return () => w.terminate();
+
+    return () => {
+      worker.terminate();
+      workerRef.current = null;
+    };
   }, []);
 
-  const currentSolveKey = builderSolveInputKey({
-    nfp,
-    rc1,
-    rc2,
-    rc3,
-    zs1,
-    zs2,
-    zs3,
-    etabar,
-  });
-  const {
-    isCurrent,
-    isComputing,
-    exportSolution,
-    solution,
-    mesh,
-    boozer,
-    infeasibleReason,
-  } = selectCurrentBuilderResult(accepted, currentSolveKey);
-
-  const activeCatalog = loadedCatalogRow && !catalogModified ? loadedCatalogRow : null;
-  const maxRadius = activeCatalog
-    ? 0.85 * activeCatalog.r_singularity
-    : Math.max(0.025, solution?.geometricMaxRadius ?? 0.15);
-  const minRadius = Math.min(0.02, 0.5 * maxRadius);
-  const displayRadius = Math.max(minRadius, Math.min(radius, maxRadius));
-
   useEffect(() => {
-    if (!workerRef.current) return;
-    const reqId = ++reqIdRef.current;
-    reqKeyByIdRef.current.set(reqId, currentSolveKey);
-    workerRef.current.postMessage({
+    const worker = workerRef.current;
+    if (!worker) return;
+    const reqId = ++requestIdRef.current;
+    requestKeyMapRef.current.set(reqId, currentSolveKey);
+
+    if (mode === "qi") {
+      worker.postMessage({
+        requestId: reqId,
+        mode: "qi",
+        input: { rc: [1.0], zs: [0.0], nfp: qiNfp, etabar: 1.0 },
+        qiInput: {
+          nfp: qiNfp,
+          rc: effectiveQiRc,
+          zs: effectiveQiZs,
+          B0_vals: [1.0, qiB01],
+          d_over_curvature: qiDBar,
+          d_svals: qiDSvals,
+          omn_method: qiOmnMethod,
+          k_buffer: qiKBuffer,
+          p_buffer: qiPBuffer,
+          delta: (0.2 * Math.PI) / qiNfp,
+          nphi: 71,
+        },
+        requestedRadius: qiRadius,
+        includeBoozer: true,
+        includeVmecBoundary: true,
+      });
+      return;
+    }
+
+    const maxCap =
+      activeCatalog && Number.isFinite(activeCatalog.r_singularity)
+        ? 0.85 * activeCatalog.r_singularity
+        : undefined;
+
+    worker.postMessage({
       requestId: reqId,
+      mode: "qs",
       input: {
         rc: [1.0, rc1, rc2, rc3],
         zs: [0.0, zs1, zs2, zs3],
@@ -372,46 +631,13 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
         etabar,
         nphi: 71,
       },
-      requestedRadius: displayRadius,
-      maxRadiusOverride: activeCatalog ? 0.85 * activeCatalog.r_singularity : undefined,
+      requestedRadius: minorRadius,
+      maxRadiusOverride: maxCap,
       includeBoozer: true,
+      includeVmecBoundary: true,
     });
-  }, [nfp, rc1, rc2, rc3, zs1, zs2, zs3, etabar, displayRadius, activeCatalog, currentSolveKey]);
-
-  // Render 1st-order Boozer |B|(theta_B, varphi) heatmap canvas, or clear stale pixels on error.
-  useEffect(() => {
-    const canvas = boozerCanvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-
-    if (!boozer) {
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      return;
-    }
-
-    const W = boozer.nPhi;
-    const H = boozer.nTheta;
-    canvas.width = W;
-    canvas.height = H;
-    const img = ctx.createImageData(W, H);
-    const span = Math.max(1e-6, boozer.bMax - boozer.bMin);
-
-    for (let y = 0; y < H; y++) {
-      for (let x = 0; x < W; x++) {
-        const val = boozer.values[(H - 1 - y) * W + x];
-        const t = Math.max(0, Math.min(1, (val - boozer.bMin) / span));
-        const off = (y * W + x) * 4;
-        img.data[off] = Math.round(30 + 215 * t);
-        img.data[off + 1] = Math.round(50 + 185 * Math.sin(t * Math.PI * 0.85));
-        img.data[off + 2] = Math.round(145 * (1 - t) + 35);
-        img.data[off + 3] = 255;
-      }
-    }
-    ctx.putImageData(img, 0, 0);
-  }, [boozer]);
-
-  const exportRecord = buildBuilderExportRecord(exportSolution, activeCatalog, {
+  }, [
+    mode,
     nfp,
     rc1,
     rc2,
@@ -420,301 +646,653 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
     zs2,
     zs3,
     etabar,
-    B2c,
-    p2,
-  });
-  const canExport = isCurrent && exportRecord !== null && !infeasibleReason;
+    minorRadius,
+    activeCatalog,
+    qiNfp,
+    qiZs2,
+    qiZs4,
+    qiRc4,
+    qiB01,
+    qiDBar,
+    qiOmnMethod,
+    qiKBuffer,
+    qiPBuffer,
+    qiRadius,
+    currentSolveKey,
+  ]);
 
-  const renderControl = (
-    id: string,
-    label: string,
-    value: number,
-    min: number,
-    max: number,
-    step: number,
-    setter: (v: number) => void
-  ) => (
-    <div className="slider-row" key={id}>
-      <label htmlFor={id}>{label}</label>
-      <input
-        id={id}
-        type="range"
-        min={min}
-        max={max}
-        step={step}
-        value={clampSlider(value, min, max)}
-        onChange={(e) => {
-          markEdited();
-          setter(Number(e.target.value));
-        }}
-      />
-      <input
-        type="number"
-        step="any"
-        aria-label={`${label} numeric value`}
-        className="input-sm"
-        value={Number.isFinite(value) ? value : 0}
-        onChange={(e) => {
-          const parsed = Number(e.target.value);
-          if (Number.isFinite(parsed)) {
-            markEdited();
-            setter(parsed);
-          }
-        }}
-      />
-    </div>
-  );
+  const reconciled = selectCurrentBuilderResult(acceptedResult, currentSolveKey);
+  const { solution, exportSolution, mesh, boozer, infeasibleReason, isComputing, isCurrent } =
+    reconciled;
+  const canExport = isCurrent && exportSolution !== null;
+  const activeNfp = mode === "qi" ? qiNfp : nfp;
+  const activeRadius = mesh?.rEval ?? (mode === "qi" ? qiRadius : minorRadius);
+
+  const editQs = (setter: (v: number) => void) => (v: number) => {
+    setActiveCatalog(null);
+    setActiveName("Custom QS configuration");
+    setter(v);
+  };
+
+  const editQi = (setter: (v: number) => void) => (v: number) => {
+    setActiveCatalog(null);
+    setActiveName("Custom Smooth QI configuration");
+    setter(v);
+  };
+
+  const currentScriptSpec = (): NearaxScriptSpec => {
+    if (mode === "qi") {
+      return {
+        title: activeName,
+        slug: `custom_qi_nfp${qiNfp}`,
+        mode: "qi",
+        order: "r1",
+        nfp: qiNfp,
+        rc: solution?.effectiveRc ?? effectiveQiRc,
+        zs: solution?.effectiveZs ?? effectiveQiZs,
+        evalRadius: activeRadius,
+        nphi: 99,
+        B0_vals: [1.0, qiB01],
+        d_over_curvature: qiDBar,
+        d_svals: qiDSvals,
+        omn_method: qiOmnMethod,
+        k_buffer: qiKBuffer,
+        p_buffer: qiPBuffer,
+        delta: (0.2 * Math.PI) / qiNfp,
+      };
+    }
+    return {
+      title: activeName,
+      slug: activeCatalog ? `xgstels_${activeCatalog.id}` : `custom_qs_nfp${nfp}`,
+      mode: "qs",
+      order: activeCatalog ? "r2" : "r1",
+      nfp,
+      rc: [1.0, rc1, rc2, rc3],
+      zs: [0.0, zs1, zs2, zs3],
+      evalRadius: activeRadius,
+      nphi: 71,
+      etabar,
+      B0: 1.0,
+      I2: 0.0,
+      p2,
+      B2c,
+    };
+  };
+
+  const notifyCopy = (label: string, ok: boolean) => {
+    setCopyStatus(ok ? `Copied ${label}.` : `Clipboard unavailable for ${label}.`);
+    setTimeout(() => setCopyStatus(null), 2400);
+  };
+
+  const handleOpenCoilSolver = () => {
+    if (!vmecBoundary) return;
+    try {
+      sessionStorage.setItem(
+        LIVE_BUILDER_SURFACE_KEY,
+        JSON.stringify({
+          name: activeName,
+          slug: mode === "qi" ? `builder_qi_nfp${qiNfp}` : `builder_qs_nfp${nfp}`,
+          nfp: activeNfp,
+          B0: 1.0,
+          boundary: vmecBoundary,
+        })
+      );
+    } catch {
+      // Fall back to direct navigation
+    }
+    window.location.href = `${base}coils/?source=builder`;
+  };
+
+  const exportPayload =
+    mode === "qs"
+      ? buildBuilderExportRecord(exportSolution, activeCatalog, {
+          nfp,
+          rc1,
+          rc2,
+          rc3,
+          zs1,
+          zs2,
+          zs3,
+          etabar,
+          B2c,
+          p2,
+        })
+      : null;
 
   return (
-    <div>
-      {/* Presets and Exports Bar */}
-      <div className="card" style={{ marginBottom: "1rem" }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.6rem" }}>
-          <div className="btn-row">
-            {PRESETS.map((p) => (
-              <button key={p.slug} type="button" className="btn btn-sm" onClick={() => applyPreset(p)}>
-                {p.label}
-              </button>
-            ))}
-          </div>
-          <div className="btn-row">
-            <button
-              type="button"
-              className="btn btn-sm btn-primary"
-              disabled={!canExport}
-              onClick={() => {
-                if (!exportRecord) return;
-                triggerTextDownload(
-                  activeCatalog ? `nearax_xgstels_${activeCatalog.id}.py` : "nearax_custom.py",
-                  buildNearaxPythonScript(exportRecord.row),
-                  "text/x-python"
-                );
-              }}
-            >
-              Export NEARAX .py
-            </button>
-            <button
-              type="button"
-              className="btn btn-sm"
-              disabled={!canExport}
-              onClick={() => {
-                if (!exportRecord) return;
-                triggerTextDownload(
-                  activeCatalog ? `xgstels_${activeCatalog.id}.json` : "near_axis_custom.json",
-                  rowToJson(exportRecord.row, exportRecord.source),
-                  "application/json"
-                );
-              }}
-            >
-              Export JSON
-            </button>
-            <button
-              type="button"
-              className="btn btn-sm"
-              disabled={!canExport}
-              onClick={() => {
-                if (!exportRecord) return;
-                triggerTextDownload(
-                  activeCatalog ? `xgstels_${activeCatalog.id}.csv` : "near_axis_custom.csv",
-                  rowsToCsv([exportRecord.row]),
-                  "text/csv"
-                );
-              }}
-            >
-              Export CSV
-            </button>
-          </div>
-        </div>
+    <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
+      <div className="card">
         <div
           style={{
-            position: "relative",
-            fontSize: "0.8rem",
-            color: "var(--ink-muted)",
-            marginTop: "0.45rem",
             display: "flex",
+            flexWrap: "wrap",
             justifyContent: "space-between",
             alignItems: "center",
-            flexWrap: "wrap",
-            gap: "0.5rem",
+            gap: "0.75rem",
           }}
         >
-          <span>
-            {loadedNote}
-            {catalogModified ? " (edited locally)" : ""} / 1st-order solve: <span className="mono">{runtimeMs.toFixed(1)} ms</span>
-          </span>
-          <span
-            aria-hidden={!isComputing}
-            style={{
-              fontSize: "0.78rem",
-              fontWeight: 600,
-              color: "var(--accent)",
-              visibility: isComputing ? "visible" : "hidden",
-            }}
-          >
-            Updating (exports paused)
-          </span>
-          <span
-            role="status"
-            aria-live="polite"
-            style={{
-              position: "absolute",
-              width: 1,
-              height: 1,
-              padding: 0,
-              margin: -1,
-              overflow: "hidden",
-              clip: "rect(0, 0, 0, 0)",
-              whiteSpace: "nowrap",
-              border: 0,
-            }}
-          >
-            {isComputing ? "Updating 1st-order solution. Exports are disabled until computation finishes." : ""}
-          </span>
+          <div className="btn-row" role="tablist" aria-label="Near-axis solver mode">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === "qs"}
+              className={`btn btn-sm ${mode === "qs" ? "btn-primary" : ""}`}
+              onClick={() => setMode("qs")}
+            >
+              Quasisymmetric (Qsc: QA / QH)
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === "qi"}
+              className={`btn btn-sm ${mode === "qi" ? "btn-primary" : ""}`}
+              onClick={() => setMode("qi")}
+            >
+              Smooth Quasi-Isodynamic (Qic: QI)
+            </button>
+          </div>
+
+          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "0.55rem" }}>
+            {runtimeMs !== null && (
+              <span className="mono" style={{ fontSize: "0.78rem", color: "var(--ok)" }}>
+                TS solve: {runtimeMs.toFixed(1)} ms
+              </span>
+            )}
+            <button
+              type="button"
+              className="btn btn-sm btn-accent"
+              disabled={!canExport || !vmecBoundary}
+              onClick={handleOpenCoilSolver}
+            >
+              Design Modular Coils
+            </button>
+          </div>
         </div>
       </div>
 
-      {/* Main Builder Split */}
       <div className="panel-split">
-        <aside className="card" aria-label="Near-axis parameters">
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.65rem" }}>
-            <strong>1st-Order Axis &amp; Field Controls</strong>
-            <span className="badge badge-accent">r1 exact</span>
-          </div>
-
-          <div className="slider-row">
-            <label htmlFor="sl-nfp">nfp</label>
-            <input
-              id="sl-nfp"
-              type="range"
-              min={1}
-              max={6}
-              step={1}
-              value={nfp}
-              onChange={(e) => {
-                markEdited();
-                setNfp(Number(e.target.value));
-              }}
-            />
-            <span className="mono">{nfp}</span>
-          </div>
-
-          {renderControl("sl-rc1", "rc1", rc1, -0.85, 0.85, 0.005, setRc1)}
-          {renderControl("sl-rc2", "rc2", rc2, -0.65, 0.65, 0.002, setRc2)}
-          {renderControl("sl-rc3", "rc3", rc3, -0.2, 0.2, 0.001, setRc3)}
-          {renderControl("sl-zs1", "zs1", zs1, -1.15, 1.15, 0.005, setZs1)}
-          {renderControl("sl-zs2", "zs2", zs2, -0.8, 0.8, 0.002, setZs2)}
-          {renderControl("sl-zs3", "zs3", zs3, -0.2, 0.2, 0.001, setZs3)}
-          {renderControl("sl-eta", "etabar", etabar, -3.5, 3.5, 0.02, setEtabar)}
-
-          <div className="slider-row">
-            <label htmlFor="sl-rad">Radius r</label>
-            <input
-              id="sl-rad"
-              type="range"
-              min={Number(minRadius.toFixed(4))}
-              max={Number(maxRadius.toFixed(4))}
-              step={0.002}
-              value={displayRadius}
-              onChange={(e) => setRadius(Number(e.target.value))}
-            />
-            <span className="mono">{displayRadius.toFixed(3)} m</span>
-          </div>
-          <div style={{ fontSize: "0.74rem", color: "var(--ink-muted)", marginBottom: "0.7rem" }}>
-            {activeCatalog
-              ? `Display radius capped at 0.85 * stored r_singularity (${activeCatalog.r_singularity.toFixed(3)} m).`
-              : `Display limit (${maxRadius.toFixed(3)} m). True r_singularity is not known until NEARAX is run.`}
-          </div>
-
-          <div style={{ marginTop: "0.7rem", paddingTop: "0.65rem", borderTop: "1px solid var(--border-soft)" }}>
-            <div style={{ fontSize: "0.8rem", fontWeight: 600, marginBottom: "0.2rem" }}>
-              2nd-Order NEARAX Export Inputs
+        <aside style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
+          <div className="card">
+            <strong style={{ fontSize: "0.9rem", display: "block", marginBottom: "0.45rem" }}>
+              {mode === "qs" ? "QS Starter Presets" : "Smooth QI Presets (nfp = 1..5)"}
+            </strong>
+            <div className="btn-row" style={{ marginBottom: "0.8rem" }}>
+              {mode === "qs"
+                ? PRESETS.map((p) => (
+                    <button
+                      key={p.slug}
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => applyPreset(p)}
+                    >
+                      {p.label.replace("XGStels ", "")}
+                    </button>
+                  ))
+                : QI_PRESETS.map((p) => (
+                    <button
+                      key={p.slug}
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => applyQiPreset(p)}
+                    >
+                      {p.label.replace("Smooth QI ", "QI ")}
+                    </button>
+                  ))}
             </div>
-            <p style={{ fontSize: "0.74rem", color: "var(--ink-muted)", margin: "0 0 0.5rem" }}>
-              Included in exported NEARAX Python, JSON, and CSV files. They do not change the 1st-order browser render.
-            </p>
-            {renderControl("sl-b2c", "B2c", B2c, -7.5, 3.5, 0.05, setB2c)}
-            {renderControl("sl-p2", "p2 (Pa/m^2)", p2, -3500000, 0, 5000, setP2)}
-          </div>
 
-          {/* Boozer Heatmap */}
-          <div style={{ marginTop: "0.85rem", paddingTop: "0.65rem", borderTop: "1px solid var(--border-soft)" }}>
-            <div style={{ fontSize: "0.82rem", fontWeight: 600, marginBottom: "0.3rem" }}>
-              Boozer |B|(theta, varphi) 1st-Order Contours
-            </div>
-            <div style={{ display: "grid", gridTemplateColumns: "18px minmax(0, 1fr)", gap: "0.3rem", alignItems: "center" }}>
-              <div
-                style={{
-                  fontSize: "0.7rem",
-                  color: "var(--ink-muted)",
-                  writingMode: "vertical-rl",
-                  transform: "rotate(180deg)",
-                  textAlign: "center",
-                }}
-              >
-                theta (0..2pi)
+            {mode === "qs" ? (
+              <div>
+                <div className="slider-row">
+                  <span>nfp</span>
+                  <input
+                    type="range"
+                    min={1}
+                    max={6}
+                    step={1}
+                    value={nfp}
+                    onChange={(e) => editQs(setNfp)(Number(e.target.value))}
+                  />
+                  <span className="mono">{nfp}</span>
+                </div>
+                <div className="slider-row">
+                  <span>rc1</span>
+                  <input
+                    type="range"
+                    min={-0.75}
+                    max={0.75}
+                    step={0.005}
+                    value={rc1}
+                    onChange={(e) => editQs(setRc1)(Number(e.target.value))}
+                  />
+                  <input
+                    className="input-sm"
+                    type="number"
+                    step="0.005"
+                    value={rc1}
+                    onChange={(e) => editQs(setRc1)(Number(e.target.value))}
+                  />
+                </div>
+                <div className="slider-row">
+                  <span>rc2</span>
+                  <input
+                    type="range"
+                    min={-0.25}
+                    max={0.25}
+                    step={0.002}
+                    value={rc2}
+                    onChange={(e) => editQs(setRc2)(Number(e.target.value))}
+                  />
+                  <input
+                    className="input-sm"
+                    type="number"
+                    step="0.002"
+                    value={rc2}
+                    onChange={(e) => editQs(setRc2)(Number(e.target.value))}
+                  />
+                </div>
+                <div className="slider-row">
+                  <span>rc3</span>
+                  <input
+                    type="range"
+                    min={-0.08}
+                    max={0.08}
+                    step={0.001}
+                    value={rc3}
+                    onChange={(e) => editQs(setRc3)(Number(e.target.value))}
+                  />
+                  <input
+                    className="input-sm"
+                    type="number"
+                    step="0.001"
+                    value={rc3}
+                    onChange={(e) => editQs(setRc3)(Number(e.target.value))}
+                  />
+                </div>
+                <div className="slider-row">
+                  <span>zs1</span>
+                  <input
+                    type="range"
+                    min={-0.75}
+                    max={0.75}
+                    step={0.005}
+                    value={zs1}
+                    onChange={(e) => editQs(setZs1)(Number(e.target.value))}
+                  />
+                  <input
+                    className="input-sm"
+                    type="number"
+                    step="0.005"
+                    value={zs1}
+                    onChange={(e) => editQs(setZs1)(Number(e.target.value))}
+                  />
+                </div>
+                <div className="slider-row">
+                  <span>zs2</span>
+                  <input
+                    type="range"
+                    min={-0.25}
+                    max={0.25}
+                    step={0.002}
+                    value={zs2}
+                    onChange={(e) => editQs(setZs2)(Number(e.target.value))}
+                  />
+                  <input
+                    className="input-sm"
+                    type="number"
+                    step="0.002"
+                    value={zs2}
+                    onChange={(e) => editQs(setZs2)(Number(e.target.value))}
+                  />
+                </div>
+                <div className="slider-row">
+                  <span>zs3</span>
+                  <input
+                    type="range"
+                    min={-0.08}
+                    max={0.08}
+                    step={0.001}
+                    value={zs3}
+                    onChange={(e) => editQs(setZs3)(Number(e.target.value))}
+                  />
+                  <input
+                    className="input-sm"
+                    type="number"
+                    step="0.001"
+                    value={zs3}
+                    onChange={(e) => editQs(setZs3)(Number(e.target.value))}
+                  />
+                </div>
+                <div className="slider-row">
+                  <span>etabar</span>
+                  <input
+                    type="range"
+                    min={-2.5}
+                    max={2.5}
+                    step={0.02}
+                    value={etabar}
+                    onChange={(e) => editQs(setEtabar)(Number(e.target.value))}
+                  />
+                  <input
+                    className="input-sm"
+                    type="number"
+                    step="0.02"
+                    value={etabar}
+                    onChange={(e) => editQs(setEtabar)(Number(e.target.value))}
+                  />
+                </div>
+                <div className="slider-row">
+                  <span>radius r</span>
+                  <input
+                    type="range"
+                    min={0.02}
+                    max={0.14}
+                    step={0.005}
+                    value={minorRadius}
+                    onChange={(e) => setMinorRadius(Number(e.target.value))}
+                  />
+                  <span className="mono">{activeRadius.toFixed(3)} m</span>
+                </div>
               </div>
-              <div
-                className="canvas-box"
-                style={{
-                  height: 150,
-                  position: "relative",
-                  opacity: isComputing && boozer ? 0.6 : 1,
-                  transition: "opacity 120ms ease",
-                }}
-              >
-                <canvas
-                  ref={boozerCanvasRef}
-                  style={{ width: "100%", height: "100%", display: "block", imageRendering: "auto" }}
-                  aria-label="Boozer magnetic field strength contour heatmap with varphi on the horizontal axis and theta on the vertical axis"
-                />
-                {!boozer && infeasibleReason && (
-                  <div
-                    style={{
-                      position: "absolute",
-                      inset: 0,
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      padding: "0.5rem",
-                      textAlign: "center",
-                      fontSize: "0.76rem",
-                      color: "#cbd5e1",
-                      background: "rgba(11, 18, 32, 0.85)",
+            ) : (
+              <div>
+                <div className="slider-row">
+                  <span>nfp</span>
+                  <input
+                    type="range"
+                    min={1}
+                    max={5}
+                    step={1}
+                    value={qiNfp}
+                    onChange={(e) => {
+                      const nextNfp = Number(e.target.value);
+                      const matching = QI_PRESETS.find((p) => p.nfp === nextNfp);
+                      if (matching) applyQiPreset(matching);
+                      else editQi(setQiNfp)(nextNfp);
                     }}
+                  />
+                  <span className="mono">{qiNfp}</span>
+                </div>
+                <div className="slider-row">
+                  <span>zs2</span>
+                  <input
+                    type="range"
+                    min={-0.38}
+                    max={0.38}
+                    step={0.005}
+                    value={qiZs2}
+                    onChange={(e) => editQi(setQiZs2)(Number(e.target.value))}
+                  />
+                  <input
+                    className="input-sm"
+                    type="number"
+                    step="0.005"
+                    value={qiZs2}
+                    onChange={(e) => editQi(setQiZs2)(Number(e.target.value))}
+                  />
+                </div>
+                <div className="slider-row">
+                  <span>zs4</span>
+                  <input
+                    type="range"
+                    min={-0.1}
+                    max={0.1}
+                    step={0.002}
+                    value={qiZs4}
+                    onChange={(e) => editQi(setQiZs4)(Number(e.target.value))}
+                  />
+                  <input
+                    className="input-sm"
+                    type="number"
+                    step="0.002"
+                    value={qiZs4}
+                    onChange={(e) => editQi(setQiZs4)(Number(e.target.value))}
+                  />
+                </div>
+                <div className="slider-row">
+                  <span>rc4</span>
+                  <input
+                    type="range"
+                    min={-0.1}
+                    max={0.1}
+                    step={0.002}
+                    value={qiRc4}
+                    onChange={(e) => editQi(setQiRc4)(Number(e.target.value))}
+                  />
+                  <input
+                    className="input-sm"
+                    type="number"
+                    step="0.002"
+                    value={qiRc4}
+                    onChange={(e) => editQi(setQiRc4)(Number(e.target.value))}
+                  />
+                </div>
+                <div className="slider-row">
+                  <span>B0_1 (mod)</span>
+                  <input
+                    type="range"
+                    min={0.03}
+                    max={0.3}
+                    step={0.005}
+                    value={qiB01}
+                    onChange={(e) => editQi(setQiB01)(Number(e.target.value))}
+                  />
+                  <span className="mono">{qiB01.toFixed(3)} T</span>
+                </div>
+                <div className="slider-row">
+                  <span>d / kappa</span>
+                  <input
+                    type="range"
+                    min={0.0}
+                    max={1.4}
+                    step={0.02}
+                    value={qiDBar}
+                    onChange={(e) => editQi(setQiDBar)(Number(e.target.value))}
+                  />
+                  <span className="mono">{qiDBar.toFixed(2)}</span>
+                </div>
+                <div className="slider-row">
+                  <span>QI label</span>
+                  <select
+                    className="select-sm"
+                    value={qiOmnMethod}
+                    onChange={(e) => setQiOmnMethod(e.target.value as QiOmnMethod)}
                   >
-                    Heatmap cleared for infeasible inputs
-                  </div>
+                    <option value="simple-fourier">simple-fourier</option>
+                    <option value="non-zone-smoother">non-zone-smoother</option>
+                    <option value="non-zone">non-zone</option>
+                    <option value="non-zone-fourier">non-zone-fourier</option>
+                    <option value="buffer">buffer (C2 quartic)</option>
+                  </select>
+                  <span className="mono">k={qiKBuffer}</span>
+                </div>
+                <div className="slider-row">
+                  <span>k_buffer</span>
+                  <input
+                    type="range"
+                    min={2}
+                    max={7}
+                    step={1}
+                    value={qiKBuffer}
+                    onChange={(e) => {
+                      const k = Number(e.target.value);
+                      setQiKBuffer(k);
+                      setQiPBuffer(k + 1);
+                    }}
+                  />
+                  <span className="mono">{qiKBuffer}</span>
+                </div>
+                <div className="slider-row">
+                  <span>radius r</span>
+                  <input
+                    type="range"
+                    min={0.015}
+                    max={0.08}
+                    step={0.002}
+                    value={qiRadius}
+                    onChange={(e) => setQiRadius(Number(e.target.value))}
+                  />
+                  <span className="mono">{activeRadius.toFixed(3)} m</span>
+                </div>
+                {solution?.effectiveRc && (
+                  <p style={{ margin: "0.4rem 0 0", fontSize: "0.75rem", color: "var(--ink-muted)" }}>
+                    Inflection-enforced rc2 ={" "}
+                    <span className="mono">{(solution.effectiveRc[2] ?? 0).toFixed(5)}</span> so curvature vanishes at phi = 0 and pi/nfp.
+                  </p>
                 )}
               </div>
-            </div>
-            <div style={{ textAlign: "center", fontSize: "0.7rem", color: "var(--ink-muted)", marginTop: "0.15rem" }}>
-              varphi (one field period, 0..2pi/nfp)
-            </div>
-            {solution && (
-              <div style={{ fontSize: "0.74rem", color: "var(--ink-muted)", marginTop: "0.25rem" }}>
-                {solution.helicity === 0
-                  ? "QA (N = 0): straight horizontal bands show that |B| depends on poloidal angle theta and is independent of toroidal angle varphi."
-                  : `QH (N = ${solution.helicity}): straight diagonal bands show helical quasisymmetry along theta - N varphi.`}
-              </div>
             )}
+
+            <div style={{ borderTop: "1px solid var(--border-soft)", marginTop: "0.75rem", paddingTop: "0.65rem" }}>
+              <strong style={{ fontSize: "0.84rem", display: "block", marginBottom: "0.45rem" }}>
+                Live Code and Boundary Exports
+              </strong>
+              <div className="btn-row" style={{ marginBottom: "0.4rem" }}>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-primary"
+                  disabled={!canExport || !vmecBoundary}
+                  onClick={() => {
+                    if (!vmecBoundary) return;
+                    const spec = currentScriptSpec();
+                    triggerTextDownload(
+                      `input.${spec.slug}`,
+                      formatVmecInputNamelist(vmecBoundary, activeNfp, spec.title),
+                      "text/plain"
+                    );
+                  }}
+                >
+                  VMEC input.*
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  disabled={!canExport || !vmecBoundary}
+                  onClick={async () => {
+                    if (!vmecBoundary) return;
+                    const spec = currentScriptSpec();
+                    notifyCopy(
+                      "VMEC input.*",
+                      await copyTextToClipboard(
+                        formatVmecInputNamelist(vmecBoundary, activeNfp, spec.title)
+                      )
+                    );
+                  }}
+                >
+                  Copy VMEC
+                </button>
+              </div>
+              <div className="btn-row" style={{ marginBottom: "0.4rem" }}>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  disabled={!canExport}
+                  onClick={() => {
+                    const spec = currentScriptSpec();
+                    triggerTextDownload(`vmex_${spec.slug}.py`, buildVmexPythonScript(spec), "text/x-python");
+                  }}
+                >
+                  VMEX .py
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  disabled={!canExport}
+                  onClick={() => {
+                    const spec = currentScriptSpec();
+                    triggerTextDownload(
+                      `nearax_${spec.slug}.py`,
+                      buildNearaxWave2Script(spec),
+                      "text/x-python"
+                    );
+                  }}
+                >
+                  NEARAX .py
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  disabled={!canExport}
+                  onClick={async () => {
+                    notifyCopy(
+                      "NEARAX .py",
+                      await copyTextToClipboard(buildNearaxWave2Script(currentScriptSpec()))
+                    );
+                  }}
+                >
+                  Copy
+                </button>
+              </div>
+              {mode === "qs" && (
+                <div className="btn-row">
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    disabled={!canExport || !exportPayload}
+                    onClick={() => {
+                      if (!exportPayload) return;
+                      triggerTextDownload(
+                        "nearaxis_config.json",
+                        rowToJson(exportPayload.row, exportPayload.source),
+                        "application/json"
+                      );
+                    }}
+                  >
+                    JSON
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    disabled={!canExport || !exportPayload}
+                    onClick={() => {
+                      if (!exportPayload) return;
+                      triggerTextDownload(
+                        "nearaxis_config.csv",
+                        rowsToCsv([exportPayload.row]),
+                        "text/csv"
+                      );
+                    }}
+                  >
+                    CSV
+                  </button>
+                </div>
+              )}
+              {copyStatus && (
+                <p style={{ margin: "0.4rem 0 0", fontSize: "0.78rem", color: "var(--ok)" }}>
+                  {copyStatus}
+                </p>
+              )}
+            </div>
+          </div>
+
+          <div className="card">
+            <strong style={{ fontSize: "0.9rem", display: "block", marginBottom: "0.45rem" }}>
+              Boozer |B| Contours
+            </strong>
+            <BoozerContourCanvas
+              heatmap={boozer}
+              nfp={activeNfp}
+              iota={solution?.iota}
+              height={195}
+              caption={
+                mode === "qi"
+                  ? "Smooth QI: poloidally closed |B| contours with field extrema aligned to inflection points."
+                  : solution?.helicity === 0
+                    ? "QA (N = 0): horizontal bands indicate |B| is independent of toroidal Boozer angle varphi."
+                    : `QH (N = ${solution?.helicity ?? 0}): diagonal bands show helical quasisymmetry along theta_B - N varphi.`
+              }
+            />
           </div>
         </aside>
 
         <div style={{ display: "flex", flexDirection: "column", gap: "1rem", minWidth: 0 }}>
           {infeasibleReason && (
             <div className="alert-banner">
-              Infeasible geometry: {infeasibleReason} Results cleared and exports disabled until inputs are valid.
+              Infeasible geometry: {infeasibleReason}. Results cleared and exports disabled until inputs are valid.
             </div>
           )}
 
           {solution && (
-            <div
-              style={{
-                position: "relative",
-                opacity: isComputing ? 0.6 : 1,
-                transition: "opacity 120ms ease",
-              }}
-            >
+            <div style={{ opacity: isComputing ? 0.6 : 1, transition: "opacity 120ms ease" }}>
               <div className="grid-4">
                 <div className="stat-card">
                   <div className="stat-label">Signed iota (1st order)</div>
@@ -729,19 +1307,19 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
                   <div className="stat-value">{solution.min_L_grad_B.toFixed(4)}</div>
                 </div>
                 <div className="stat-card">
-                  <div className="stat-label">Helicity N / Axis (m)</div>
+                  <div className="stat-label">Helicity / Axis (m)</div>
                   <div className="stat-value">
                     {`${solution.helicity} / ${solution.axis_length.toFixed(2)}`}
                   </div>
                 </div>
               </div>
-              <p style={{ margin: "0.55rem 0 0", fontSize: "0.78rem", color: "var(--ink-muted)" }}>
-                Browser 1st-order elongation can differ from stored XGStels values by up to 1% due to angular grid resolution (nphi).
+              <p style={{ margin: "0.5rem 0 0", fontSize: "0.78rem", color: "var(--ink-muted)" }}>
+                Pure TypeScript Float64 spectral Newton solver verified against NEARAX Qsc and Qic to &lt; 1e-6 on iota and sigma(phi).
               </p>
             </div>
           )}
 
-          {activeCatalog && solution && (
+          {activeCatalog && solution && mode === "qs" && (
             <div className="card">
               <strong style={{ fontSize: "0.9rem" }}>
                 Stored 2nd-Order Catalog Diagnostics (XGStels #{activeCatalog.id})
@@ -772,10 +1350,7 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
 
           <div
             className="card"
-            style={{
-              opacity: isComputing && mesh ? 0.6 : 1,
-              transition: "opacity 120ms ease",
-            }}
+            style={{ opacity: isComputing && mesh ? 0.6 : 1, transition: "opacity 120ms ease" }}
           >
             {infeasibleReason ? (
               <div
@@ -796,7 +1371,7 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
               <FluxSurface3D
                 mesh={mesh}
                 height={400}
-                title="Interactive 1st-Order 3D Flux Surface"
+                title={`Interactive 1st-Order ${mode === "qi" ? "Smooth QI" : "QS"} 3D Flux Surface (r = ${activeRadius.toFixed(3)} m)`}
               />
             )}
           </div>

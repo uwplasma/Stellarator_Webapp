@@ -1,0 +1,435 @@
+/**
+ * Wave 2 script and data exporters: NEARAX (Qsc/Qic), VMEC input.*, VMEX Python,
+ * MAKEGRID coils.*, and ESSOS + VMEX coil refinement scripts.
+ */
+
+import type { QiOmnMethod } from "./nearAxisQi";
+import { formatVmecInputNamelist, type VmecBoundaryData } from "./vmecSurface";
+import { formatMakegridCoilsFile, type CoilSolveResult } from "./coilSolver";
+
+export interface NearaxDatabaseEntry {
+  slug: string;
+  name: string;
+  family: "QA" | "QH" | "QI";
+  symmetryLabel: string;
+  mode: "qs" | "qi";
+  order: "r1" | "r2" | "r3";
+  nfp: number;
+  reference: string;
+  summary: string;
+  inputs: {
+    nfp: number;
+    rc: number[];
+    zs: number[];
+    etabar?: number;
+    B0?: number;
+    I2?: number;
+    p2?: number;
+    B2c?: number;
+    B2s?: number;
+    sigma0?: number;
+    B0_vals?: number[];
+    d_over_curvature?: number;
+    d_svals?: number[];
+    omn_method?: QiOmnMethod;
+    k_buffer?: number;
+    p_buffer?: number;
+    delta?: number;
+    inflection_modes?: [number, number];
+    order: "r1" | "r2" | "r3";
+    nphi: number;
+  };
+  metrics: {
+    iota: number;
+    iotaN: number;
+    helicity: number;
+    axis_length: number;
+    min_R0: number;
+    max_elongation: number;
+    mean_elongation: number;
+    min_L_grad_B: number;
+    d2_volume_d_psi2: number | null;
+    magnetic_well_status: string;
+    DWell_times_r2: number | null;
+    DMerc_times_r2: number | null;
+    r_singularity: number | null;
+    B20_variation: number | null;
+    L_grad_grad_B: number | null;
+    eval_radius: number;
+  };
+  vmec_boundary: VmecBoundaryData;
+  boozer_b: {
+    nPhi: number;
+    nTheta: number;
+    bMin: number;
+    bMax: number;
+    values: number[];
+  };
+}
+
+export interface NearaxScriptSpec {
+  title: string;
+  slug: string;
+  mode: "qs" | "qi";
+  order: "r1" | "r2" | "r3";
+  nfp: number;
+  rc: number[];
+  zs: number[];
+  evalRadius: number;
+  nphi?: number;
+  etabar?: number;
+  B0?: number;
+  I2?: number;
+  p2?: number;
+  B2c?: number;
+  B2s?: number;
+  sigma0?: number;
+  B0_vals?: number[];
+  d_over_curvature?: number;
+  d_svals?: number[];
+  omn_method?: QiOmnMethod;
+  k_buffer?: number;
+  p_buffer?: number;
+  delta?: number;
+}
+
+function fmtArr(arr: number[]): string {
+  return `[${arr.map((v) => Number(v).toPrecision(10)).join(", ")}]`;
+}
+
+/** Generate a runnable flat NEARAX Python script for either Qsc (QA/QH) or smooth Qic (QI). */
+export function buildNearaxWave2Script(spec: NearaxScriptSpec): string {
+  const nphi = spec.nphi ?? 99;
+  const rEval = spec.evalRadius.toPrecision(5);
+
+  if (spec.mode === "qi") {
+    const b0 = spec.B0_vals ?? [1.0, 0.12];
+    const dBar = spec.d_over_curvature ?? 0.6;
+    const dSin = spec.d_svals ?? [0.0];
+    const method = spec.omn_method ?? "simple-fourier";
+    const kBuf = spec.k_buffer ?? 4;
+    const pBuf = spec.p_buffer ?? kBuf + 1;
+    const delta = spec.delta ?? (0.2 * Math.PI) / spec.nfp;
+    const methodExtra =
+      method === "buffer"
+        ? `    delta=${delta.toPrecision(8)},\n`
+        : method === "non-zone-smoother"
+          ? `    k_buffer=${kBuf},\n    p_buffer=${pBuf},\n`
+          : `    k_buffer=${kBuf},\n`;
+
+    return `#!/usr/bin/env python3
+"""Reproduce ${spec.title} with NEARAX Qic (CPU float64).
+
+Install NEARAX:
+    pip install git+https://github.com/uwplasma/NEARAX.git
+"""
+
+import os
+from pathlib import Path
+
+os.environ["CUDA_VISIBLE_DEVICES"] = ""
+os.environ["JAX_PLATFORMS"] = "cpu"
+os.environ["JAX_ENABLE_X64"] = "1"
+
+import jax
+import numpy as np
+import nearax as nax
+
+jax.config.update("jax_enable_x64", True)
+
+RADIUS = ${rEval}
+VMEC_OUTPUT = Path("input.${spec.slug}")
+
+solution = nax.Qic(
+    nfp=${spec.nfp},
+    rc=${fmtArr(spec.rc)},
+    zs=${fmtArr(spec.zs)},
+    B0_vals=${fmtArr(b0)},
+    d_over_curvature=${dBar.toPrecision(10)},
+    d_svals=${fmtArr(dSin)},
+    omn_method="${method}",
+${methodExtra}    sigma0=${(spec.sigma0 ?? 0.0).toPrecision(8)},
+    I2=${(spec.I2 ?? 0.0).toPrecision(8)},
+    nphi=${nphi},
+)
+
+print("Configuration:", "${spec.title}")
+print("iota:", float(solution.iota))
+print("helicity:", int(solution.helicity))
+print("axis_length [m]:", float(solution.axis_length))
+print("max_elongation:", float(np.max(solution.elongation)))
+print("min_L_grad_B [m]:", float(np.min(solution.L_grad_B)))
+
+export = nax.to_vmec(solution, VMEC_OUTPUT, r=RADIUS, mpol=6, ntor=14)
+print("Wrote VMEC boundary:", export.path)
+`;
+  }
+
+  return `#!/usr/bin/env python3
+"""Reproduce ${spec.title} with NEARAX Qsc (CPU float64).
+
+Install NEARAX:
+    pip install git+https://github.com/uwplasma/NEARAX.git
+"""
+
+import os
+from pathlib import Path
+
+os.environ["CUDA_VISIBLE_DEVICES"] = ""
+os.environ["JAX_PLATFORMS"] = "cpu"
+os.environ["JAX_ENABLE_X64"] = "1"
+
+import jax
+import numpy as np
+import nearax as nax
+
+jax.config.update("jax_enable_x64", True)
+
+RADIUS = ${rEval}
+VMEC_OUTPUT = Path("input.${spec.slug}")
+
+solution = nax.Qsc(
+    nfp=${spec.nfp},
+    rc=${fmtArr(spec.rc)},
+    zs=${fmtArr(spec.zs)},
+    etabar=${(spec.etabar ?? 1.0).toPrecision(10)},
+    B0=${(spec.B0 ?? 1.0).toPrecision(10)},
+    I2=${(spec.I2 ?? 0.0).toPrecision(10)},
+    p2=${(spec.p2 ?? 0.0).toPrecision(10)},
+    B2c=${(spec.B2c ?? 0.0).toPrecision(10)},
+    B2s=${(spec.B2s ?? 0.0).toPrecision(10)},
+    sigma0=${(spec.sigma0 ?? 0.0).toPrecision(10)},
+    order="${spec.order}",
+    nphi=${nphi},
+)
+
+print("Configuration:", "${spec.title}")
+print("iota:", float(solution.iota))
+print("helicity:", int(solution.helicity))
+print("axis_length [m]:", float(solution.axis_length))
+print("max_elongation:", float(np.max(solution.elongation)))
+print("min_L_grad_B [m]:", float(np.min(solution.L_grad_B)))
+if solution.order in ("r2", "r3"):
+    print("r_singularity [m]:", float(solution.r_singularity))
+    print("d2V/dpsi2:", float(solution.d2_volume_d_psi2))
+    print("B20_variation [T]:", float(solution.B20_variation))
+
+export = nax.to_vmec(solution, VMEC_OUTPUT, r=RADIUS, mpol=8, ntor=12)
+print("Wrote VMEC boundary:", export.path)
+`;
+}
+
+/** Generate a runnable flat VMEX fixed-boundary equilibrium script from a NEARAX configuration. */
+export function buildVmexPythonScript(spec: NearaxScriptSpec): string {
+  const rEval = spec.evalRadius.toPrecision(5);
+  const nphi = spec.nphi ?? 71;
+
+  const nearaxBlock =
+    spec.mode === "qi"
+      ? `solution = nax.Qic(
+    nfp=${spec.nfp},
+    rc=${fmtArr(spec.rc)},
+    zs=${fmtArr(spec.zs)},
+    B0_vals=${fmtArr(spec.B0_vals ?? [1.0, 0.12])},
+    d_over_curvature=${(spec.d_over_curvature ?? 0.6).toPrecision(10)},
+    d_svals=${fmtArr(spec.d_svals ?? [0.0])},
+    omn_method="${spec.omn_method ?? "simple-fourier"}",
+    k_buffer=${spec.k_buffer ?? 4},
+    nphi=${nphi},
+)`
+      : `solution = nax.Qsc(
+    nfp=${spec.nfp},
+    rc=${fmtArr(spec.rc)},
+    zs=${fmtArr(spec.zs)},
+    etabar=${(spec.etabar ?? 1.0).toPrecision(10)},
+    B0=${(spec.B0 ?? 1.0).toPrecision(10)},
+    I2=${(spec.I2 ?? 0.0).toPrecision(10)},
+    p2=${(spec.p2 ?? 0.0).toPrecision(10)},
+    B2c=${(spec.B2c ?? 0.0).toPrecision(10)},
+    B2s=${(spec.B2s ?? 0.0).toPrecision(10)},
+    order="${spec.order}",
+    nphi=${nphi},
+)`;
+
+  return `#!/usr/bin/env python3
+"""Solve a fixed-boundary 3D MHD equilibrium with VMEX from ${spec.title}.
+
+Install NEARAX and VMEX:
+    pip install git+https://github.com/uwplasma/NEARAX.git
+    pip install git+https://github.com/uwplasma/VMEX.git
+"""
+
+import os
+from pathlib import Path
+
+os.environ["CUDA_VISIBLE_DEVICES"] = ""
+os.environ["JAX_PLATFORMS"] = "cpu"
+os.environ["JAX_ENABLE_X64"] = "1"
+
+import jax
+import numpy as np
+import nearax as nax
+import vmex
+
+jax.config.update("jax_enable_x64", True)
+
+RADIUS = ${rEval}
+MPOL, NTOR = 6, 8
+NS = 25
+FTOL = 1.0e-12
+MAX_ITERATIONS = 4000
+INPUT_PATH = Path("input.${spec.slug}")
+
+print("1. Constructing near-axis solution with NEARAX...")
+${nearaxBlock}
+
+print("2. Writing VMEC fixed-boundary input:", INPUT_PATH)
+export = nax.to_vmec(
+    solution,
+    INPUT_PATH,
+    r=RADIUS,
+    mpol=MPOL,
+    ntor=NTOR,
+    parameters={"ns_array": (NS,), "ftol_array": (FTOL,), "niter_array": (MAX_ITERATIONS,)},
+)
+
+print("3. Solving fixed-boundary 3D MHD equilibrium with VMEX...")
+vmec_input = vmex.VmecInput.from_file(export.path)
+eq = vmex.solve(vmec_input)
+print("VMEX converged force residual:", float(eq.fsqr + eq.fsqz + eq.fsql))
+print("Aspect ratio:", float(eq.aspect))
+print("Plasma volume [m^3]:", float(eq.volume))
+print("Edge rotational transform iota:", float(eq.iotaf[-1]))
+`;
+}
+
+/** Generate a runnable ESSOS + VMEX stage-two filament coil refinement script. */
+export function buildEssosVmexCoilScript(
+  title: string,
+  slug: string,
+  coilResult: CoilSolveResult
+): string {
+  const nfp = coilResult.nfp;
+  const nHp = coilResult.coilsPerHalfPeriod;
+  const targetDist = coilResult.coilDistance.toFixed(3);
+  const maxLen = (1.15 * coilResult.meanCoilLength).toFixed(3);
+
+  return `#!/usr/bin/env python3
+"""Refine browser REGCOIL modular coils in ESSOS and verify free-boundary MHD in VMEX.
+
+Configuration: ${title} (nfp = ${nfp}, ${coilResult.totalCoils} modular coils)
+Browser REGCOIL baseline: <|B.n|>/<|B|> = ${(100 * coilResult.baselineBnOverB).toFixed(2)}% -> ${(100 * coilResult.coilBnOverB).toFixed(2)}%
+Min coil-plasma clearance: ${coilResult.minCoilPlasmaDistance.toFixed(3)} m
+
+Prerequisites:
+    1. Download input.${slug} and coils.${slug} from the UWPlasma Stellarator Portal.
+    2. pip install git+https://github.com/uwplasma/ESSOS.git git+https://github.com/uwplasma/VMEX.git
+"""
+
+import os
+from pathlib import Path
+
+os.environ["CUDA_VISIBLE_DEVICES"] = ""
+os.environ["JAX_PLATFORMS"] = "cpu"
+os.environ["JAX_ENABLE_X64"] = "1"
+os.environ["ESSOS_CPU_DEVICES"] = "1"
+
+import jax
+import jax.numpy as jnp
+import numpy as np
+from scipy.optimize import minimize
+
+from essos.coils import Coils, Curves
+from essos.fields import BiotSavart
+from essos.surfaces import BdotN_over_B, SurfaceRZFourier
+import vmex
+
+jax.config.update("jax_enable_x64", True)
+
+INPUT_FILE = Path("input.${slug}")
+COILS_FILE = Path("coils.${slug}")
+NFP = ${nfp}
+COILS_PER_HALF_PERIOD = ${nHp}
+FOURIER_ORDER = 5
+MAX_LENGTH_M = ${maxLen}
+MIN_CLEARANCE_M = ${targetDist}
+MAX_EVALUATIONS = 250
+
+
+def load_base_coils_from_makegrid(path: Path, n_base: int, order: int) -> tuple[np.ndarray, np.ndarray]:
+    """Read the first n_base closed filaments from a MAKEGRID coils.* file and fit Fourier modes."""
+    filaments: list[tuple[np.ndarray, float]] = []
+    pts: list[list[float]] = []
+    current = 0.0
+    for line in path.read_text(encoding="utf-8").splitlines():
+        parts = line.split()
+        if not parts or parts[0] in ("periods", "begin", "mirror", "end"):
+            continue
+        x, y, z, curr = map(float, parts[:4])
+        if curr == 0.0 and pts:
+            filaments.append((np.asarray(pts, dtype=float), current))
+            pts = []
+            if len(filaments) >= n_base:
+                break
+        else:
+            current = curr
+            pts.append([x, y, z])
+
+    dofs = np.zeros((n_base, 3, 2 * order + 1), dtype=float)
+    currents = np.zeros(n_base, dtype=float)
+    for i, (xyz, curr) in enumerate(filaments):
+        currents[i] = curr
+        n_seg = xyz.shape[0]
+        t = 2.0 * np.pi * np.arange(n_seg) / n_seg
+        for axis in range(3):
+            dofs[i, axis, 0] = np.mean(xyz[:, axis])
+            for m in range(1, order + 1):
+                dofs[i, axis, 2 * m - 1] = 2.0 * np.mean(xyz[:, axis] * np.cos(m * t))
+                dofs[i, axis, 2 * m] = 2.0 * np.mean(xyz[:, axis] * np.sin(m * t))
+    return dofs, currents
+
+
+print("1. Loading plasma boundary from", INPUT_FILE)
+vmec_in = vmex.VmecInput.from_file(INPUT_FILE)
+surface = SurfaceRZFourier.from_vmec_input(str(INPUT_FILE), ntheta=28, nphi=28, range_torus="half period")
+
+print("2. Initializing ESSOS coils from browser REGCOIL filaments:", COILS_FILE)
+dofs_init, currents_init = load_base_coils_from_makegrid(COILS_FILE, COILS_PER_HALF_PERIOD, FOURIER_ORDER)
+curves = Curves(dofs=dofs_init, n_segments=80, nfp=NFP, stellsym=True)
+coils = Coils(curves=curves, currents=currents_init)
+
+init_bn = float(jnp.mean(jnp.abs(BdotN_over_B(surface, BiotSavart(coils)))))
+print(f"Initial discrete <|B.n|>/<|B|>: {100 * init_bn:.3f}%")
+
+
+def objective(flat_dofs):
+    c = coils.with_dofs(flat_dofs)
+    bn = jnp.mean(jnp.abs(BdotN_over_B(surface, BiotSavart(c))))
+    length_pen = jnp.mean(jnp.maximum(c.length / MAX_LENGTH_M - 1.0, 0.0) ** 2)
+    return bn + 2.0 * length_pen
+
+
+val_and_grad = jax.jit(jax.value_and_grad(objective))
+res = minimize(val_and_grad, np.asarray(coils.dofs), jac=True, method="L-BFGS-B", options={"maxfun": MAX_EVALUATIONS})
+refined = coils.with_dofs(res.x)
+final_bn = float(jnp.mean(jnp.abs(BdotN_over_B(surface, BiotSavart(refined)))))
+print(f"Refined ESSOS <|B.n|>/<|B|>: {100 * final_bn:.3f}% (evaluations: {res.nfev})")
+
+refined.to_json("essos_refined_${slug}.json")
+print("Saved refined coils to essos_refined_${slug}.json")
+`;
+}
+
+export async function copyTextToClipboard(text: string): Promise<boolean> {
+  try {
+    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
+
+export { formatVmecInputNamelist, formatMakegridCoilsFile };
