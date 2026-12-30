@@ -302,7 +302,7 @@ export default function NearaxDatabase({ baseUrl }: NearaxDatabaseProps) {
           </div>
         </div>
 
-        <div style={{ overflowX: "auto", marginTop: "0.85rem", maxHeight: 280 }}>
+        <div style={{ overflowX: "auto", marginTop: "0.85rem" }}>
           <table className="data-table">
             <thead>
               <tr>
@@ -329,7 +329,27 @@ export default function NearaxDatabase({ baseUrl }: NearaxDatabaseProps) {
                     onClick={() => setSelectedSlug(e.slug)}
                   >
                     <td>
-                      <strong>{e.name}</strong>
+                      <button
+                        type="button"
+                        aria-pressed={isSel}
+                        onClick={(ev) => {
+                          ev.stopPropagation();
+                          setSelectedSlug(e.slug);
+                        }}
+                        style={{
+                          background: "transparent",
+                          border: "none",
+                          padding: 0,
+                          margin: 0,
+                          font: "inherit",
+                          fontWeight: 600,
+                          color: isSel ? "var(--accent)" : "var(--ink)",
+                          cursor: "pointer",
+                          textAlign: "left",
+                        }}
+                      >
+                        {e.name}
+                      </button>
                     </td>
                     <td>{e.family}</td>
                     <td className="mono">{e.order}</td>
@@ -477,25 +497,6 @@ export default function NearaxDatabase({ baseUrl }: NearaxDatabaseProps) {
                   </p>
                 )}
               </div>
-            </div>
-
-            <div className="card">
-              <strong style={{ fontSize: "0.9rem", display: "block", marginBottom: "0.5rem" }}>
-                Boozer |B| Contours (r = {selected.metrics.eval_radius.toFixed(3)} m)
-              </strong>
-              <BoozerContourCanvas
-                heatmap={boozerHeatmap}
-                nfp={selected.nfp}
-                iota={selected.metrics.iota}
-                height={200}
-                caption={
-                  selected.family === "QA"
-                    ? "Horizontal contours reflect quasiaxisymmetry along the toroidal Boozer angle. Dashed line shows slope iota."
-                    : selected.family === "QH"
-                      ? "Diagonal contours follow helical quasisymmetry along theta_B - N varphi. Dashed line shows slope iota."
-                      : "Poloidally closed contours reflect smooth quasi-isodynamic confinement with field-strength extrema at symmetry points."
-                }
-              />
             </div>
           </aside>
 

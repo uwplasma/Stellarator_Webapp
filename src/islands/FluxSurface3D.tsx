@@ -19,6 +19,10 @@ interface FluxSurface3DProps {
   windingBoundary?: VmecBoundaryData | null;
   windingNfp?: number;
   bnOverlay?: BnOverlayData | null;
+  /** When true, suppress the plasma flux-surface mesh (e.g. rejected boundary fit) and render magnetic axis + coils only. */
+  hideSurface?: boolean;
+  /** Optional Cartesian full-torus magnetic axis polyline (N*3) used when mesh is omitted or surface is hidden. */
+  axisPositionsOverride?: Float32Array | null;
   canvasBg?: "light" | "white";
   minimal?: boolean;
 }
@@ -60,6 +64,8 @@ export default function FluxSurface3D({
   windingBoundary = null,
   windingNfp = 2,
   bnOverlay = null,
+  hideSurface = false,
+  axisPositionsOverride = null,
   canvasBg = "light",
   minimal = false,
 }: FluxSurface3DProps) {
@@ -73,8 +79,11 @@ export default function FluxSurface3D({
   const [autoRotate, setAutoRotate] = useState(false);
   const [webglError, setWebglError] = useState<string | null>(null);
 
+  const renderSurface = Boolean(mesh && !hideSurface);
   const hasCoils = Boolean(coils && coils.length > 0);
-  const hasBn = Boolean(bnOverlay && bnOverlay.values.length > 0);
+  const activeAxisPositions = axisPositionsOverride ?? mesh?.axisPositions ?? null;
+  const hasRenderableScene = renderSurface || hasCoils || Boolean(activeAxisPositions && activeAxisPositions.length >= 6);
+  const hasBn = Boolean(renderSurface && bnOverlay && bnOverlay.values.length > 0);
   const effectiveColorMode = colorMode === "bn" && hasBn ? "bn" : "bmag";
 
   const userZoomedRef = useRef(false);
@@ -110,7 +119,7 @@ export default function FluxSurface3D({
 
   useEffect(() => {
     const container = containerRef.current;
-    if (!container || !mesh) return;
+    if (!container || !hasRenderableScene) return;
 
     let renderer: THREE.WebGLRenderer;
     try {
@@ -149,60 +158,75 @@ export default function FluxSurface3D({
     rimLight.position.set(0, -5, -4);
     scene.add(rimLight);
 
-    const geom = new THREE.BufferGeometry();
-    geom.setAttribute("position", new THREE.BufferAttribute(mesh.positions, 3));
-    geom.setIndex(new THREE.BufferAttribute(mesh.indices, 1));
+    const extraGeoms: THREE.BufferGeometry[] = [];
+    const extraMats: THREE.Material[] = [];
+    let maxBoundR2 = 0.25;
 
-    const colors = new Float32Array(mesh.bMag.length * 3);
-    if (effectiveColorMode === "bn" && bnOverlay) {
-      let maxAbs = 1e-4;
-      for (let i = 0; i < bnOverlay.values.length; i++) {
-        const a = Math.abs(bnOverlay.values[i]);
-        if (a > maxAbs) maxAbs = a;
+    const expandBound = (arr: Float32Array | null | undefined) => {
+      if (!arr) return;
+      for (let i = 0; i + 2 < arr.length; i += 3) {
+        const r2 = arr[i] * arr[i] + arr[i + 1] * arr[i + 1] + arr[i + 2] * arr[i + 2];
+        if (Number.isFinite(r2) && r2 > maxBoundR2) maxBoundR2 = r2;
       }
-      const nPhiPerP = Math.max(1, Math.round(mesh.nPhiTotal / bnOverlay.nfp));
-      for (let ip = 0; ip < mesh.nPhiTotal; ip++) {
-        const pFrac = (ip % nPhiPerP) / nPhiPerP;
-        const bp = Math.floor(pFrac * bnOverlay.nPhiPerPeriod) % bnOverlay.nPhiPerPeriod;
-        for (let it = 0; it < mesh.nTheta; it++) {
-          const bt = Math.floor((it / mesh.nTheta) * bnOverlay.nTheta) % bnOverlay.nTheta;
-          const val = bnOverlay.values[bp * bnOverlay.nTheta + bt];
-          const [r, g, b] = divergingBnColor(val / maxAbs);
-          const idx = ip * mesh.nTheta + it;
-          colors[idx * 3] = r;
-          colors[idx * 3 + 1] = g;
-          colors[idx * 3 + 2] = b;
+    };
+
+    if (renderSurface && mesh) {
+      expandBound(mesh.positions);
+      const geom = new THREE.BufferGeometry();
+      geom.setAttribute("position", new THREE.BufferAttribute(mesh.positions, 3));
+      geom.setIndex(new THREE.BufferAttribute(mesh.indices, 1));
+
+      const colors = new Float32Array(mesh.bMag.length * 3);
+      if (effectiveColorMode === "bn" && bnOverlay) {
+        let maxAbs = 1e-4;
+        for (let i = 0; i < bnOverlay.values.length; i++) {
+          const a = Math.abs(bnOverlay.values[i]);
+          if (a > maxAbs) maxAbs = a;
+        }
+        const nPhiPerP = Math.max(1, Math.round(mesh.nPhiTotal / bnOverlay.nfp));
+        for (let ip = 0; ip < mesh.nPhiTotal; ip++) {
+          const pFrac = (ip % nPhiPerP) / nPhiPerP;
+          const bp = Math.floor(pFrac * bnOverlay.nPhiPerPeriod) % bnOverlay.nPhiPerPeriod;
+          for (let it = 0; it < mesh.nTheta; it++) {
+            const bt = Math.floor((it / mesh.nTheta) * bnOverlay.nTheta) % bnOverlay.nTheta;
+            const val = bnOverlay.values[bp * bnOverlay.nTheta + bt];
+            const [r, g, b] = divergingBnColor(val / maxAbs);
+            const idx = ip * mesh.nTheta + it;
+            colors[idx * 3] = r;
+            colors[idx * 3 + 1] = g;
+            colors[idx * 3 + 2] = b;
+          }
+        }
+      } else {
+        const span = Math.max(1e-6, mesh.bMax - mesh.bMin);
+        for (let i = 0; i < mesh.bMag.length; i++) {
+          const [r, g, b] = viridisColor((mesh.bMag[i] - mesh.bMin) / span);
+          colors[i * 3] = r;
+          colors[i * 3 + 1] = g;
+          colors[i * 3 + 2] = b;
         }
       }
-    } else {
-      const span = Math.max(1e-6, mesh.bMax - mesh.bMin);
-      for (let i = 0; i < mesh.bMag.length; i++) {
-        const [r, g, b] = viridisColor((mesh.bMag[i] - mesh.bMin) / span);
-        colors[i * 3] = r;
-        colors[i * 3 + 1] = g;
-        colors[i * 3 + 2] = b;
-      }
+      geom.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+      geom.computeVertexNormals();
+
+      const mat = new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        roughness: 0.38,
+        metalness: 0.06,
+        wireframe,
+        side: THREE.DoubleSide,
+      });
+      const surface = new THREE.Mesh(geom, mat);
+      surface.rotation.x = -Math.PI / 2;
+      scene.add(surface);
+      extraGeoms.push(geom);
+      extraMats.push(mat);
     }
-    geom.setAttribute("color", new THREE.BufferAttribute(colors, 3));
-    geom.computeVertexNormals();
 
-    const mat = new THREE.MeshStandardMaterial({
-      vertexColors: true,
-      roughness: 0.38,
-      metalness: 0.06,
-      wireframe,
-      side: THREE.DoubleSide,
-    });
-    const surface = new THREE.Mesh(geom, mat);
-    surface.rotation.x = -Math.PI / 2;
-    scene.add(surface);
-
-    const extraGeoms: THREE.BufferGeometry[] = [geom];
-    const extraMats: THREE.Material[] = [mat];
-
-    if (showAxis && !minimal) {
+    if ((showAxis || !renderSurface) && !minimal && activeAxisPositions && activeAxisPositions.length >= 6) {
+      expandBound(activeAxisPositions);
       const axGeom = new THREE.BufferGeometry();
-      axGeom.setAttribute("position", new THREE.BufferAttribute(mesh.axisPositions, 3));
+      axGeom.setAttribute("position", new THREE.BufferAttribute(activeAxisPositions, 3));
       const axMat = new THREE.LineBasicMaterial({ color: darkCanvas ? 0xf8fafc : 0x1e293b });
       const axLine = new THREE.Line(axGeom, axMat);
       axLine.rotation.x = -Math.PI / 2;
@@ -216,6 +240,7 @@ export default function FluxSurface3D({
       const matCache = new Map<number, THREE.MeshStandardMaterial>();
       const tubeRadius = 0.015;
       for (const coil of coils) {
+        expandBound(coil.points);
         const n = coil.points.length / 3;
         const pts: THREE.Vector3[] = [];
         for (let i = 0; i < n; i++) {
@@ -243,6 +268,7 @@ export default function FluxSurface3D({
 
     if (showWinding && windingBoundary) {
       const wMeshData = buildVmecFluxSurfaceMesh(windingBoundary, windingNfp, null, 24, 20);
+      expandBound(wMeshData.positions);
       const wGeom = new THREE.BufferGeometry();
       wGeom.setAttribute("position", new THREE.BufferAttribute(wMeshData.positions, 3));
       wGeom.setIndex(new THREE.BufferAttribute(wMeshData.indices, 1));
@@ -257,6 +283,18 @@ export default function FluxSurface3D({
       scene.add(wMesh);
       extraGeoms.push(wGeom);
       extraMats.push(wMat);
+    }
+
+    const boundRadius = Math.sqrt(maxBoundR2);
+    const fitDistanceForAspect = (aspect: number) => {
+      const vFov = (camera.fov * Math.PI) / 180;
+      const hFov = 2 * Math.atan(Math.tan(vFov / 2) * Math.max(0.4, aspect));
+      const minFov = Math.min(vFov, hFov);
+      return Math.max(2.0, Math.min(11.0, (boundRadius / Math.sin(minFov / 2)) * 1.12));
+    };
+
+    if (!userZoomedRef.current) {
+      stateRef.current.radius = fitDistanceForAspect(width / height);
     }
 
     const updateCamera = () => {
@@ -313,6 +351,10 @@ export default function FluxSurface3D({
       const w = container.clientWidth || 640;
       camera.aspect = w / height;
       camera.updateProjectionMatrix();
+      if (!userZoomedRef.current) {
+        stateRef.current.radius = fitDistanceForAspect(w / height);
+        updateCamera();
+      }
       renderer.setSize(w, height);
     };
     window.addEventListener("resize", onResize);
@@ -342,6 +384,9 @@ export default function FluxSurface3D({
     };
   }, [
     mesh,
+    hasRenderableScene,
+    renderSurface,
+    activeAxisPositions,
     height,
     wireframe,
     showAxis,
@@ -435,20 +480,24 @@ export default function FluxSurface3D({
                 {effectiveColorMode === "bn" ? "B.n / |B|" : "|B|"}
               </button>
             )}
-            <button
-              type="button"
-              className={`btn btn-sm ${wireframe ? "btn-active" : ""}`}
-              onClick={() => setWireframe((v) => !v)}
-            >
-              Mesh
-            </button>
-            <button
-              type="button"
-              className={`btn btn-sm ${showAxis ? "btn-active" : ""}`}
-              onClick={() => setShowAxis((v) => !v)}
-            >
-              Axis
-            </button>
+            {renderSurface && (
+              <button
+                type="button"
+                className={`btn btn-sm ${wireframe ? "btn-active" : ""}`}
+                onClick={() => setWireframe((v) => !v)}
+              >
+                Mesh
+              </button>
+            )}
+            {renderSurface && (
+              <button
+                type="button"
+                className={`btn btn-sm ${showAxis ? "btn-active" : ""}`}
+                onClick={() => setShowAxis((v) => !v)}
+              >
+                Axis
+              </button>
+            )}
             <button
               type="button"
               className={`btn btn-sm ${darkCanvas ? "btn-active" : ""}`}
@@ -512,7 +561,7 @@ export default function FluxSurface3D({
           >
             {webglError}
           </div>
-        ) : !mesh ? (
+        ) : !hasRenderableScene ? (
           <div
             style={{
               color: "var(--ink-muted)",
@@ -530,7 +579,7 @@ export default function FluxSurface3D({
         )}
       </div>
 
-      {mesh && !minimal && (
+      {hasRenderableScene && !minimal && (
         <div
           style={{
             display: "flex",
@@ -542,36 +591,40 @@ export default function FluxSurface3D({
             color: "var(--ink-muted)",
           }}
         >
-          {effectiveColorMode === "bn" ? (
-            <>
-              <span className="mono">-max B.n/|B|</span>
-              <span
-                style={{
-                  display: "inline-block",
-                  width: 110,
-                  height: 8,
-                  borderRadius: 2,
-                  background: "linear-gradient(90deg, #2b67d1, #f2f5fa, #c93333)",
-                }}
-              />
-              <span className="mono">+max B.n/|B|</span>
-            </>
+          {renderSurface && mesh ? (
+            effectiveColorMode === "bn" ? (
+              <>
+                <span className="mono">-max B.n/|B|</span>
+                <span
+                  style={{
+                    display: "inline-block",
+                    width: 110,
+                    height: 8,
+                    borderRadius: 2,
+                    background: "linear-gradient(90deg, #2b67d1, #f2f5fa, #c93333)",
+                  }}
+                />
+                <span className="mono">+max B.n/|B|</span>
+              </>
+            ) : (
+              <>
+                <span className="mono">{mesh.bMin.toFixed(3)} T</span>
+                <span
+                  style={{
+                    display: "inline-block",
+                    width: 110,
+                    height: 8,
+                    borderRadius: 2,
+                    background: "linear-gradient(90deg, #29247a, #337a9e, #84bf6b, #fae824)",
+                  }}
+                />
+                <span className="mono">{mesh.bMax.toFixed(3)} T</span>
+              </>
+            )
           ) : (
-            <>
-              <span className="mono">{mesh.bMin.toFixed(3)} T</span>
-              <span
-                style={{
-                  display: "inline-block",
-                  width: 110,
-                  height: 8,
-                  borderRadius: 2,
-                  background: "linear-gradient(90deg, #29247a, #337a9e, #84bf6b, #fae824)",
-                }}
-              />
-              <span className="mono">{mesh.bMax.toFixed(3)} T</span>
-            </>
+            <span className="mono">Axis-only view (plasma surface hidden)</span>
           )}
-          <span>Drag to orbit · Shift+scroll or +/- to zoom</span>
+          <span>Drag to rotate · Use + / - or Shift+scroll to zoom</span>
         </div>
       )}
     </div>

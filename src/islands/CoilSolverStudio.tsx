@@ -11,6 +11,7 @@ import { solveNearAxis, type BoozerHeatmap } from "../lib/nearAxisMath";
 import { solveNearAxisQi } from "../lib/nearAxisQi";
 import {
   buildVmecFluxSurfaceMesh,
+  validateVmecBoundary,
   type VmecBoundaryData,
 } from "../lib/vmecSurface";
 import { triggerTextDownload } from "../lib/exportFormats";
@@ -57,7 +58,33 @@ function estimateMinR0FromBoundary(boundary: VmecBoundaryData): number {
   return Math.max(0.35, r00 * 0.85);
 }
 
+function buildFullTorusAxisPolyline(target: NearAxisFieldJetTarget): Float32Array {
+  const nEval = target.phi.length;
+  const nfp = Math.max(1, target.nfp);
+  const totalPts = nEval * nfp;
+  const out = new Float32Array((totalPts + 1) * 3);
+  for (let p = 0; p < nfp; p++) {
+    const ang = (2 * Math.PI * p) / nfp;
+    const cs = Math.cos(ang);
+    const sn = Math.sin(ang);
+    for (let k = 0; k < nEval; k++) {
+      const x = target.axisPoints[k * 3];
+      const y = target.axisPoints[k * 3 + 1];
+      const z = target.axisPoints[k * 3 + 2];
+      const idx = (p * nEval + k) * 3;
+      out[idx] = cs * x - sn * y;
+      out[idx + 1] = sn * x + cs * y;
+      out[idx + 2] = z;
+    }
+  }
+  out[totalPts * 3] = out[0];
+  out[totalPts * 3 + 1] = out[1];
+  out[totalPts * 3 + 2] = out[2];
+  return out;
+}
+
 function entryToFieldJetTarget(e: NearaxDatabaseEntry): NearAxisFieldJetTarget | null {
+  const boundaryOk = validateVmecBoundary(e.vmec_boundary, 0.02).ok;
   if (e.mode === "qi") {
     const sol = solveNearAxisQi({
       nfp: e.nfp,
@@ -79,7 +106,7 @@ function entryToFieldJetTarget(e: NearaxDatabaseEntry): NearAxisFieldJetTarget |
       I2: e.inputs.I2 ?? 0.0,
       p2: e.inputs.p2 ?? 0.0,
       plasmaRadius: e.metrics.eval_radius,
-      plasmaBoundary: e.vmec_boundary,
+      plasmaBoundary: boundaryOk ? e.vmec_boundary : undefined,
       nEval: 18,
     });
   }
@@ -101,7 +128,7 @@ function entryToFieldJetTarget(e: NearaxDatabaseEntry): NearAxisFieldJetTarget |
     I2: e.inputs.I2 ?? 0.0,
     p2: e.inputs.p2 ?? 0.0,
     plasmaRadius: e.metrics.eval_radius,
-    plasmaBoundary: e.vmec_boundary,
+    plasmaBoundary: boundaryOk ? e.vmec_boundary : undefined,
     nEval: 18,
   });
 }
@@ -314,8 +341,13 @@ export default function CoilSolverStudio({ baseUrl }: CoilSolverStudioProps) {
   const reqIdRef = useRef<number>(0);
   const reqKeyMapRef = useRef<Map<number, string>>(new Map());
 
-  const applyRecommendedDefaults = (nfp: number, minR0: number, plasmaRadius: number) => {
-    const d = getRecommendedCoilDefaults(nfp, minR0, plasmaRadius);
+  const applyRecommendedDefaults = (
+    nfp: number,
+    minR0: number,
+    plasmaRadius: number,
+    minLGradB?: number
+  ) => {
+    const d = getRecommendedCoilDefaults(nfp, minR0, plasmaRadius, minLGradB);
     setCoilsPerHalfPeriod(d.coilsPerHalfPeriod);
     setCoilRadius(d.coilRadius);
     setFourierOrder(d.fourierOrder);
@@ -331,20 +363,46 @@ export default function CoilSolverStudio({ baseUrl }: CoilSolverStudioProps) {
     const params = new URLSearchParams(window.location.search);
     const srcParam = params.get("source");
     const handoffParam = params.get("handoff");
+    const isExplicitBuilder = srcParam === "builder";
     let saved: ValidatedBuilderHandoff | null = null;
     let handoffErr: string | null = null;
     try {
       const raw = sessionStorage.getItem(LIVE_BUILDER_SURFACE_KEY);
-      const parsed = parseValidatedBuilderHandoff(raw, srcParam === "builder" ? handoffParam : null);
+      const parsed = parseValidatedBuilderHandoff(
+        raw,
+        isExplicitBuilder ? handoffParam : undefined,
+        Date.now(),
+        { requireHandoffId: isExplicitBuilder }
+      );
       if (parsed.ok) {
         saved = parsed.data;
         setBuilderSurface(saved);
-      } else if (srcParam === "builder") {
+      } else if (isExplicitBuilder) {
+        setBuilderSurface(null);
         handoffErr = parsed.reason;
       }
     } catch {
-      if (srcParam === "builder") {
-        handoffErr = "Browser session storage is unavailable, so the Live Builder configuration could not be transferred.";
+      if (isExplicitBuilder) {
+        setBuilderSurface(null);
+        handoffErr =
+          "Browser session storage is unavailable, so the Live Builder configuration could not be transferred.";
+      }
+    }
+
+    if (isExplicitBuilder) {
+      setSourceId("live-builder");
+      if (saved) {
+        setHandoffError(null);
+        applyRecommendedDefaults(
+          saved.nfp,
+          estimateMinR0FromBoundary(saved.boundary),
+          saved.boundary.r || 0.05
+        );
+      } else {
+        setHandoffError(
+          handoffErr ??
+            "Your Live Builder configuration was not found. Return to the Live Builder and click Build Coils again, or choose a benchmark preset."
+        );
       }
     }
 
@@ -357,22 +415,10 @@ export default function CoilSolverStudio({ baseUrl }: CoilSolverStudioProps) {
         if (!active) return;
         setEntries(data.entries);
         const nearaxParam = params.get("nearax");
-        if (srcParam === "builder") {
-          setSourceId("live-builder");
-          if (saved) {
-            setHandoffError(null);
-            applyRecommendedDefaults(
-              saved.nfp,
-              estimateMinR0FromBoundary(saved.boundary),
-              saved.boundary.r || 0.05
-            );
-          } else {
-            setHandoffError(
-              handoffErr ??
-                "Your Live Builder configuration was not found. Return to the Live Builder and click Build Coils again, or choose a benchmark preset."
-            );
-          }
-        } else if (
+        if (isExplicitBuilder) {
+          return;
+        }
+        if (
           nearaxParam &&
           /^[a-z0-9_-]{1,64}$/i.test(nearaxParam) &&
           data.entries.some((e) => e.slug === nearaxParam)
@@ -380,7 +426,12 @@ export default function CoilSolverStudio({ baseUrl }: CoilSolverStudioProps) {
           setSourceId(nearaxParam);
           const hit = data.entries.find((e) => e.slug === nearaxParam);
           if (hit) {
-            applyRecommendedDefaults(hit.nfp, hit.metrics.min_R0, hit.metrics.eval_radius);
+            applyRecommendedDefaults(
+              hit.nfp,
+              hit.metrics.min_R0,
+              hit.metrics.eval_radius,
+              hit.metrics.min_L_grad_B
+            );
           }
         }
       })
@@ -397,6 +448,7 @@ export default function CoilSolverStudio({ baseUrl }: CoilSolverStudioProps) {
   const activePlasma = useMemo(() => {
     if (sourceId === "live-builder") {
       if (!builderSurface) return null;
+      const boundaryOk = validateVmecBoundary(builderSurface.boundary, 0.02).ok;
       let fj: NearAxisFieldJetTarget | null = null;
       if (builderSurface.fieldJetTarget) {
         const s = builderSurface.fieldJetTarget;
@@ -412,10 +464,10 @@ export default function CoilSolverStudio({ baseUrl }: CoilSolverStudioProps) {
           axisBinormals: Float64Array.from(s.axisBinormals),
           BTarget: Float64Array.from(s.BTarget),
           gradBTarget: Float64Array.from(s.gradBTarget),
-          I2: builderSurface.I2 ?? builderSurface.scriptSpec?.I2 ?? 0.0,
-          p2: builderSurface.p2 ?? builderSurface.scriptSpec?.p2 ?? 0.0,
+          I2: builderSurface.I2 ?? builderSurface.scriptSpec.I2 ?? 0.0,
+          p2: builderSurface.p2 ?? builderSurface.scriptSpec.p2 ?? 0.0,
           plasmaRadius: s.plasmaRadius,
-          plasmaBoundary: builderSurface.boundary,
+          plasmaBoundary: boundaryOk ? builderSurface.boundary : undefined,
         };
       }
       return {
@@ -423,16 +475,17 @@ export default function CoilSolverStudio({ baseUrl }: CoilSolverStudioProps) {
         slug: builderSurface.slug,
         nfp: builderSurface.nfp,
         minR0: estimateMinR0FromBoundary(builderSurface.boundary),
+        minLGradB: undefined as number | undefined,
         plasmaRadius: builderSurface.boundary.r || 0.05,
         B0: builderSurface.B0,
-        B0Vals: builderSurface.B0Vals ?? (builderSurface.scriptSpec as NearaxScriptSpec | undefined)?.B0_vals,
+        B0Vals: builderSurface.B0Vals ?? builderSurface.scriptSpec.B0_vals,
         axisG0: builderSurface.G0,
-        I2: builderSurface.I2 ?? builderSurface.scriptSpec?.I2 ?? 0.0,
-        p2: builderSurface.p2 ?? builderSurface.scriptSpec?.p2 ?? 0.0,
+        I2: builderSurface.I2 ?? builderSurface.scriptSpec.I2 ?? 0.0,
+        p2: builderSurface.p2 ?? builderSurface.scriptSpec.p2 ?? 0.0,
         boundary: builderSurface.boundary,
         boozer: null as BoozerHeatmap | null,
         fieldJetTarget: fj,
-        scriptSpec: (builderSurface.scriptSpec as NearaxScriptSpec | undefined) ?? null,
+        scriptSpec: builderSurface.scriptSpec,
       };
     }
     const found = entries.find((e) => e.slug === sourceId) ?? entries[0] ?? null;
@@ -449,6 +502,7 @@ export default function CoilSolverStudio({ baseUrl }: CoilSolverStudioProps) {
       slug: found.slug,
       nfp: found.nfp,
       minR0: found.metrics.min_R0,
+      minLGradB: found.metrics.min_L_grad_B,
       plasmaRadius: found.metrics.eval_radius,
       B0: found.inputs.B0 ?? found.inputs.B0_vals?.[0] ?? 1.0,
       B0Vals: found.inputs.B0_vals,
@@ -461,11 +515,6 @@ export default function CoilSolverStudio({ baseUrl }: CoilSolverStudioProps) {
       scriptSpec: entryToSpec(found),
     };
   }, [sourceId, builderSurface, entries]);
-
-  const plasmaMesh = useMemo(() => {
-    if (!activePlasma) return null;
-    return buildVmecFluxSurfaceMesh(activePlasma.boundary, activePlasma.nfp, activePlasma.boozer, 40, 32);
-  }, [activePlasma]);
 
   const eligibility = useMemo(() => {
     if (!activePlasma) return null;
@@ -481,6 +530,16 @@ export default function CoilSolverStudio({ baseUrl }: CoilSolverStudioProps) {
 
   const boundaryValid = Boolean(eligibility?.boundaryValid);
   const boundaryErrorReason = eligibility?.boundaryErrorReason ?? null;
+
+  const plasmaMesh = useMemo(() => {
+    if (!activePlasma || !boundaryValid) return null;
+    return buildVmecFluxSurfaceMesh(activePlasma.boundary, activePlasma.nfp, activePlasma.boozer, 40, 32);
+  }, [activePlasma, boundaryValid]);
+
+  const axisPositionsOverride = useMemo(() => {
+    if (boundaryValid || !activePlasma?.fieldJetTarget) return null;
+    return buildFullTorusAxisPolyline(activePlasma.fieldJetTarget);
+  }, [activePlasma, boundaryValid]);
   const vacCheck = {
     ok: eligibility ? eligibility.isStrictVacuum : true,
     hasCurrent: Boolean(eligibility?.hasCurrent),
@@ -602,6 +661,8 @@ export default function CoilSolverStudio({ baseUrl }: CoilSolverStudioProps) {
       mpolPhi: potentialOrder,
       ntorPhi: potentialOrder,
       nSegments: 64,
+      I2: activePlasma.I2,
+      p2: activePlasma.p2,
     };
     workerRef.current.postMessage({ requestId: id, method: "regcoil", input });
   }, [
@@ -655,14 +716,14 @@ export default function CoilSolverStudio({ baseUrl }: CoilSolverStudioProps) {
   const activeCoils = validFj ? validFj.coils : validReg ? validReg.coils : null;
 
   const bnOverlay =
-    validFj && validFj.plasmaBnOverBGrid.length > 0
+    boundaryValid && validFj && validFj.plasmaBnOverBGrid.length > 0
       ? {
           values: validFj.plasmaBnOverBGrid,
           nTheta: validFj.plasmaGridNTheta,
           nPhiPerPeriod: validFj.plasmaGridNPhiPerPeriod,
           nfp: validFj.nfp,
         }
-      : validReg
+      : boundaryValid && validReg
         ? {
             values: validReg.plasmaBnOverB,
             nTheta: validReg.plasmaGridNTheta,
@@ -689,13 +750,14 @@ export default function CoilSolverStudio({ baseUrl }: CoilSolverStudioProps) {
           coilCurrentA: validFj.coilCurrentA,
           baselineBnOverB: 0,
           sheetBnOverB: 0,
-          coilBnOverB: validFj.plasmaBnOverB ?? 0,
+          coilBnOverB: boundaryValid ? (validFj.plasmaBnOverB ?? 0) : 0,
           coilBnOverBRms: 0,
           coilBnOverBMax: 0,
           fB: 0,
           fK: 0,
-          minCoilPlasmaDistance: validFj.minCoilPlasmaDistance,
+          minCoilPlasmaDistance: boundaryValid ? validFj.minCoilPlasmaDistance : Number.NaN,
           minCoilCoilDistance: validFj.minCoilCoilDistance,
+          maxCurvature: validFj.maxCurvature,
           meanCoilLength: validFj.meanCoilLength,
           islandLoopCount: 0,
           fallbackLoopCount: 0,
@@ -704,9 +766,9 @@ export default function CoilSolverStudio({ baseUrl }: CoilSolverStudioProps) {
           runtimeMs: validFj.runtimeMs,
           windingBoundary: activePlasma.boundary,
           coils: validFj.coils,
-          plasmaBnOverB: validFj.plasmaBnOverBGrid,
-          plasmaGridNTheta: validFj.plasmaGridNTheta,
-          plasmaGridNPhiPerPeriod: validFj.plasmaGridNPhiPerPeriod,
+          plasmaBnOverB: boundaryValid ? validFj.plasmaBnOverBGrid : new Float32Array(0),
+          plasmaGridNTheta: boundaryValid ? validFj.plasmaGridNTheta : 0,
+          plasmaGridNPhiPerPeriod: boundaryValid ? validFj.plasmaGridNPhiPerPeriod : 0,
         },
         safeSlug
       );
@@ -720,20 +782,29 @@ export default function CoilSolverStudio({ baseUrl }: CoilSolverStudioProps) {
     return formatEssosCoilsJson(activeCoils, activePlasma.nfp, coilsPerHalfPeriod, order, 64);
   };
 
-  // Plain-English vacuum coil notes shown immediately for finite I2 / finite p2 configurations
+  // Plain-English vacuum coil notes shown immediately for finite I2 / finite p2 configurations in BOTH methods
   const physicsNotes: string[] = [];
-  if (validFj && validFj.physicsNotes.length > 0) {
+  if (method === "field-jet" && validFj && validFj.physicsNotes.length > 0) {
     physicsNotes.push(...validFj.physicsNotes);
   } else if (activePlasma && !vacCheck.ok) {
-    if (vacCheck.hasCurrent) {
+    if (method === "regcoil") {
+      const parts: string[] = [];
+      if (vacCheck.hasCurrent) parts.push(`finite plasma current (I2 = ${(activePlasma.I2 ?? 0).toPrecision(4)} T/m)`);
+      if (vacCheck.hasPressure) parts.push(`finite plasma pressure (p2 = ${(activePlasma.p2 ?? 0).toExponential(2)} Pa/m^2)`);
       physicsNotes.push(
-        `This configuration has finite on-axis plasma current (I2 = ${(activePlasma.I2 ?? 0).toPrecision(4)} T/m). Because external modular coils produce a curl-free vacuum magnetic field, the plasma current contribution is excluded from the plotted coil field.`
+        `This plasma carries ${parts.join(" and ")}. Winding-surface (REGCOIL) coils produce only the external vacuum magnetic field and do not include the magnetic field generated by currents inside the plasma; run a full free-boundary MHD equilibrium before relying on them.`
       );
-    }
-    if (vacCheck.hasPressure) {
-      physicsNotes.push(
-        `Building external vacuum modular coils for this finite-pressure equilibrium (p2 = ${(activePlasma.p2 ?? 0).toExponential(2)} Pa/m^2). Finite-beta plasma currents are excluded from the vacuum coil field.`
-      );
+    } else {
+      if (vacCheck.hasCurrent) {
+        physicsNotes.push(
+          `This configuration has finite on-axis plasma current (I2 = ${(activePlasma.I2 ?? 0).toPrecision(4)} T/m). External modular coils generate a curl-free vacuum magnetic field, so target grad B is symmetrized as a curl-free local vacuum approximation (not a full subtraction of 3D plasma fields).`
+        );
+      }
+      if (vacCheck.hasPressure) {
+        physicsNotes.push(
+          `Building external vacuum modular coils for this finite-pressure equilibrium (p2 = ${(activePlasma.p2 ?? 0).toExponential(2)} Pa/m^2). Finite-beta plasma currents are excluded from the vacuum coil field.`
+        );
+      }
     }
   }
 
@@ -750,11 +821,10 @@ export default function CoilSolverStudio({ baseUrl }: CoilSolverStudioProps) {
           borderBottom: "1px solid var(--rule)",
         }}
       >
-        <div className="btn-row" role="tablist" aria-label="Coil design method">
+        <div className="btn-row" role="group" aria-label="Coil design method">
           <button
             type="button"
-            role="tab"
-            aria-selected={method === "field-jet"}
+            aria-pressed={method === "field-jet"}
             className={`btn btn-sm ${method === "field-jet" ? "btn-active" : ""}`}
             onClick={() => setMethod("field-jet")}
           >
@@ -762,8 +832,7 @@ export default function CoilSolverStudio({ baseUrl }: CoilSolverStudioProps) {
           </button>
           <button
             type="button"
-            role="tab"
-            aria-selected={method === "regcoil"}
+            aria-pressed={method === "regcoil"}
             className={`btn btn-sm ${method === "regcoil" ? "btn-active" : ""}`}
             onClick={() => setMethod("regcoil")}
           >
@@ -771,7 +840,7 @@ export default function CoilSolverStudio({ baseUrl }: CoilSolverStudioProps) {
           </button>
         </div>
 
-        <span className="mono" style={{ fontSize: "0.78rem", color: "var(--ink-muted)" }}>
+        <span className="mono" aria-live="polite" style={{ fontSize: "0.78rem", color: "var(--ink-muted)" }}>
           {solveErrorMsg
             ? "Unavailable"
             : validFj
@@ -798,10 +867,14 @@ export default function CoilSolverStudio({ baseUrl }: CoilSolverStudioProps) {
       <div className="panel-split">
         <aside className="studio-rail">
           <div className="card" style={{ paddingTop: 0 }}>
-            <strong style={{ fontSize: "0.86rem", display: "block", marginBottom: "0.4rem" }}>
+            <label
+              htmlFor="coil-target-select"
+              style={{ fontSize: "0.86rem", fontWeight: 600, display: "block", marginBottom: "0.4rem" }}
+            >
               Target Stellarator Configuration
-            </strong>
+            </label>
             <select
+              id="coil-target-select"
               className="select-sm"
               style={{ width: "100%", marginBottom: "0.5rem" }}
               value={sourceId}
@@ -818,7 +891,12 @@ export default function CoilSolverStudio({ baseUrl }: CoilSolverStudioProps) {
                 } else {
                   const hit = entries.find((item) => item.slug === next);
                   if (hit) {
-                    applyRecommendedDefaults(hit.nfp, hit.metrics.min_R0, hit.metrics.eval_radius);
+                    applyRecommendedDefaults(
+                      hit.nfp,
+                      hit.metrics.min_R0,
+                      hit.metrics.eval_radius,
+                      hit.metrics.min_L_grad_B
+                    );
                   }
                 }
               }}
@@ -851,7 +929,8 @@ export default function CoilSolverStudio({ baseUrl }: CoilSolverStudioProps) {
                     applyRecommendedDefaults(
                       activePlasma.nfp,
                       activePlasma.minR0,
-                      activePlasma.plasmaRadius
+                      activePlasma.plasmaRadius,
+                      activePlasma.minLGradB
                     )
                   }
                 >
@@ -861,8 +940,9 @@ export default function CoilSolverStudio({ baseUrl }: CoilSolverStudioProps) {
             </div>
 
             <div className="slider-row">
-              <span>Coils / hp</span>
+              <label htmlFor="coil-nhp">Coils / hp</label>
               <input
+                id="coil-nhp"
                 type="range"
                 min={2}
                 max={8}
@@ -878,8 +958,9 @@ export default function CoilSolverStudio({ baseUrl }: CoilSolverStudioProps) {
             {method === "field-jet" ? (
               <>
                 <div className="slider-row">
-                  <span>Coil radius</span>
+                  <label htmlFor="coil-radius">Coil radius</label>
                   <input
+                    id="coil-radius"
                     type="range"
                     min={0.18}
                     max={0.52}
@@ -890,8 +971,9 @@ export default function CoilSolverStudio({ baseUrl }: CoilSolverStudioProps) {
                   <span className="mono">{coilRadius.toFixed(2)} m</span>
                 </div>
                 <div className="slider-row">
-                  <span>Fourier M</span>
+                  <label htmlFor="coil-order">Fourier M</label>
                   <input
+                    id="coil-order"
                     type="range"
                     min={2}
                     max={6}
@@ -902,8 +984,9 @@ export default function CoilSolverStudio({ baseUrl }: CoilSolverStudioProps) {
                   <span className="mono">{fourierOrder}</span>
                 </div>
                 <div className="slider-row">
-                  <span>kappa_max</span>
+                  <label htmlFor="coil-kmax">kappa_max</label>
                   <input
+                    id="coil-kmax"
                     type="range"
                     min={2.5}
                     max={12.0}
@@ -914,10 +997,11 @@ export default function CoilSolverStudio({ baseUrl }: CoilSolverStudioProps) {
                   <span className="mono">{maxCurvatureTarget.toFixed(1)} /m</span>
                 </div>
                 <div className="slider-row">
-                  <span>Smoothness</span>
+                  <label htmlFor="coil-smooth">Smoothness</label>
                   <input
+                    id="coil-smooth"
                     type="range"
-                    min={0.0}
+                    min={0.2}
                     max={4.0}
                     step={0.1}
                     value={curvatureWeight}
@@ -926,10 +1010,11 @@ export default function CoilSolverStudio({ baseUrl }: CoilSolverStudioProps) {
                   <span className="mono">{curvatureWeight.toFixed(1)}</span>
                 </div>
                 <div className="slider-row">
-                  <span>Spacing wt</span>
+                  <label htmlFor="coil-space">Spacing wt</label>
                   <input
+                    id="coil-space"
                     type="range"
-                    min={0.0}
+                    min={0.2}
                     max={4.0}
                     step={0.1}
                     value={clearanceWeight}
@@ -941,11 +1026,12 @@ export default function CoilSolverStudio({ baseUrl }: CoilSolverStudioProps) {
             ) : (
               <>
                 <div className="slider-row">
-                  <span>Distance</span>
+                  <label htmlFor="reg-dist">Distance</label>
                   <input
+                    id="reg-dist"
                     type="range"
                     min={0.14}
-                    max={0.48}
+                    max={0.44}
                     step={0.01}
                     value={coilDistance}
                     onChange={(e) => setCoilDistance(Number(e.target.value))}
@@ -953,10 +1039,11 @@ export default function CoilSolverStudio({ baseUrl }: CoilSolverStudioProps) {
                   <span className="mono">{coilDistance.toFixed(2)} m</span>
                 </div>
                 <div className="slider-row">
-                  <span>Smoothness</span>
+                  <label htmlFor="reg-lambda">Smoothness</label>
                   <input
+                    id="reg-lambda"
                     type="range"
-                    min={-18.0}
+                    min={-17.0}
                     max={-11.5}
                     step={0.25}
                     value={log10Lambda}
@@ -965,8 +1052,9 @@ export default function CoilSolverStudio({ baseUrl }: CoilSolverStudioProps) {
                   <span className="mono">1e{log10Lambda.toFixed(1)}</span>
                 </div>
                 <div className="slider-row">
-                  <span>Phi modes</span>
+                  <label htmlFor="reg-modes">Phi modes</label>
                   <select
+                    id="reg-modes"
                     className="select-sm"
                     value={potentialOrder}
                     onChange={(e) => setPotentialOrder(Number(e.target.value))}
@@ -1143,12 +1231,17 @@ export default function CoilSolverStudio({ baseUrl }: CoilSolverStudioProps) {
                       {(100 * validFj.initialGradBRelError).toFixed(1)}% &rarr; {(100 * validFj.finalGradBRelError).toFixed(1)}%
                     </span>
                   </div>
-                  {validFj.plasmaBnOverB !== null && (
+                  {boundaryValid && validFj.plasmaBnOverB !== null ? (
                     <div>
                       Surface &lt;|B·n|&gt;/&lt;|B|&gt;:{" "}
                       <span className="mono">{(100 * validFj.plasmaBnOverB).toFixed(2)}%</span>
                     </div>
-                  )}
+                  ) : !boundaryValid ? (
+                    <div>
+                      Surface diagnostics:{" "}
+                      <span className="mono">hidden (boundary fit &gt; 2%)</span>
+                    </div>
+                  ) : null}
                   <div>
                     Current / coil:{" "}
                     <span className="mono">{(Math.abs(validFj.coilCurrentA) / 1e6).toFixed(3)} MA</span>
@@ -1226,30 +1319,35 @@ export default function CoilSolverStudio({ baseUrl }: CoilSolverStudioProps) {
           {!solveErrorMsg && method === "field-jet" && boundaryErrorReason && (
             <div
               className="alert-banner"
+              role="status"
               style={{ borderLeftColor: "var(--warn)", background: "#fdf7ee", color: "#6b3b09" }}
             >
-              <strong>Stored VMEC boundary note:</strong> {boundaryErrorReason} VMEC download and
-              REGCOIL are disabled for this entry, while axis-matching Near-Axis Filament Coils remain available.
+              <strong>Surface diagnostics hidden:</strong> {boundaryErrorReason} Because this stored
+              plasma boundary is unreliable, surface B·n error, 3D plasma surface overlay,
+              coil-to-plasma clearance, VMEC export, and REGCOIL are suppressed. Axis-matching
+              modular coils and the magnetic axis remain available; open this configuration in the{" "}
+              <a
+                href={
+                  activePlasma && sourceId !== "live-builder"
+                    ? `${base}explore/?nearax=${encodeURIComponent(activePlasma.slug)}`
+                    : `${base}explore/`
+                }
+              >
+                Live Builder
+              </a>{" "}
+              at a smaller minor radius to compute a valid plasma surface.
             </div>
           )}
 
-          {validFj && (!validFj.converged || validFj.warnings.length > 0) && (() => {
-            const isPlateauOnly =
-              validFj.warnings.length > 0 &&
-              validFj.warnings.every((w) => w.startsWith("L-BFGS "));
+          {validFj && (() => {
+            const qualityWarnings = validFj.warnings.filter((w) => !w.startsWith("L-BFGS "));
+            if (qualityWarnings.length === 0) return null;
             return (
               <div
                 className="alert-banner"
-                style={
-                  isPlateauOnly
-                    ? { borderLeftColor: "var(--ink-muted)", background: "#f6f5f0", color: "var(--ink-secondary)" }
-                    : { borderLeftColor: "var(--warn)", background: "#fdf7ee", color: "#6b3b09" }
-                }
+                style={{ borderLeftColor: "var(--warn)", background: "#fdf7ee", color: "#6b3b09" }}
               >
-                <strong>{isPlateauOnly ? "Optimization note:" : "Coil quality guidance:"}</strong>{" "}
-                {validFj.warnings.length > 0
-                  ? validFj.warnings.join(" ")
-                  : "L-BFGS reached its iteration cap; refine further in ESSOS if tighter tolerances are needed."}
+                <strong>Coil quality guidance:</strong> {qualityWarnings.join(" ")}
               </div>
             );
           })()}
@@ -1280,10 +1378,17 @@ export default function CoilSolverStudio({ baseUrl }: CoilSolverStudioProps) {
                 <div className="stat-label">Peak Curvature</div>
                 <div className="stat-value">{validFj.maxCurvature.toFixed(2)} /m</div>
               </div>
-              <div className="stat-card">
-                <div className="stat-label">Min Coil-Plasma Gap</div>
-                <div className="stat-value">{validFj.minCoilPlasmaDistance.toFixed(3)} m</div>
-              </div>
+              {boundaryValid ? (
+                <div className="stat-card">
+                  <div className="stat-label">Min Coil-Plasma Gap</div>
+                  <div className="stat-value">{validFj.minCoilPlasmaDistance.toFixed(3)} m</div>
+                </div>
+              ) : (
+                <div className="stat-card">
+                  <div className="stat-label">Min Coil-Coil Gap</div>
+                  <div className="stat-value">{validFj.minCoilCoilDistance.toFixed(3)} m</div>
+                </div>
+              )}
             </div>
           )}
 
@@ -1297,35 +1402,39 @@ export default function CoilSolverStudio({ baseUrl }: CoilSolverStudioProps) {
                 <div className="stat-value">{(100 * validReg.coilBnOverB).toFixed(2)}%</div>
               </div>
               <div className="stat-card">
-                <div className="stat-label">Reduction vs Planar</div>
-                <div className="stat-value">
-                  {(validReg.baselineBnOverB / Math.max(validReg.coilBnOverB, 1e-6)).toFixed(1)}x
-                </div>
+                <div className="stat-label">Min Coil-Coil Gap</div>
+                <div className="stat-value">{validReg.minCoilCoilDistance.toFixed(3)} m</div>
               </div>
               <div className="stat-card">
                 <div className="stat-label">Min Coil-Plasma Gap</div>
                 <div className="stat-value">{validReg.minCoilPlasmaDistance.toFixed(3)} m</div>
               </div>
               <div className="stat-card">
-                <div className="stat-label">Solve Time</div>
-                <div className="stat-value">{validReg.runtimeMs.toFixed(0)} ms</div>
+                <div className="stat-label">Peak Curvature</div>
+                <div className="stat-value">{validReg.maxCurvature.toFixed(1)} /m</div>
               </div>
             </div>
           )}
 
           <div style={{ opacity: isSolving && activeCoils ? 0.7 : 1, transition: "opacity 120ms ease" }}>
             <FluxSurface3D
-              mesh={plasmaMesh}
+              mesh={boundaryValid ? plasmaMesh : null}
+              hideSurface={!boundaryValid}
+              axisPositionsOverride={axisPositionsOverride}
               height={520}
               title={
                 activePlasma
-                  ? `${activePlasma.name} · ${activeCoils ? `${activeCoils.length} Modular Coils` : "Optimizing..."}`
-                  : "Modular Coil Set"
+                  ? solveErrorMsg
+                    ? `${activePlasma.name} · Modular Coils Unavailable`
+                    : `${activePlasma.name} · ${activeCoils ? `${activeCoils.length} Modular Coils` : "Optimizing..."}${!boundaryValid ? " (Axis-Only View)" : ""}`
+                  : solveErrorMsg
+                    ? "Modular Coils Unavailable"
+                    : "Modular Coil Set"
               }
               coils={activeCoils}
-              windingBoundary={validReg?.windingBoundary ?? null}
+              windingBoundary={boundaryValid ? (validReg?.windingBoundary ?? null) : null}
               windingNfp={activePlasma?.nfp ?? 2}
-              bnOverlay={bnOverlay}
+              bnOverlay={boundaryValid ? bnOverlay : null}
             />
           </div>
 

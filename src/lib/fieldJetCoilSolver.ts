@@ -313,7 +313,7 @@ export function solveFieldJetCoils(input: FieldJetCoilInput): FieldJetCoilResult
 
   if (hasCurrent) {
     physicsNotes.push(
-      `This configuration has finite on-axis plasma current (I2 = ${(target.I2 ?? 0).toPrecision(4)} T/m). Because external modular coils produce a curl-free vacuum magnetic field, the on-axis plasma current contribution is excluded from the plotted coil field.`
+      `This configuration has finite on-axis plasma current (I2 = ${(target.I2 ?? 0).toPrecision(4)} T/m). External modular coils generate a curl-free vacuum magnetic field, so target grad B is symmetrized as a curl-free local vacuum approximation (not a full subtraction of 3D plasma fields).`
     );
   }
   if (hasPressure) {
@@ -724,15 +724,14 @@ export function solveFieldJetCoils(input: FieldJetCoilInput): FieldJetCoilResult
     }
     gradOut[nDofs - 1] += dIScale;
 
-    // 3. Engineering penalties: coil-coil separation (between adjacent period-0 coils) + coil-axis clearance
+    // 3. Engineering penalties: coil-coil separation across ALL distinct coils in the torus + coil-axis clearance
     if (wClear > 0) {
-      // Coil-coil separation on period-0 coils (coils 0..2*nBase-1 plus first coil of period 1 if nfp>1)
+      // Compare every period-0 coil against every other coil across all field periods (captures wraparound & inner-torus collisions)
       const nPeriodCoils = 2 * nBase;
-      const nCheck = Math.min(totalCoils, nPeriodCoils + 1);
       const sepScale = wClear * 12.0;
       for (let i = 0; i < nPeriodCoils; i++) {
         const offI = i * nSeg * 3;
-        for (let j = i + 1; j < nCheck; j++) {
+        for (let j = i + 1; j < totalCoils; j++) {
           const offJ = j * nSeg * 3;
           for (let a = 0; a < nSeg; a += 2) {
             const ia = offI + a * 3;
@@ -1135,17 +1134,15 @@ export function solveFieldJetCoils(input: FieldJetCoilInput): FieldJetCoilResult
     }
   }
 
-  // Compute min coil-coil clearance
+  // Compute exact min coil-coil clearance across ALL distinct coil pairs and ALL vertices
   let minCcD2 = Number.POSITIVE_INFINITY;
-  const nPeriodCoils = 2 * nBase;
-  const nCheck = Math.min(coils.length, nPeriodCoils + 1);
-  for (let i = 0; i < nPeriodCoils; i++) {
+  for (let i = 0; i < coils.length; i++) {
     const pi = coils[i].points;
-    for (let j = i + 1; j < nCheck; j++) {
+    for (let j = i + 1; j < coils.length; j++) {
       const pj = coils[j].points;
-      for (let a = 0; a < nFinalSeg; a += 2) {
+      for (let a = 0; a < nFinalSeg; a++) {
         const ax = pi[a * 3], ay = pi[a * 3 + 1], az = pi[a * 3 + 2];
-        for (let b = 0; b < nFinalSeg; b += 2) {
+        for (let b = 0; b < nFinalSeg; b++) {
           const dx = ax - pj[b * 3], dy = ay - pj[b * 3 + 1], dz = az - pj[b * 3 + 2];
           const d2 = dx * dx + dy * dy + dz * dz;
           if (d2 < minCcD2) minCcD2 = d2;
@@ -1326,7 +1323,8 @@ export interface RecommendedCoilDefaults {
 export function getRecommendedCoilDefaults(
   nfp: number,
   minR0 = 0.8,
-  plasmaRadius = 0.06
+  plasmaRadius = 0.06,
+  minLGradB?: number
 ): RecommendedCoilDefaults {
   const n = Math.max(1, Math.min(8, Math.round(nfp)));
   const coilsPerHalfPeriod = n === 1 ? 6 : n <= 3 ? 4 : n <= 5 ? 3 : 2;
@@ -1334,7 +1332,12 @@ export function getRecommendedCoilDefaults(
   const safePlasmaR = Number.isFinite(plasmaRadius) && plasmaRadius > 0 ? plasmaRadius : 0.06;
   const rawRadius = Math.min(0.35, Math.max(safePlasmaR + 0.16, 0.42 * safeMinR));
   const coilRadius = Number(Math.max(0.22, Math.min(0.36, rawRadius)).toFixed(2));
-  const regcoilDistance = Number(Math.max(0.18, Math.min(0.30, coilRadius - safePlasmaR)).toFixed(2));
+  const gradBCap =
+    minLGradB !== undefined && Number.isFinite(minLGradB) && minLGradB > 0.05
+      ? 0.5 * minLGradB
+      : 0.32;
+  const regRaw = Math.min(gradBCap, 0.4 * safeMinR, 0.32);
+  const regcoilDistance = Number(Math.max(0.14, Math.min(0.30, regRaw)).toFixed(2));
   return {
     coilsPerHalfPeriod,
     coilRadius,
@@ -1343,6 +1346,6 @@ export function getRecommendedCoilDefaults(
     curvatureWeight: 1.0,
     clearanceWeight: 1.4,
     regcoilDistance,
-    regcoilLog10Lambda: -15.5,
+    regcoilLog10Lambda: -14.5,
   };
 }

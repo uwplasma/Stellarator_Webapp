@@ -30,6 +30,7 @@ def _has_module(name: str) -> bool:
 
 
 HAS_NEARAX = _has_module("nearax")
+HAS_QSC = _has_module("qsc")
 HAS_VMEX = _has_module("vmex")
 HAS_ESSOS = _has_module("essos")
 
@@ -49,6 +50,7 @@ import {{
   buildVmexPythonScript,
   buildEssosVmexCoilScript,
   buildNearaxEssosFieldJetScript,
+  formatEssosCoilsJson,
   formatVmecInputNamelist,
   formatMakegridCoilsFile,
 }} from {json.dumps(str(ROOT / "src/lib/wave2Exports.ts"))};
@@ -231,7 +233,38 @@ const fjMakegrid = formatMakegridCoilsFile(
   qa.slug
 );
 fs.writeFileSync(path.join(outDir, "coils.fieldjet"), fjMakegrid);
+fs.writeFileSync(
+  path.join(outDir, "essos_coils_precise-qa.json"),
+  formatEssosCoilsJson(fjRes.coils, qa.nfp, fjRes.coilsPerHalfPeriod, fjRes.fourierOrder, 64)
+);
 fs.writeFileSync(path.join(outDir, "essos_fieldjet_qa.py"), buildNearaxEssosFieldJetScript(toSpec(qa), fjRes));
+
+// 5b. Nonzero I2 target parity check (r2-section-5-3-beta, I2 = 0.9)
+const betaSol = solveNearAxis({{
+  nfp: beta.nfp, rc: beta.inputs.rc, zs: beta.inputs.zs,
+  etabar: beta.inputs.etabar, B0: beta.inputs.B0, I2: beta.inputs.I2, nphi: 51,
+}});
+const betaFjTarget = buildFieldJetTargetFromNearAxis(betaSol, {{
+  name: beta.name, slug: beta.slug, B0: beta.inputs.B0, etabar: beta.inputs.etabar,
+  I2: beta.inputs.I2, p2: beta.inputs.p2, plasmaRadius: beta.metrics.eval_radius, nEval: 51,
+}});
+const betaSymGradB: number[] = [];
+for (let k = 0; k < betaFjTarget.phi.length; k++) {{
+  const off = k * 9;
+  for (let r = 0; r < 3; r++) {{
+    for (let c = 0; c < 3; c++) {{
+      betaSymGradB.push(0.5 * (betaFjTarget.gradBTarget[off + r * 3 + c] + betaFjTarget.gradBTarget[off + c * 3 + r]));
+    }}
+  }}
+}}
+const betaFjRes = solveFieldJetCoils({{
+  target: betaFjTarget, coilsPerHalfPeriod: 4, coilRadius: 0.34, fourierOrder: 4,
+  maxCurvatureTarget: 5.5, curvatureWeight: 1.0, clearanceWeight: 1.4, maxIterations: 25,
+}});
+fs.writeFileSync(
+  path.join(outDir, "essos_fieldjet_beta_i2.py"),
+  buildNearaxEssosFieldJetScript(toSpec(beta), betaFjRes)
+);
 
 // 6. REGCOIL coils + input.* + ESSOS refinement script
 const regRes = solveRegcoilCoils({{
@@ -260,6 +293,10 @@ fs.writeFileSync(
     fj_n_base: fjRes.coilsPerHalfPeriod,
     fj_order: fjRes.fourierOrder,
     reg_n_base: regRes.coilsPerHalfPeriod,
+    beta_inputs: beta.inputs,
+    beta_nfp: beta.nfp,
+    beta_b_target: Array.from(betaFjTarget.BTarget),
+    beta_sym_gradb_target: betaSymGradB,
   }})
 );
 """,
@@ -454,6 +491,118 @@ class TestLivePythonExports(unittest.TestCase):
         coils_reg = Coils(curves=curves_reg, currents=curr_reg)
         bn_essos = float(jnp.mean(jnp.abs(BdotN_over_B(surface, BiotSavart(coils_reg)))))
         self.assertLess(bn_essos, 0.05)
+
+    @unittest.skipUnless(HAS_NEARAX or HAS_QSC, "nearax or qsc required")
+    def test_nonzero_i2_field_jet_target_parity_ts_vs_python(self) -> None:
+        import numpy as np
+
+        script_src = (self.tmp_dir / "essos_fieldjet_beta_i2.py").read_text(encoding="utf-8")
+        self.assertIn("I2_VAL = 0.9000000000", script_src)
+        self.assertIn("I2=I2_VAL,", script_src)
+        self.assertIn("0.5 * (gradB_raw + jnp.swapaxes(gradB_raw, -1, -2))", script_src)
+        self.assertIn("curl-free local vacuum approximation", script_src)
+
+        inp = self.meta["beta_inputs"]
+        nfp = int(self.meta["beta_nfp"])
+        if HAS_NEARAX:
+            import nearax as nax
+
+            sol = nax.Qsc(
+                nfp=nfp,
+                rc=inp["rc"],
+                zs=inp["zs"],
+                etabar=inp["etabar"],
+                B0=inp["B0"],
+                I2=inp["I2"],
+                p2=inp["p2"],
+                B2c=inp["B2c"],
+                order="r2",
+                nphi=51,
+            )
+            b_py = np.asarray(sol.B_axis, dtype=float)
+            g_raw = np.asarray(sol.grad_B_axis, dtype=float)
+        else:
+            import qsc
+
+            sol = qsc.Qsc(
+                nfp=nfp,
+                rc=inp["rc"],
+                zs=inp["zs"],
+                etabar=inp["etabar"],
+                B0=inp["B0"],
+                I2=inp["I2"],
+                nphi=51,
+            )
+            tc = np.asarray(sol.tangent_cylindrical, dtype=float)
+            phi = np.asarray(sol.phi, dtype=float)
+            cp, sp = np.cos(phi), np.sin(phi)
+            b_py = sol.B0 * np.column_stack(
+                (tc[:, 0] * cp - tc[:, 1] * sp, tc[:, 0] * sp + tc[:, 1] * cp, tc[:, 2])
+            )
+            # pyqsc grad_B_tensor_cartesian() has shape (3, 3, nphi) = [derivDir, fieldComp, phi];
+            # transpose to NEARAX/ESSOS convention (nphi, fieldComp, derivDir)
+            g_raw = np.transpose(np.asarray(sol.grad_B_tensor_cartesian(), dtype=float), (2, 1, 0))
+            sol_zero = qsc.Qsc(
+                nfp=nfp,
+                rc=inp["rc"],
+                zs=inp["zs"],
+                etabar=inp["etabar"],
+                B0=inp["B0"],
+                I2=0.0,
+                nphi=51,
+            )
+            g_zero = np.transpose(np.asarray(sol_zero.grad_B_tensor_cartesian(), dtype=float), (2, 1, 0))
+            g_sym_check = 0.5 * (g_raw + np.swapaxes(g_raw, -1, -2))
+            # Confirm I2=0.0 would give a completely different target
+            self.assertGreater(float(np.max(np.abs(g_sym_check - g_zero))), 0.5)
+
+        g_sym_py = 0.5 * (g_raw + np.swapaxes(g_raw, -1, -2))
+        b_ts = np.asarray(self.meta["beta_b_target"], dtype=float).reshape((-1, 3))
+        g_sym_ts = np.asarray(self.meta["beta_sym_gradb_target"], dtype=float).reshape((-1, 3, 3))
+
+        b_err = float(np.max(np.abs(b_py - b_ts)))
+        g_err = float(np.max(np.abs(g_sym_py - g_sym_ts)))
+        self.assertLess(b_err, 1e-10, f"Nonzero I2 B_target mismatch: {b_err:.3e}")
+        self.assertLess(g_err, 1e-10, f"Nonzero I2 symmetrized gradB_target mismatch: {g_err:.3e}")
+
+    @unittest.skipUnless(HAS_ESSOS, "essos not installed")
+    def test_field_jet_script_preserves_input_json_and_validates_loaded_coils(self) -> None:
+        import numpy as np
+        from essos.coils import Coils
+
+        script_src = (self.tmp_dir / "essos_fieldjet_qa.py").read_text(encoding="utf-8")
+        self.assertIn('INITIAL_COILS_JSON = Path("essos_coils_precise-qa.json")', script_src)
+        self.assertIn('OUTPUT_COILS_JSON = Path("essos_coils_precise-qa_refined.json")', script_src)
+        self.assertNotIn('opt_coils.to_json("essos_coils_precise-qa.json")', script_src)
+
+        fn_start = script_src.index("def validate_loaded_coils(")
+        fn_end = script_src.index('print("1. Computing NEARAX')
+        ns: dict = {"np": np}
+        exec(script_src[fn_start:fn_end], ns)
+        validate_fn = ns["validate_loaded_coils"]
+
+        coils_path = self.tmp_dir / "essos_coils_precise-qa.json"
+        orig_bytes = coils_path.read_bytes()
+        loaded = Coils.from_json(str(coils_path))
+        validate_fn(loaded, self.meta["qa_nfp"], self.meta["fj_n_base"], self.meta["fj_order"])
+
+        # Mismatched metadata must raise ValueError
+        with self.assertRaises(ValueError):
+            validate_fn(loaded, self.meta["qa_nfp"] + 1, self.meta["fj_n_base"], self.meta["fj_order"])
+        with self.assertRaises(ValueError):
+            validate_fn(loaded, self.meta["qa_nfp"], self.meta["fj_n_base"] + 1, self.meta["fj_order"])
+        with self.assertRaises(ValueError):
+            validate_fn(loaded, self.meta["qa_nfp"], self.meta["fj_n_base"], self.meta["fj_order"] + 1)
+
+        # Non-finite DOFs must raise ValueError
+        bad_dofs = np.asarray(loaded.dofs, dtype=float).copy()
+        bad_dofs[0] = float("nan")
+        bad_coils = loaded.with_dofs(bad_dofs)
+        with self.assertRaises(ValueError):
+            validate_fn(bad_coils, self.meta["qa_nfp"], self.meta["fj_n_base"], self.meta["fj_order"])
+
+        # Original input file remains untouched
+        self.assertEqual(coils_path.read_bytes(), orig_bytes)
 
 
 if __name__ == "__main__":

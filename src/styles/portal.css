@@ -703,7 +703,8 @@ pre,
 
 .btn-sm {
   font-size: 0.79rem;
-  padding: 0.32rem 0.64rem;
+  padding: 0.36rem 0.68rem;
+  min-height: 34px;
 }
 
 .btn-active {
@@ -823,7 +824,7 @@ table.data-table tr.selected td {
 
 @media (max-width: 480px) {
   .slider-row {
-    grid-template-columns: 56px minmax(0, 1fr) 92px;
+    grid-template-columns: 82px minmax(0, 1fr) 84px;
     gap: 0.35rem;
   }
 }

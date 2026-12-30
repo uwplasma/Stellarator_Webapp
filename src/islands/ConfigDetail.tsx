@@ -12,13 +12,13 @@ import {
   triggerTextDownload,
 } from "../lib/exportFormats";
 import type { NearAxisFieldJetTarget } from "../lib/fieldJetCoilSolver";
-import type { BoozerHeatmap, FluxSurfaceMesh } from "../lib/nearAxisMath";
-import type { VmecBoundaryData } from "../lib/vmecSurface";
+import { buildEssosQuickScriptFromSpec } from "../lib/wave2Exports";
 import {
-  buildEssosQuickScriptFromSpec,
-  type NearaxScriptSpec,
-} from "../lib/wave2Exports";
-import { BUILDER_HANDOFF_SCHEMA_VERSION } from "../lib/builderWorkerState";
+  BUILDER_HANDOFF_SCHEMA_VERSION,
+  configDetailSolveKey,
+  reconcileConfigDetailState,
+  type AcceptedConfigDetailResult,
+} from "../lib/builderWorkerState";
 import { LIVE_BUILDER_SURFACE_KEY } from "./CoilSolverStudio";
 import DiagnosticChart from "./DiagnosticChart";
 import FluxSurface3D from "./FluxSurface3D";
@@ -64,20 +64,17 @@ export default function ConfigDetail({ baseUrl }: ConfigDetailProps) {
   const [row, setRow] = useState<CatalogRow | null>(null);
   const [invalidMsg, setInvalidMsg] = useState<string | null>(null);
   const [radius, setRadius] = useState<number>(0.05);
-  const [solution, setSolution] = useState<LiveSolution | null>(null);
-  const [mesh, setMesh] = useState<FluxSurfaceMesh | null>(null);
-  const [boozer, setBoozer] = useState<BoozerHeatmap | null>(null);
-  const [vmecBoundary, setVmecBoundary] = useState<VmecBoundaryData | null>(null);
-  const [fieldJetTarget, setFieldJetTarget] = useState<NearAxisFieldJetTarget | null>(null);
-  const [solveError, setSolveError] = useState<string | null>(null);
+  const [accepted, setAccepted] =
+    useState<AcceptedConfigDetailResult<LiveSolution, NearAxisFieldJetTarget> | null>(null);
 
   const workerRef = useRef<Worker | null>(null);
   const reqRef = useRef(0);
-  const fallbackAttemptedRef = useRef(false);
+  const reqMetaRef = useRef<
+    Map<number, { key: string; isFallback: boolean; r2FailureReason: string | null }>
+  >(new Map());
   const rowRef = useRef<CatalogRow | null>(null);
-  const radiusRef = useRef<number>(0.05);
+  const clampedRadiusRef = useRef<number>(0.05);
   rowRef.current = row;
-  radiusRef.current = radius;
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -126,18 +123,36 @@ export default function ConfigDetail({ baseUrl }: ConfigDetailProps) {
     w.onmessage = (ev: MessageEvent) => {
       const msg = ev.data;
       if (msg.requestId !== reqRef.current) return;
+      const meta = reqMetaRef.current.get(msg.requestId);
+      reqMetaRef.current.clear();
+      if (!meta) return;
+
       if (msg.status === "ok") {
-        setSolution(msg.solution);
-        setMesh(msg.mesh);
-        setBoozer(msg.boozer ?? null);
-        setVmecBoundary(msg.vmecBoundary ?? null);
-        setFieldJetTarget(msg.fieldJetTarget ?? null);
-        setSolveError(null);
-      } else if (!fallbackAttemptedRef.current && rowRef.current) {
+        setAccepted({
+          key: meta.key,
+          requestId: msg.requestId,
+          status: "ok",
+          solution: msg.solution,
+          mesh: msg.mesh,
+          boozer: msg.boozer ?? null,
+          vmecBoundary: msg.vmecBoundary ?? null,
+          vmecBoundaryError: msg.vmecBoundaryError ?? null,
+          fieldJetTarget: msg.fieldJetTarget ?? null,
+          validityWarnings: Array.isArray(msg.validityWarnings) ? msg.validityWarnings : [],
+          fellBackToR1: meta.isFallback || msg.solution?.order === "r1",
+          r2FailureReason: meta.r2FailureReason,
+          reason: null,
+        });
+      } else if (!meta.isFallback && rowRef.current) {
         // Fall back gracefully to 1st-order solve if 2nd-order solve fails for an edge configuration
-        fallbackAttemptedRef.current = true;
         const r = rowRef.current;
         const reqId = ++reqRef.current;
+        const r2Reason = msg.reason || "2nd-order near-axis solve failed";
+        reqMetaRef.current.set(reqId, {
+          key: meta.key,
+          isFallback: true,
+          r2FailureReason: r2Reason,
+        });
         w.postMessage({
           requestId: reqId,
           mode: "qs",
@@ -149,27 +164,47 @@ export default function ConfigDetail({ baseUrl }: ConfigDetailProps) {
             etabar: r.etabar ?? 1.0,
             nphi: 71,
           },
-          requestedRadius: radiusRef.current,
-          maxRadiusOverride: 0.85 * r.r_singularity,
+          requestedRadius: clampedRadiusRef.current,
+          maxRadiusOverride: 0.78 * r.r_singularity,
           includeBoozer: true,
           includeVmecBoundary: true,
         });
       } else {
-        setSolution(null);
-        setMesh(null);
-        setBoozer(null);
-        setVmecBoundary(null);
-        setFieldJetTarget(null);
-        setSolveError(msg.reason || "Near-axis solve failed");
+        setAccepted({
+          key: meta.key,
+          requestId: msg.requestId,
+          status: "error",
+          solution: null,
+          mesh: null,
+          boozer: null,
+          vmecBoundary: null,
+          vmecBoundaryError: null,
+          fieldJetTarget: null,
+          validityWarnings: [],
+          fellBackToR1: meta.isFallback,
+          r2FailureReason: meta.r2FailureReason,
+          reason: msg.reason || "Near-axis solve failed",
+        });
       }
     };
     return () => w.terminate();
   }, []);
 
+  const maxSafeRadius = row ? Math.max(0.015, 0.85 * row.r_singularity) : 0.1;
+  const minSafeRadius = row ? Math.min(0.01, 0.4 * maxSafeRadius) : 0.008;
+  const clampedRadius = row ? Math.max(minSafeRadius, Math.min(radius, maxSafeRadius)) : radius;
+  clampedRadiusRef.current = clampedRadius;
+  const currentSolveKey = row ? configDetailSolveKey(row.id, clampedRadius) : "";
+
   useEffect(() => {
-    if (!row || !workerRef.current) return;
-    fallbackAttemptedRef.current = false;
+    if (!row || !workerRef.current || !currentSolveKey) return;
     const reqId = ++reqRef.current;
+    reqMetaRef.current.clear();
+    reqMetaRef.current.set(reqId, {
+      key: currentSolveKey,
+      isFallback: false,
+      r2FailureReason: null,
+    });
     workerRef.current.postMessage({
       requestId: reqId,
       mode: "qs",
@@ -187,17 +222,17 @@ export default function ConfigDetail({ baseUrl }: ConfigDetailProps) {
         sigma0: 0.0,
         nphi: 51,
       },
-      requestedRadius: radius,
+      requestedRadius: clampedRadius,
       maxRadiusOverride: 0.85 * row.r_singularity,
       includeBoozer: true,
       includeVmecBoundary: true,
     });
-  }, [row, radius]);
+  }, [row, clampedRadius, currentSolveKey]);
 
   if (invalidMsg) {
     return (
       <div className="card">
-        <h2>Configuration Not Found</h2>
+        <h1>Configuration Not Found</h1>
         <p>{invalidMsg}</p>
         <a className="btn btn-primary" href={joinBase(baseUrl, "catalog/")}>
           Return to Stellarator Database
@@ -207,38 +242,44 @@ export default function ConfigDetail({ baseUrl }: ConfigDetailProps) {
   }
 
   if (!row) {
-    return <div className="card">Loading configuration #{configId ?? "..."} from the UWPlasma Stellarator Database...</div>;
+    return (
+      <div className="card">
+        <h1 style={{ fontSize: "1.4rem", marginTop: 0 }}>
+          Loading Stellarator Configuration #{configId ?? "..."}
+        </h1>
+        <p style={{ margin: 0, color: "var(--ink-muted)" }}>
+          Fetching configuration parameters from the UWPlasma Stellarator Database...
+        </p>
+      </div>
+    );
   }
 
-  const maxSafeRadius = Math.max(0.015, 0.85 * row.r_singularity);
-  const minSafeRadius = Math.min(0.01, 0.4 * maxSafeRadius);
-  const clampedRadius = Math.max(minSafeRadius, Math.min(radius, maxSafeRadius));
-
-  const specForExports: NearaxScriptSpec = {
-    title: `Database Configuration #${row.id}`,
-    slug: `uwplasma_config_${row.id}`,
-    mode: "qs",
-    order: "r2",
-    nfp: row.nfp,
-    rc: [1.0, row.rc1 ?? 0, row.rc2 ?? 0, row.rc3 ?? 0],
-    zs: [0.0, row.zs1 ?? 0, row.zs2 ?? 0, row.zs3 ?? 0],
-    evalRadius: mesh?.rEval ?? clampedRadius,
-    nphi: 71,
-    etabar: row.etabar ?? 1.0,
-    B0: 1.0,
-    I2: 0.0,
-    p2: row.p2 ?? 0.0,
-    B2c: row.B2c ?? 0.0,
-    B2s: 0.0,
-    sigma0: 0.0,
-  };
+  const reconciled = reconcileConfigDetailState(row, accepted, currentSolveKey, clampedRadius);
+  const {
+    isSolving,
+    canExportScripts,
+    canTransferToCoils,
+    solution,
+    mesh,
+    boozer,
+    vmecBoundary,
+    vmecBoundaryError,
+    fieldJetTarget,
+    evaluatedRadius,
+    wasRadiusClamped,
+    acceptedOrder,
+    fellBackToR1,
+    warnings,
+    solveError,
+    scriptSpec: specForExports,
+  } = reconciled;
 
   const handleDesignCoils = () => {
-    if (!vmecBoundary) {
-      window.location.href = `${joinBase(baseUrl, "explore/")}?id=${row.id}`;
+    if (!canTransferToCoils || !vmecBoundary || !specForExports) {
       return;
     }
     const handoffId = `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+    const handoffP2 = specForExports.p2 ?? 0.0;
     try {
       sessionStorage.setItem(
         LIVE_BUILDER_SURFACE_KEY,
@@ -246,19 +287,21 @@ export default function ConfigDetail({ baseUrl }: ConfigDetailProps) {
           schemaVersion: BUILDER_HANDOFF_SCHEMA_VERSION,
           handoffId,
           createdAt: Date.now(),
-          name: `Database Configuration #${row.id}`,
-          slug: `uwplasma_config_${row.id}`,
+          name: specForExports.title,
+          slug: specForExports.slug,
           nfp: row.nfp,
           B0: 1.0,
           I2: 0.0,
-          p2: row.p2 ?? 0.0,
+          p2: handoffP2,
           boundary: vmecBoundary,
           scriptSpec: specForExports,
           fieldJetTarget: fieldJetTarget
             ? {
                 ...fieldJetTarget,
-                name: `Database Configuration #${row.id}`,
-                slug: `uwplasma_config_${row.id}`,
+                name: specForExports.title,
+                slug: specForExports.slug,
+                I2: 0.0,
+                p2: handoffP2,
                 phi: Array.from(fieldJetTarget.phi),
                 axisPoints: Array.from(fieldJetTarget.axisPoints),
                 axisNormals: Array.from(fieldJetTarget.axisNormals),
@@ -309,9 +352,17 @@ export default function ConfigDetail({ baseUrl }: ConfigDetailProps) {
             <button
               type="button"
               className="btn btn-sm btn-primary"
+              disabled={!canTransferToCoils}
+              title={
+                isSolving
+                  ? "Waiting for current surface radius solve to finish"
+                  : !vmecBoundary
+                    ? vmecBoundaryError || "Boundary fit unavailable at this radius; try a smaller radius"
+                    : "Transfer the active evaluated surface to Modular Coil Studio"
+              }
               onClick={handleDesignCoils}
             >
-              Build Modular Coils &rarr;
+              {isSolving ? "Updating surface..." : "Build Modular Coils →"}
             </button>
           </div>
         </div>
@@ -343,11 +394,15 @@ export default function ConfigDetail({ baseUrl }: ConfigDetailProps) {
       <div className="card">
         <div style={{ display: "flex", flexWrap: "wrap", gap: "0.75rem", alignItems: "center", marginBottom: "0.75rem" }}>
           <span className="badge badge-accent">
-            {solution?.order === "r2" ? "2nd-Order 3D Flux Surface" : "1st-Order 3D Flux Surface"}
+            {solution?.order === "r2"
+              ? "2nd-Order 3D Flux Surface"
+              : solution?.order === "r1"
+                ? "1st-Order Fallback 3D Flux Surface"
+                : "Solving Flux Surface..."}
           </span>
           <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flex: 1, minWidth: 0, flexWrap: "wrap" }}>
             <label htmlFor="cfg-r" style={{ fontSize: "0.84rem" }}>
-              Surface minor radius r (capped at 0.85 &times; r_sing):
+              Surface minor radius r (2nd-order mesh capped inside 0.78 &times; r_sing):
             </label>
             <input
               id="cfg-r"
@@ -359,20 +414,59 @@ export default function ConfigDetail({ baseUrl }: ConfigDetailProps) {
               onChange={(e) => setRadius(Number(e.target.value))}
               style={{ flex: 1, minWidth: 120, accentColor: "var(--uw-red)" }}
             />
-            <span className="mono" style={{ fontSize: "0.84rem" }}>
-              {clampedRadius.toFixed(3)} m
+            <span className="mono" style={{ fontSize: "0.84rem" }} aria-live="polite">
+              {isSolving
+                ? `req ${clampedRadius.toFixed(4)} m (solving...)`
+                : evaluatedRadius !== null
+                  ? wasRadiusClamped
+                    ? `r_eval = ${evaluatedRadius.toFixed(4)} m (clamped from ${clampedRadius.toFixed(4)} m)`
+                    : `r_eval = ${evaluatedRadius.toFixed(4)} m`
+                  : `${clampedRadius.toFixed(4)} m`}
             </span>
           </div>
         </div>
 
+        {warnings.length > 0 && !solveError && (
+          <div
+            className="alert-banner"
+            role="status"
+            style={{
+              marginBottom: "0.75rem",
+              borderLeftColor: "var(--warn)",
+              background: "#fdf7ee",
+              color: "#6b3b09",
+            }}
+          >
+            <strong>{fellBackToR1 ? "1st-order fallback & radius note:" : "Surface radius note:"}</strong>{" "}
+            {warnings.join(" ")}
+          </div>
+        )}
+
+        {vmecBoundaryError && !solveError && (
+          <div
+            className="alert-banner"
+            role="status"
+            style={{
+              marginBottom: "0.75rem",
+              borderLeftColor: "var(--warn)",
+              background: "#fdf7ee",
+              color: "#6b3b09",
+            }}
+          >
+            <strong>Coil transfer unavailable at this radius:</strong> {vmecBoundaryError}
+          </div>
+        )}
+
         {solveError ? (
-          <div className="alert-banner">{solveError}</div>
+          <div className="alert-banner" role="alert">{solveError}</div>
         ) : (
-          <FluxSurface3D
-            mesh={mesh}
-            height={440}
-            title={`Configuration #${row.id} · ${solution?.order === "r2" ? "2nd-Order" : "1st-Order"} Flux Surface`}
-          />
+          <div style={{ opacity: isSolving ? 0.65 : 1, transition: "opacity 120ms ease" }}>
+            <FluxSurface3D
+              mesh={mesh}
+              height={440}
+              title={`Configuration #${row.id} · ${solution?.order === "r2" ? "2nd-Order" : "1st-Order"} Flux Surface${evaluatedRadius !== null ? ` (r = ${evaluatedRadius.toFixed(4)} m)` : ""}`}
+            />
+          </div>
         )}
       </div>
 
@@ -402,28 +496,32 @@ export default function ConfigDetail({ baseUrl }: ConfigDetailProps) {
             <button
               type="button"
               className="btn btn-sm btn-primary"
-              onClick={() =>
+              disabled={!canExportScripts || !acceptedOrder || evaluatedRadius === null}
+              onClick={() => {
+                if (!canExportScripts || !acceptedOrder || evaluatedRadius === null) return;
                 triggerTextDownload(
-                  `nearax_config_${row.id}.py`,
-                  buildNearaxPythonScript(row),
+                  `nearax_config_${row.id}_${acceptedOrder}.py`,
+                  buildNearaxPythonScript(row, { order: acceptedOrder, evalRadius: evaluatedRadius }),
                   "text/x-python"
-                )
-              }
+                );
+              }}
             >
-              NEARAX Python (.py)
+              NEARAX Python ({acceptedOrder ?? "..."}) (.py)
             </button>
             <button
               type="button"
               className="btn btn-sm btn-accent"
-              onClick={() =>
+              disabled={!canExportScripts || !specForExports}
+              onClick={() => {
+                if (!canExportScripts || !specForExports) return;
                 triggerTextDownload(
-                  `essos_coils_${row.id}.py`,
+                  `essos_coils_${row.id}_${specForExports.order}.py`,
                   buildEssosQuickScriptFromSpec(specForExports),
                   "text/x-python"
-                )
-              }
+                );
+              }}
             >
-              ESSOS Coils (.py)
+              ESSOS Coils ({specForExports?.order ?? "..."}) (.py)
             </button>
             <button
               type="button"

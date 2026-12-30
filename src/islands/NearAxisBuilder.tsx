@@ -1237,9 +1237,9 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
                   <div className="stat-value">{solution.min_L_grad_B.toFixed(4)} m</div>
                 </div>
                 <div className="stat-card">
-                  <div className="stat-label">Axis / Helicity</div>
+                  <div className="stat-label">Axis / Helicity N (turns)</div>
                   <div className="stat-value">
-                    {`${solution.axis_length.toFixed(2)} m / ${solution.helicity}`}
+                    {`${solution.axis_length.toFixed(2)} m / ${mode === "qi" ? -solution.helicity * solution.nfp : solution.helicity}`}
                   </div>
                 </div>
               </div>

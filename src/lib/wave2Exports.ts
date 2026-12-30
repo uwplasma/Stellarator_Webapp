@@ -197,6 +197,7 @@ Install NEARAX:
 """
 
 import math
+import math
 import os
 from pathlib import Path
 
@@ -248,6 +249,7 @@ Install NEARAX:
 """
 
 import math
+import math
 import os
 from pathlib import Path
 
@@ -298,8 +300,21 @@ ${guardBlock}
 `;
 }
 
+function safeQiOmnMethod(method?: QiOmnMethod): QiOmnMethod {
+  if (method === "buffer" || method === "non-zone-smoother" || method === "simple-fourier") {
+    return method;
+  }
+  if (method === undefined) return "simple-fourier";
+  throw new Error(`Unsupported QI omn_method: ${String(method)}`);
+}
+
+function safeOrder(order: NearaxScriptSpec["order"]): "r1" | "r2" | "r3" {
+  if (order === "r1" || order === "r2" || order === "r3") return order;
+  throw new Error(`Unsupported near-axis order: ${String(order)}`);
+}
+
 function formatQiOmnKwargs(spec: NearaxScriptSpec): string {
-  const method = spec.omn_method ?? "simple-fourier";
+  const method = safeQiOmnMethod(spec.omn_method);
   const kBuf = spec.k_buffer ?? 4;
   const pBuf = spec.p_buffer ?? kBuf + 1;
   const delta = spec.delta ?? (0.2 * Math.PI) / spec.nfp;
@@ -312,7 +327,7 @@ function formatQiOmnKwargs(spec: NearaxScriptSpec): string {
     k_buffer=${kBuf},
     p_buffer=${pBuf},`;
   }
-  return `    omn_method="${method}",
+  return `    omn_method="simple-fourier",
     k_buffer=${kBuf},`;
 }
 
@@ -373,6 +388,7 @@ Install NEARAX and VMEX:
     pip install git+https://github.com/uwplasma/VMEX.git
 """
 
+import math
 import math
 import os
 from pathlib import Path
@@ -459,11 +475,14 @@ export function buildNearaxEssosFieldJetScript(
   const kMax = result.maxCurvatureTarget.toFixed(2);
   const lenTarget = (1.15 * result.meanCoilLength).toFixed(3);
   const minSep = Math.max(0.06, 0.85 * result.minCoilCoilDistance).toFixed(3);
+  const i2Val = spec.I2 ?? 0.0;
+  const p2Val = spec.p2 ?? 0.0;
+  const checkedOrder = safeOrder(spec.order);
 
   const nearaxCall =
     spec.mode === "qi"
       ? `nearax_sol = nax.Qic(
-    nfp=${nfp},
+    nfp=NFP,
     rc=${fmtArr(spec.rc)},
     zs=${fmtArr(spec.zs)},
     B0_vals=${fmtArr(spec.B0_vals ?? [1.0, 0.12])},
@@ -471,29 +490,30 @@ export function buildNearaxEssosFieldJetScript(
     d_svals=${fmtArr(spec.d_svals ?? [0.0])},
 ${formatQiOmnKwargs(spec)}
     sigma0=${(spec.sigma0 ?? 0.0).toPrecision(8)},
-    I2=0.0,
+    I2=I2_VAL,
     nphi=71,
 )`
       : `nearax_sol = nax.Qsc(
-    nfp=${nfp},
+    nfp=NFP,
     rc=${fmtArr(spec.rc)},
     zs=${fmtArr(spec.zs)},
     etabar=${(spec.etabar ?? 1.0).toPrecision(10)},
     B0=${(spec.B0 ?? 1.0).toPrecision(10)},
-    I2=0.0,
-    p2=${(spec.p2 ?? 0.0).toPrecision(10)},
+    I2=I2_VAL,
+    p2=${p2Val.toPrecision(10)},
     B2c=${(spec.B2c ?? 0.0).toPrecision(10)},
     B2s=${(spec.B2s ?? 0.0).toPrecision(10)},
     sigma0=${(spec.sigma0 ?? 0.0).toPrecision(10)},
-    order="${spec.order}",
+    order="${checkedOrder}",
     nphi=71,
 )`;
 
   const safeSlug = sanitizeExportSlug(spec.slug);
   const safeTitle = sanitizeDocText(spec.title);
   const vacNote =
-    Math.abs(spec.I2 ?? 0) > 1e-10 || Math.abs(spec.p2 ?? 0) > 1e-10
-      ? "\nNote: External modular coils model the curl-free vacuum confining field (I2 set to 0 in the coil target)."
+    Math.abs(i2Val) > 1e-10 || Math.abs(p2Val) > 1e-10
+      ? "\nNote: Solves NEARAX with the real equilibrium I2 and p2, then symmetrizes grad_B_axis when I2 != 0\n" +
+        "as a curl-free local vacuum approximation matching the browser solver (not a full subtraction of 3D plasma fields)."
       : "";
 
   return `#!/usr/bin/env python3
@@ -509,6 +529,7 @@ Install NEARAX and ESSOS:
     pip install git+https://github.com/uwplasma/NEARAX.git git+https://github.com/uwplasma/ESSOS.git
 """
 
+import math
 import os
 from pathlib import Path
 from time import perf_counter
@@ -530,6 +551,7 @@ from essos.objective_functions import coil_separation, loss_coil_separation
 
 jax.config.update("jax_enable_x64", True)
 
+NFP = ${nfp}
 N_COILS = ${nHp}
 FOURIER_ORDER = ${order}
 COIL_RADIUS_M = ${rad}
@@ -537,6 +559,35 @@ LENGTH_TARGET_M = ${lenTarget}
 CURVATURE_TARGET = ${kMax}
 MIN_SEPARATION_M = ${minSep}
 MAX_EVALUATIONS = 250
+I2_VAL = ${i2Val.toPrecision(10)}
+INITIAL_COILS_JSON = Path("essos_coils_${safeSlug}.json")
+OUTPUT_COILS_JSON = Path("essos_coils_${safeSlug}_refined.json")
+
+
+def validate_loaded_coils(coils, expected_nfp: int, expected_n_coils: int, expected_order: int) -> None:
+    """Verify loaded coil geometry metadata and finite arrays before optimization."""
+    if int(coils.nfp) != expected_nfp:
+        raise ValueError(f"Loaded coils nfp={coils.nfp} does not match expected nfp={expected_nfp}")
+    if not bool(coils.stellsym):
+        raise ValueError("Loaded coils must have stellsym=True for this stellarator-symmetric script")
+    if int(coils.order) != expected_order:
+        raise ValueError(f"Loaded coils order={coils.order} does not match expected order={expected_order}")
+    dofs_curves = np.asarray(coils.dofs_curves, dtype=float)
+    expected_shape = (expected_n_coils, 3, 2 * expected_order + 1)
+    if dofs_curves.shape != expected_shape:
+        raise ValueError(f"Loaded coils dofs_curves shape {dofs_curves.shape} != expected {expected_shape}")
+    expected_total = 2 * expected_nfp * expected_n_coils
+    if len(coils) != expected_total:
+        raise ValueError(f"Loaded coil count {len(coils)} does not match expected {expected_total}")
+    for name, arr in (
+        ("dofs", coils.dofs),
+        ("dofs_curves", dofs_curves),
+        ("currents", coils.currents),
+        ("gamma", coils.gamma),
+    ):
+        if not bool(np.all(np.isfinite(np.asarray(arr, dtype=float)))):
+            raise ValueError(f"Loaded coils contain non-finite values in {name}")
+
 
 print("1. Computing NEARAX on-axis magnetic field and gradient (B_axis, grad_B_axis)...")
 ${nearaxCall}
@@ -546,26 +597,37 @@ R0 = np.asarray(nearax_sol.R0)
 Z0 = np.asarray(nearax_sol.Z0)
 axis_pts = jnp.asarray(np.column_stack((R0 * np.cos(phi), R0 * np.sin(phi), Z0)))
 B_target = jnp.asarray(nearax_sol.B_axis)
-gradB_target = jnp.asarray(nearax_sol.grad_B_axis)
+gradB_raw = jnp.asarray(nearax_sol.grad_B_axis)
+if abs(I2_VAL) > 1e-10:
+    # External modular coils generate a curl-free vacuum field (curl B = 0 => symmetric grad B).
+    # Symmetrizing grad_B_axis matches the browser field-jet solver target: it is a curl-free
+    # local vacuum approximation around the magnetic axis, NOT a full subtraction of 3D plasma fields.
+    gradB_target = 0.5 * (gradB_raw + jnp.swapaxes(gradB_raw, -1, -2))
+    print(
+        f"Note: Finite on-axis plasma current (I2={I2_VAL:g} T/m); symmetrizing grad_B_axis "
+        "as a curl-free local vacuum approximation (not a full subtraction of plasma fields)."
+    )
+else:
+    gradB_target = gradB_raw
 B_norm2 = jnp.sum(B_target ** 2)
 gradB_norm2 = jnp.sum(gradB_target ** 2)
 
-INITIAL_COILS_JSON = Path("essos_coils_${safeSlug}.json")
 if INITIAL_COILS_JSON.exists():
-    print("2. Continuing from exported browser coils:", INITIAL_COILS_JSON)
+    print("2. Continuing from exported browser coils (input file will be preserved):", INITIAL_COILS_JSON)
     init_coils = Coils.from_json(str(INITIAL_COILS_JSON))
+    validate_loaded_coils(init_coils, NFP, N_COILS, FOURIER_ORDER)
 else:
     print("2. Starting a fresh circular coil fit around the magnetic axis...")
     mu0 = 4.0e-7 * np.pi
     B0_mean = float(np.mean(np.linalg.norm(np.asarray(B_target), axis=-1)))
-    I_coil = B0_mean * float(nearax_sol.axis_length) / (mu0 * 2 * ${nfp} * N_COILS)
+    I_coil = B0_mean * float(nearax_sol.axis_length) / (mu0 * 2 * NFP * N_COILS)
     curves = CreateEquallySpacedCurves(
         n_curves=N_COILS,
         order=FOURIER_ORDER,
         R=float(np.mean(R0)),
         r=COIL_RADIUS_M,
         n_segments=64,
-        nfp=${nfp},
+        nfp=NFP,
         stellsym=True,
     )
     init_coils = Coils(curves=curves, currents=jnp.full((N_COILS,), I_coil))
@@ -585,13 +647,22 @@ def loss(flat_dofs):
 
 
 t0 = perf_counter()
+init_loss = float(loss(init_coils.dofs))
 val_and_grad = jax.jit(jax.value_and_grad(loss))
 res = minimize(val_and_grad, np.asarray(init_coils.dofs), jac=True, method="L-BFGS-B", options={"maxfun": MAX_EVALUATIONS})
-opt_coils = init_coils.with_dofs(res.x)
-print(f"Finished in {perf_counter() - t0:.2f} s ({res.nfev} evals, converged={bool(res.success)}: {res.message}), loss {float(loss(init_coils.dofs)):.3e} -> {res.fun:.3e}")
+x_opt = np.asarray(res.x, dtype=float)
+final_loss = float(res.fun)
+print(f"Finished in {perf_counter() - t0:.2f} s ({res.nfev} evals, converged={bool(res.success)}: {res.message}), loss {init_loss:.3e} -> {final_loss:.3e}")
+if (not bool(res.success)) or (not math.isfinite(final_loss)) or (not bool(np.all(np.isfinite(x_opt)))):
+    raise RuntimeError(
+        f"Coil optimization did not converge cleanly (success={bool(res.success)}, loss={final_loss}, "
+        f"message={res.message!r}); refusing to write {OUTPUT_COILS_JSON} and preserving {INITIAL_COILS_JSON}."
+    )
+opt_coils = init_coils.with_dofs(x_opt)
+validate_loaded_coils(opt_coils, NFP, N_COILS, FOURIER_ORDER)
 print(f"Min coil-coil separation: {float(coil_separation(opt_coils)):.3f} m")
-opt_coils.to_json("essos_coils_${safeSlug}.json")
-print("Saved essos_coils_${safeSlug}.json")
+opt_coils.to_json(str(OUTPUT_COILS_JSON))
+print("Saved refined coils to", OUTPUT_COILS_JSON)
 `;
 }
 
@@ -620,6 +691,7 @@ Prerequisites:
     2. pip install git+https://github.com/uwplasma/ESSOS.git git+https://github.com/uwplasma/VMEX.git
 """
 
+import math
 import os
 from pathlib import Path
 
@@ -704,8 +776,17 @@ def objective(flat_dofs):
 
 val_and_grad = jax.jit(jax.value_and_grad(objective))
 res = minimize(val_and_grad, np.asarray(coils.dofs), jac=True, method="L-BFGS-B", options={"maxfun": MAX_EVALUATIONS})
-refined = coils.with_dofs(res.x)
+x_opt = np.asarray(res.x, dtype=float)
+final_obj = float(res.fun)
+if (not bool(res.success)) or (not math.isfinite(final_obj)) or (not bool(np.all(np.isfinite(x_opt)))):
+    raise RuntimeError(
+        f"ESSOS coil refinement did not converge cleanly (success={bool(res.success)}, obj={final_obj}, "
+        f"message={res.message!r}); refusing to write essos_refined_${safeSlug}.json."
+    )
+refined = coils.with_dofs(x_opt)
 final_bn = float(jnp.mean(jnp.abs(BdotN_over_B(surface, BiotSavart(refined)))))
+if not math.isfinite(final_bn):
+    raise RuntimeError("Refined coils produced non-finite B.n/|B|; refusing to write output JSON.")
 print(f"Refined ESSOS <|B.n|>/<|B|>: {100 * final_bn:.3f}% (evaluations: {res.nfev}, converged={bool(res.success)}: {res.message})")
 
 refined.to_json("essos_refined_${safeSlug}.json")
