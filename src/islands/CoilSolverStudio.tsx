@@ -1352,20 +1352,14 @@ export default function CoilSolverStudio({ baseUrl }: CoilSolverStudioProps) {
             </div>
           )}
 
-          {validFj && (() => {
-            const qualityWarnings = validFj.warnings.filter(
-              (w) => !w.startsWith("The optimizer stopped early") && !w.startsWith("L-BFGS ")
-            );
-            if (qualityWarnings.length === 0) return null;
-            return (
-              <div
-                className="alert-banner"
-                style={{ borderLeftColor: "var(--warn)", background: "#fdf7ee", color: "#6b3b09" }}
-              >
-                <strong>Coil quality guidance:</strong> {qualityWarnings.join(" ")}
-              </div>
-            );
-          })()}
+          {validFj && validFj.warnings.length > 0 && (
+            <div
+              className="alert-banner"
+              style={{ borderLeftColor: "var(--warn)", background: "#fdf7ee", color: "#6b3b09" }}
+            >
+              <strong>Coil quality guidance:</strong> {validFj.warnings.join(" ")}
+            </div>
+          )}
 
           {validReg && validReg.warnings.length > 0 && (
             <div

@@ -1047,4 +1047,46 @@ describe("Wave 3 overhaul: coil eligibility, finite I2/p2 REGCOIL & filaments, g
     expect(formatAxisTick(0.0025, 0.01)).toBe("2.5e-3");
     expect(formatAxisTick(250, 500)).toBe("2.5e+2");
   });
+
+  it("surfaces early-stop notes in physicsNotes alongside quality warnings without promising usable coils when quality/gap targets fail", () => {
+    const qh = getEntry("precise-qh");
+    const sol = solveNearAxis({
+      nfp: qh.nfp,
+      rc: qh.inputs.rc,
+      zs: qh.inputs.zs,
+      etabar: qh.inputs.etabar ?? 1.0,
+      B0: qh.inputs.B0 ?? 1.0,
+      nphi: 51,
+    });
+    const target = buildFieldJetTargetFromNearAxis(sol, {
+      name: qh.name,
+      slug: qh.slug,
+      B0: qh.inputs.B0 ?? 1.0,
+      etabar: qh.inputs.etabar ?? 1.0,
+      plasmaRadius: qh.metrics.eval_radius,
+      plasmaBoundary: qh.vmec_boundary,
+      nEval: 18,
+    });
+    // Planted non-convergence + tight curvature/gap miss
+    const res = solveFieldJetCoils({
+      target,
+      coilsPerHalfPeriod: 6,
+      coilRadius: 0.24,
+      fourierOrder: 4,
+      maxCurvatureTarget: 3.0,
+      curvatureWeight: 0.2,
+      clearanceWeight: 0.2,
+      maxIterations: 20,
+    });
+    expect(res.status).toBe("ok");
+    expect(res.converged).toBe(false);
+    expect(res.warnings.length).toBeGreaterThan(0);
+    expect(res.warnings.some((w) => w.includes("gap") || w.includes("curvature") || w.includes("error"))).toBe(true);
+    // Early-stop note must appear once in physicsNotes, NOT duplicated in warnings, and MUST NOT promise usable coils
+    expect(res.warnings.filter((w) => w.startsWith("The optimizer stopped early")).length).toBe(0);
+    const earlyStopNotes = res.physicsNotes.filter((n) => n.startsWith("The optimizer stopped early"));
+    expect(earlyStopNotes.length).toBe(1);
+    expect(earlyStopNotes[0]).not.toContain("usable as a starting point");
+    expect(earlyStopNotes[0]).toContain("Review the coil quality warnings");
+  });
 });
