@@ -274,6 +274,88 @@ describe("Wave 3 overhaul: coil eligibility, finite I2/p2 REGCOIL & filaments, g
       ).ok
     ).toBe(false);
 
+    // Planted Case (a): deleting convergence & reconstruction error evidence fields MUST fail both handoff and REGCOIL eligibility
+    const strippedBoundary = { ...qa.vmec_boundary };
+    delete strippedBoundary.max_R_error;
+    delete strippedBoundary.max_Z_error;
+    delete strippedBoundary.max_reconstruction_error;
+    delete strippedBoundary.rel_reconstruction_error;
+    delete strippedBoundary.toroidal_angle_converged;
+    expect(
+      parseValidatedBuilderHandoff(
+        JSON.stringify({ ...validPayload, boundary: strippedBoundary }),
+        "abc123_xyz9",
+        now,
+        { requireHandoffId: true }
+      ).ok
+    ).toBe(false);
+    expect(validateVmecBoundary(strippedBoundary, 0.02).ok).toBe(false);
+    expect(
+      evaluateCoilMethodEligibility({
+        name: qa.name,
+        I2: 0.0,
+        p2: 0.0,
+        hasAxisTarget: true,
+        boundary: strippedBoundary,
+      }).regcoilAvailable
+    ).toBe(false);
+
+    // Planted Case (b): huge max_reconstruction_error (0.3752*r) with stale rel_reconstruction_error (0.001) MUST be rejected
+    const staleRelBoundary = {
+      ...qa.vmec_boundary,
+      max_reconstruction_error: 0.3752 * qa.vmec_boundary.r,
+      rel_reconstruction_error: 0.001,
+    };
+    expect(
+      parseValidatedBuilderHandoff(
+        JSON.stringify({ ...validPayload, boundary: staleRelBoundary }),
+        "abc123_xyz9",
+        now,
+        { requireHandoffId: true }
+      ).ok
+    ).toBe(false);
+    expect(validateVmecBoundary(staleRelBoundary, 0.02).ok).toBe(false);
+    expect(
+      evaluateCoilMethodEligibility({
+        name: qa.name,
+        I2: 0.0,
+        p2: 0.0,
+        hasAxisTarget: true,
+        boundary: staleRelBoundary,
+      }).regcoilAvailable
+    ).toBe(false);
+
+    // Inconsistent max_reconstruction_error < max(max_R_error, max_Z_error) MUST be rejected
+    const underReportedRecon = {
+      ...qa.vmec_boundary,
+      max_R_error: 0.01,
+      max_Z_error: 0.005,
+      max_reconstruction_error: 0.001,
+      rel_reconstruction_error: 0.001 / qa.vmec_boundary.r,
+    };
+    expect(
+      parseValidatedBuilderHandoff(
+        JSON.stringify({ ...validPayload, boundary: underReportedRecon }),
+        "abc123_xyz9",
+        now,
+        { requireHandoffId: true }
+      ).ok
+    ).toBe(false);
+    expect(validateVmecBoundary(underReportedRecon, 0.02).ok).toBe(false);
+
+    // Valid handoff with minR0 and minLGradB passes cleanly
+    const withMinR0 = parseValidatedBuilderHandoff(
+      JSON.stringify({ ...validPayload, minR0: 0.72, minLGradB: 0.65 }),
+      "abc123_xyz9",
+      now,
+      { requireHandoffId: true }
+    );
+    expect(withMinR0.ok).toBe(true);
+    if (withMinR0.ok) {
+      expect(withMinR0.data.minR0).toBeCloseTo(0.72, 10);
+      expect(withMinR0.data.minLGradB).toBeCloseTo(0.65, 10);
+    }
+
     // Complete scriptSpec validation: missing, invalid enums, mismatched slug/nfp/I2/p2
     expect(
       parseValidatedBuilderHandoff(
@@ -447,6 +529,7 @@ describe("Wave 3 overhaul: coil eligibility, finite I2/p2 REGCOIL & filaments, g
     for (const script of [nearaxPy, vmexPy, essosPy]) {
       expect(script).not.toContain("../");
       expect(script).not.toContain('os.system("echo pwn")\n');
+      expect((script.match(/^import math$/gm) ?? []).length).toBeLessThanOrEqual(1);
       // Verify generated Python parses cleanly with ast.parse()
       execFileSync("python3", ["-c", "import ast, sys; ast.parse(sys.stdin.read())"], {
         input: script,
@@ -459,6 +542,10 @@ describe("Wave 3 overhaul: coil eligibility, finite I2/p2 REGCOIL & filaments, g
     expect(essosPy).toContain("converged=");
     expect(essosPy).toContain("validate_loaded_coils");
     expect(essosPy).toContain("_refined.json");
+    // Standalone quick script must NEVER print fabricated browser preview metrics
+    expect(essosPy).not.toContain("Browser Near-Axis Filament L-BFGS result");
+    expect(essosPy).not.toContain("10.00% -> 1.00%");
+    expect(essosPy).toContain("no browser coil preview was run");
   });
 
   it("preserves real nonzero I2, symmetrizes grad_B_axis, and protects input JSON in generated ESSOS+NEARAX scripts", () => {
@@ -520,8 +607,10 @@ describe("Wave 3 overhaul: coil eligibility, finite I2/p2 REGCOIL & filaments, g
     expect(script).toContain('INITIAL_COILS_JSON = Path("essos_coils_r2-section-5-3-beta.json")');
     expect(script).toContain('OUTPUT_COILS_JSON = Path("essos_coils_r2-section-5-3-beta_refined.json")');
     expect(script).toContain("validate_loaded_coils(init_coils, NFP, N_COILS, FOURIER_ORDER)");
-    expect(script).toContain("if (not bool(res.success))");
+    expect(script).toContain("if (not bool(res.success)) and (not (final_loss < init_loss)):");
+    expect(script).toContain("Browser Near-Axis Filament L-BFGS result:");
     expect(script).not.toContain('opt_coils.to_json("essos_coils_r2-section-5-3-beta.json")');
+    expect((script.match(/^import math$/gm) ?? []).length).toBe(1);
 
     execFileSync("python3", ["-c", "import ast, sys; ast.parse(sys.stdin.read())"], {
       input: script,
@@ -770,18 +859,76 @@ describe("Wave 3 overhaul: coil eligibility, finite I2/p2 REGCOIL & filaments, g
     expect(res.plasmaBnOverBGrid.length).toBe(0);
   });
 
-  it("provides smooth well-conditioned coil defaults across nfp=1..6", () => {
+  it("provides smooth well-conditioned coil defaults across nfp=1..6 and preserves near-axis field accuracy on key curated cases", () => {
     for (const nfp of [1, 2, 3, 4, 5, 6]) {
       const d = getRecommendedCoilDefaults(nfp, 0.75, 0.05, 0.45);
-      expect(d.coilsPerHalfPeriod).toBeGreaterThanOrEqual(2);
+      expect(d.coilsPerHalfPeriod).toBeGreaterThanOrEqual(3);
       expect(d.coilsPerHalfPeriod).toBeLessThanOrEqual(6);
-      expect(d.coilRadius).toBeGreaterThanOrEqual(0.22);
-      expect(d.coilRadius).toBeLessThanOrEqual(0.36);
-      expect(d.curvatureWeight).toBeGreaterThanOrEqual(1.0);
-      expect(d.clearanceWeight).toBeGreaterThanOrEqual(1.0);
+      expect(d.coilRadius).toBeGreaterThanOrEqual(0.32);
+      expect(d.coilRadius).toBeLessThanOrEqual(0.42);
+      expect(d.curvatureWeight).toBeGreaterThanOrEqual(0.5);
+      expect(d.clearanceWeight).toBeGreaterThanOrEqual(0.8);
       expect(d.regcoilLog10Lambda).toBe(-14.5);
       expect(d.regcoilDistance).toBeGreaterThanOrEqual(0.14);
       expect(d.regcoilDistance).toBeLessThanOrEqual(0.30);
+    }
+
+    // Explicit axis field accuracy bounds preventing regressions like 2022-qh-nfp2 (39.7%) or qh-nfp5-r2 (17.0%)
+    const accuracyChecks = [
+      { slug: "precise-qa", maxBRelErr: 0.02, expectZeroWarnings: true },
+      { slug: "2022-qh-nfp2", maxBRelErr: 0.11, expectZeroWarnings: false },
+      { slug: "2022-qh-nfp3-vacuum", maxBRelErr: 0.035, expectZeroWarnings: true },
+      { slug: "qh-nfp5-r2", maxBRelErr: 0.035, expectZeroWarnings: false },
+    ];
+    for (const chk of accuracyChecks) {
+      const e = getEntry(chk.slug);
+      const bOk = validateVmecBoundary(e.vmec_boundary, 0.02).ok;
+      const sol = solveNearAxis({
+        nfp: e.nfp,
+        rc: e.inputs.rc,
+        zs: e.inputs.zs,
+        etabar: e.inputs.etabar ?? 1.0,
+        B0: e.inputs.B0 ?? 1.0,
+        I2: e.inputs.I2 ?? 0.0,
+        nphi: 51,
+      });
+      expect(sol.status).toBe("ok");
+      const target = buildFieldJetTargetFromNearAxis(sol, {
+        name: e.name,
+        slug: e.slug,
+        B0: e.inputs.B0 ?? 1.0,
+        etabar: e.inputs.etabar ?? 1.0,
+        I2: e.inputs.I2 ?? 0.0,
+        p2: e.inputs.p2 ?? 0.0,
+        plasmaRadius: e.metrics.eval_radius,
+        plasmaBoundary: bOk ? e.vmec_boundary : undefined,
+        nEval: 18,
+      });
+      const d = getRecommendedCoilDefaults(
+        e.nfp,
+        e.metrics.min_R0,
+        e.metrics.eval_radius,
+        e.metrics.min_L_grad_B
+      );
+      const res = solveFieldJetCoils({
+        target,
+        coilsPerHalfPeriod: d.coilsPerHalfPeriod,
+        coilRadius: d.coilRadius,
+        fourierOrder: d.fourierOrder,
+        maxCurvatureTarget: d.maxCurvatureTarget,
+        curvatureWeight: d.curvatureWeight,
+        clearanceWeight: d.clearanceWeight,
+        maxIterations: 180,
+      });
+      expect(res.status).toBe("ok");
+      expect(
+        res.finalBRelError,
+        `${chk.slug} finalBRelError=${(100 * res.finalBRelError).toFixed(2)}% > ${(100 * chk.maxBRelErr).toFixed(1)}%`
+      ).toBeLessThan(chk.maxBRelErr);
+      expect(res.minCoilCoilDistance).toBeGreaterThan(0.05);
+      if (chk.expectZeroWarnings) {
+        expect(res.warnings, `${chk.slug} unexpected warnings: ${res.warnings.join("; ")}`).toEqual([]);
+      }
     }
   });
 });

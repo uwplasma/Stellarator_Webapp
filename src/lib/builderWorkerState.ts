@@ -254,6 +254,8 @@ export interface ValidatedBuilderHandoff {
   B0: number;
   B0Vals?: number[];
   G0?: number;
+  minR0?: number;
+  minLGradB?: number;
   I2: number;
   p2: number;
   boundary: VmecBoundaryData;
@@ -308,13 +310,36 @@ function validateCompleteBoundary(raw: unknown): { ok: true; data: VmecBoundaryD
   if (!isFiniteNumberArray(b.zaxis_cs, undefined, 128) || b.zaxis_cs.length < 1) {
     return { ok: false, reason: "Saved Builder boundary has invalid zaxis_cs array." };
   }
+  if (typeof b.toroidal_angle_converged !== "boolean") {
+    return {
+      ok: false,
+      reason: "Saved Builder boundary is missing a boolean toroidal_angle_converged flag.",
+    };
+  }
   for (const key of ["max_R_error", "max_Z_error", "max_reconstruction_error", "rel_reconstruction_error"] as const) {
-    if (b[key] !== undefined && (!isFiniteNumber(b[key]) || (b[key] as number) < 0)) {
-      return { ok: false, reason: `Saved Builder boundary has invalid ${key}.` };
+    if (!isFiniteNumber(b[key]) || (b[key] as number) < 0) {
+      return { ok: false, reason: `Saved Builder boundary is missing or has an invalid ${key}.` };
     }
   }
-  if (b.toroidal_angle_converged !== undefined && typeof b.toroidal_angle_converged !== "boolean") {
-    return { ok: false, reason: "Saved Builder boundary has an invalid toroidal_angle_converged flag." };
+  const maxRErr = b.max_R_error as number;
+  const maxZErr = b.max_Z_error as number;
+  const maxReconErr = b.max_reconstruction_error as number;
+  const reportedRel = b.rel_reconstruction_error as number;
+  if (maxReconErr < Math.max(maxRErr, maxZErr) - 1e-9) {
+    return {
+      ok: false,
+      reason: "Saved Builder boundary max_reconstruction_error is smaller than its R/Z error components.",
+    };
+  }
+  const recomputedRel = maxReconErr / (b.r as number);
+  if (
+    !Number.isFinite(recomputedRel) ||
+    Math.abs(reportedRel - recomputedRel) > 1e-6 * Math.max(1.0, recomputedRel)
+  ) {
+    return {
+      ok: false,
+      reason: "Saved Builder boundary rel_reconstruction_error does not match max_reconstruction_error / r.",
+    };
   }
   if (!Array.isArray(b.modes) || b.modes.length === 0 || b.modes.length > 5000) {
     return { ok: false, reason: "Saved Builder boundary Fourier modes are missing or out of bounds." };
@@ -343,11 +368,11 @@ function validateCompleteBoundary(raw: unknown): { ok: true; data: VmecBoundaryD
       pressure_axis: b.pressure_axis,
       raxis_cc: [...b.raxis_cc],
       zaxis_cs: [...b.zaxis_cs],
-      max_R_error: b.max_R_error as number | undefined,
-      max_Z_error: b.max_Z_error as number | undefined,
-      max_reconstruction_error: b.max_reconstruction_error as number | undefined,
-      rel_reconstruction_error: b.rel_reconstruction_error as number | undefined,
-      toroidal_angle_converged: b.toroidal_angle_converged as boolean | undefined,
+      max_R_error: maxRErr,
+      max_Z_error: maxZErr,
+      max_reconstruction_error: maxReconErr,
+      rel_reconstruction_error: recomputedRel,
+      toroidal_angle_converged: b.toroidal_angle_converged,
       modes: cleanModes,
     },
   };
@@ -650,6 +675,14 @@ export function parseValidatedBuilderHandoff(
           ? [...parsed.B0Vals]
           : undefined,
       G0: typeof parsed.G0 === "number" && Number.isFinite(parsed.G0) ? parsed.G0 : undefined,
+      minR0:
+        typeof parsed.minR0 === "number" && Number.isFinite(parsed.minR0) && parsed.minR0 > 0 && parsed.minR0 <= 100
+          ? parsed.minR0
+          : undefined,
+      minLGradB:
+        typeof parsed.minLGradB === "number" && Number.isFinite(parsed.minLGradB) && parsed.minLGradB > 0 && parsed.minLGradB <= 100
+          ? parsed.minLGradB
+          : undefined,
       I2,
       p2,
       boundary: boundaryCheck.data,

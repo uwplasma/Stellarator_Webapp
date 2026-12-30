@@ -29,33 +29,81 @@ export interface VmecBoundaryData {
   modes: number[][];
 }
 
-/** Validate a fitted VMEC boundary against Newton convergence and relative reconstruction error tolerance. */
+/**
+ * Strictly validate a fitted VMEC boundary against Newton convergence, complete error metadata,
+ * consistency between pointwise and relative errors, and the relative reconstruction error tolerance.
+ * Never substitutes 0 for missing error fields or trusts a stale rel_reconstruction_error.
+ */
 export function validateVmecBoundary(
   boundary: VmecBoundaryData,
   maxRelError = 0.02
 ): { ok: true } | { ok: false; reason: string } {
-  if (boundary.toroidal_angle_converged === false) {
+  if (!Number.isFinite(boundary.r) || boundary.r <= 0) {
+    return {
+      ok: false,
+      reason: "VMEC boundary has an invalid minor radius r.",
+    };
+  }
+  if (typeof boundary.toroidal_angle_converged !== "boolean") {
+    return {
+      ok: false,
+      reason: "VMEC boundary is missing toroidal_angle_converged convergence metadata.",
+    };
+  }
+  if (!boundary.toroidal_angle_converged) {
     return {
       ok: false,
       reason: `VMEC toroidal-angle inversion did not converge at r = ${boundary.r.toFixed(4)} m. Reduce minor radius r.`,
     };
   }
-  const hasPointwise =
-    boundary.max_reconstruction_error !== undefined &&
-    Number.isFinite(boundary.max_reconstruction_error);
-  const maxErr = hasPointwise
-    ? (boundary.max_reconstruction_error as number)
-    : Math.hypot(boundary.max_R_error ?? 0, boundary.max_Z_error ?? 0);
-  const relErr =
-    boundary.rel_reconstruction_error ??
-    (boundary.r > 0 ? maxErr / boundary.r : Number.POSITIVE_INFINITY);
-  if (!Number.isFinite(relErr) || relErr > maxRelError) {
-    const errLabel = hasPointwise
-      ? "pointwise surface error"
-      : "upper-bound surface error <= hypot(max_R_error, max_Z_error)";
+  const maxErr = boundary.max_reconstruction_error;
+  const reportedRel = boundary.rel_reconstruction_error;
+  if (typeof maxErr !== "number" || !Number.isFinite(maxErr) || maxErr < 0) {
     return {
       ok: false,
-      reason: `VMEC boundary ${errLabel} is ${(100 * relErr).toFixed(2)}% of r (${(1000 * maxErr).toFixed(2)} mm > ${(100 * maxRelError).toFixed(0)}% limit). Reduce minor radius r or increase Fourier modes.`,
+      reason: "VMEC boundary is missing a finite nonnegative max_reconstruction_error.",
+    };
+  }
+  if (typeof reportedRel !== "number" || !Number.isFinite(reportedRel) || reportedRel < 0) {
+    return {
+      ok: false,
+      reason: "VMEC boundary is missing a finite nonnegative rel_reconstruction_error.",
+    };
+  }
+  if (boundary.max_R_error !== undefined) {
+    if (typeof boundary.max_R_error !== "number" || !Number.isFinite(boundary.max_R_error) || boundary.max_R_error < 0) {
+      return { ok: false, reason: "VMEC boundary has an invalid max_R_error." };
+    }
+  }
+  if (boundary.max_Z_error !== undefined) {
+    if (typeof boundary.max_Z_error !== "number" || !Number.isFinite(boundary.max_Z_error) || boundary.max_Z_error < 0) {
+      return { ok: false, reason: "VMEC boundary has an invalid max_Z_error." };
+    }
+  }
+  const maxAxisErr = Math.max(boundary.max_R_error ?? 0, boundary.max_Z_error ?? 0);
+  if (maxErr < maxAxisErr - 1e-9) {
+    return {
+      ok: false,
+      reason: `VMEC boundary max_reconstruction_error (${maxErr.toExponential(3)} m) is inconsistent with component errors (max = ${maxAxisErr.toExponential(3)} m).`,
+    };
+  }
+  const recomputedRel = maxErr / boundary.r;
+  if (!Number.isFinite(recomputedRel)) {
+    return {
+      ok: false,
+      reason: "VMEC boundary relative reconstruction error is non-finite.",
+    };
+  }
+  if (Math.abs(reportedRel - recomputedRel) > 1e-6 * Math.max(1.0, recomputedRel)) {
+    return {
+      ok: false,
+      reason: `VMEC boundary rel_reconstruction_error (${(100 * reportedRel).toFixed(3)}%) disagrees with recomputed max_reconstruction_error / r (${(100 * recomputedRel).toFixed(3)}%).`,
+    };
+  }
+  if (recomputedRel > maxRelError) {
+    return {
+      ok: false,
+      reason: `VMEC boundary pointwise surface error is ${(100 * recomputedRel).toFixed(2)}% of r (${(1000 * maxErr).toFixed(2)} mm > ${(100 * maxRelError).toFixed(0)}% limit). Reduce minor radius r or increase Fourier modes.`,
     };
   }
   return { ok: true };

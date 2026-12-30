@@ -494,6 +494,13 @@ class TestLivePythonExports(unittest.TestCase):
 
     @unittest.skipUnless(HAS_NEARAX or HAS_QSC, "nearax or qsc required")
     def test_nonzero_i2_field_jet_target_parity_ts_vs_python(self) -> None:
+        """Verify nonzero-I2 target-formula parity (B_axis and symmetrized grad_B_axis)
+        between TS and Python on the matched 51-point grid.
+
+        Note: The emitted ESSOS refinement script evaluates NEARAX on nphi=71 points
+        while the in-browser L-BFGS preview samples nEval=18 points; this test verifies
+        exact formula equivalence on the matched 51-point grid.
+        """
         import numpy as np
 
         script_src = (self.tmp_dir / "essos_fieldjet_beta_i2.py").read_text(encoding="utf-8")
@@ -574,6 +581,9 @@ class TestLivePythonExports(unittest.TestCase):
         self.assertIn('INITIAL_COILS_JSON = Path("essos_coils_precise-qa.json")', script_src)
         self.assertIn('OUTPUT_COILS_JSON = Path("essos_coils_precise-qa_refined.json")', script_src)
         self.assertNotIn('opt_coils.to_json("essos_coils_precise-qa.json")', script_src)
+        self.assertIn("if (not bool(res.success)) and (not (final_loss < init_loss)):", script_src)
+        self.assertIn("stopped at the evaluation budget", script_src)
+        self.assertEqual(script_src.count("\nimport math\n"), 1)
 
         fn_start = script_src.index("def validate_loaded_coils(")
         fn_end = script_src.index('print("1. Computing NEARAX')

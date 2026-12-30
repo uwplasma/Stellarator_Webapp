@@ -291,6 +291,8 @@ export default function ConfigDetail({ baseUrl }: ConfigDetailProps) {
           slug: specForExports.slug,
           nfp: row.nfp,
           B0: 1.0,
+          minR0: solution?.min_R0 ?? row.min_R0,
+          minLGradB: solution?.min_L_grad_B ?? row.min_L_grad_B,
           I2: 0.0,
           p2: handoffP2,
           boundary: vmecBoundary,

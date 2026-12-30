@@ -594,6 +594,8 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
           B0: mode === "qi" ? qiB00 : qsB0,
           B0Vals: mode === "qi" ? [qiB00, qiB01] : undefined,
           G0: mode === "qi" ? solution?.G0 : undefined,
+          minR0: solution?.min_R0,
+          minLGradB: solution?.min_L_grad_B,
           I2: mode === "qi" ? qiI2 : qsI2,
           p2: mode === "qi" ? 0.0 : p2,
           boundary: vmecBoundary,

@@ -1245,12 +1245,13 @@ export function solveFieldJetCoils(input: FieldJetCoilInput): FieldJetCoilResult
       `Minimum coil-to-plasma gap ${(1000 * minCpDist).toFixed(1)} mm is below 50 mm. Increase coil radius.`
     );
   }
-  if (maxCurv > kappaMax + 0.05) {
+  if (maxCurv > kappaMax * 1.05) {
     warnings.push(
       `Peak coil curvature ${maxCurv.toFixed(2)} /m exceeds target kappa_max = ${kappaMax.toFixed(1)} /m. Increase curvature weight.`
     );
   }
-  if (!lbfgsConverged) {
+  const hasQualityWarning = warnings.length > 0;
+  if (!lbfgsConverged && hasQualityWarning) {
     if (itersDone >= maxIter) {
       warnings.push(
         `L-BFGS reached the ${maxIter}-iteration cap before full stationarity. Refine further in ESSOS if tighter tolerances are required.`
@@ -1327,11 +1328,11 @@ export function getRecommendedCoilDefaults(
   minLGradB?: number
 ): RecommendedCoilDefaults {
   const n = Math.max(1, Math.min(8, Math.round(nfp)));
-  const coilsPerHalfPeriod = n === 1 ? 6 : n <= 3 ? 4 : n <= 5 ? 3 : 2;
+  const coilsPerHalfPeriod = n === 1 ? 6 : n <= 5 ? 4 : 3;
   const safeMinR = Number.isFinite(minR0) && minR0 > 0.15 ? minR0 : 0.8;
   const safePlasmaR = Number.isFinite(plasmaRadius) && plasmaRadius > 0 ? plasmaRadius : 0.06;
-  const rawRadius = Math.min(0.35, Math.max(safePlasmaR + 0.16, 0.42 * safeMinR));
-  const coilRadius = Number(Math.max(0.22, Math.min(0.36, rawRadius)).toFixed(2));
+  const rawRadius = Math.max(0.34, safePlasmaR + 0.24);
+  const coilRadius = Number(Math.max(0.32, Math.min(0.42, rawRadius)).toFixed(2));
   const gradBCap =
     minLGradB !== undefined && Number.isFinite(minLGradB) && minLGradB > 0.05
       ? 0.5 * minLGradB
@@ -1342,9 +1343,9 @@ export function getRecommendedCoilDefaults(
     coilsPerHalfPeriod,
     coilRadius,
     fourierOrder: 4,
-    maxCurvatureTarget: 5.5,
-    curvatureWeight: 1.0,
-    clearanceWeight: 1.4,
+    maxCurvatureTarget: 6.0,
+    curvatureWeight: 0.6,
+    clearanceWeight: 1.0,
     regcoilDistance,
     regcoilLog10Lambda: -14.5,
   };

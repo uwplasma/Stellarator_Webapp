@@ -7,7 +7,7 @@
 import type { QiOmnMethod } from "./nearAxisQi";
 import { formatVmecInputNamelist, type VmecBoundaryData } from "./vmecSurface";
 import { formatMakegridCoilsFile, type CoilFilament, type CoilSolveResult } from "./coilSolver";
-import type { FieldJetCoilResult } from "./fieldJetCoilSolver";
+import { getRecommendedCoilDefaults, type FieldJetCoilResult } from "./fieldJetCoilSolver";
 
 export interface NearaxDatabaseEntry {
   slug: string;
@@ -197,7 +197,6 @@ Install NEARAX:
 """
 
 import math
-import math
 import os
 from pathlib import Path
 
@@ -248,7 +247,6 @@ Install NEARAX:
     pip install git+https://github.com/uwplasma/NEARAX.git
 """
 
-import math
 import math
 import os
 from pathlib import Path
@@ -389,7 +387,6 @@ Install NEARAX and VMEX:
 """
 
 import math
-import math
 import os
 from pathlib import Path
 
@@ -466,15 +463,22 @@ print("Plasma volume [m^3]:", float(wout.volume_p))
 /** Generate a runnable NEARAX + ESSOS field-jet modular coil optimization script. */
 export function buildNearaxEssosFieldJetScript(
   spec: NearaxScriptSpec,
-  result: FieldJetCoilResult
+  result?: FieldJetCoilResult | null
 ): string {
-  const nfp = result.nfp;
-  const nHp = result.coilsPerHalfPeriod;
-  const order = result.fourierOrder;
-  const rad = result.coilRadius.toFixed(3);
-  const kMax = result.maxCurvatureTarget.toFixed(2);
-  const lenTarget = (1.15 * result.meanCoilLength).toFixed(3);
-  const minSep = Math.max(0.06, 0.85 * result.minCoilCoilDistance).toFixed(3);
+  const defs = getRecommendedCoilDefaults(spec.nfp, 0.8, spec.evalRadius);
+  const nfp = result ? result.nfp : spec.nfp;
+  const nHp = result ? result.coilsPerHalfPeriod : defs.coilsPerHalfPeriod;
+  const totalCoils = result ? result.totalCoils : 2 * nfp * nHp;
+  const order = result ? result.fourierOrder : defs.fourierOrder;
+  const coilRadiusNum = result ? result.coilRadius : defs.coilRadius;
+  const rad = coilRadiusNum.toFixed(3);
+  const kMax = (result ? result.maxCurvatureTarget : defs.maxCurvatureTarget).toFixed(2);
+  const lenTarget = (
+    result ? 1.15 * result.meanCoilLength : 1.15 * 2.0 * Math.PI * coilRadiusNum
+  ).toFixed(3);
+  const minSep = (
+    result ? Math.max(0.06, 0.85 * result.minCoilCoilDistance) : 0.08
+  ).toFixed(3);
   const i2Val = spec.I2 ?? 0.0;
   const p2Val = spec.p2 ?? 0.0;
   const checkedOrder = safeOrder(spec.order);
@@ -515,15 +519,18 @@ ${formatQiOmnKwargs(spec)}
       ? "\nNote: Solves NEARAX with the real equilibrium I2 and p2, then symmetrizes grad_B_axis when I2 != 0\n" +
         "as a curl-free local vacuum approximation matching the browser solver (not a full subtraction of 3D plasma fields)."
       : "";
+  const browserSummaryBlock = result
+    ? `Browser Near-Axis Filament L-BFGS result:
+  On-axis |B| error: ${(100 * result.initialBRelError).toFixed(2)}% -> ${(100 * result.finalBRelError).toFixed(2)}%
+  On-axis grad B error: ${(100 * result.initialGradBRelError).toFixed(1)}% -> ${(100 * result.finalGradBRelError).toFixed(1)}%
+  Max curvature: ${result.maxCurvature.toFixed(2)} m^-1 (target ${kMax} m^-1)`
+    : "Standalone ESSOS script (no browser coil preview was run; starts from circular coils unless INITIAL_COILS_JSON is present).";
 
   return `#!/usr/bin/env python3
 """Optimize near-axis modular filament coils against NEARAX (B_0, grad B_0) in ESSOS.
 
-Configuration: ${safeTitle} (nfp = ${nfp}, ${result.totalCoils} modular coils, order = ${order})${vacNote}
-Browser Near-Axis Filament L-BFGS result:
-  On-axis |B| error: ${(100 * result.initialBRelError).toFixed(2)}% -> ${(100 * result.finalBRelError).toFixed(2)}%
-  On-axis grad B error: ${(100 * result.initialGradBRelError).toFixed(1)}% -> ${(100 * result.finalGradBRelError).toFixed(1)}%
-  Max curvature: ${result.maxCurvature.toFixed(2)} m^-1 (target ${kMax} m^-1)
+Configuration: ${safeTitle} (nfp = ${nfp}, ${totalCoils} modular coils, order = ${order})${vacNote}
+${browserSummaryBlock}
 
 Install NEARAX and ESSOS:
     pip install git+https://github.com/uwplasma/NEARAX.git git+https://github.com/uwplasma/ESSOS.git
@@ -653,10 +660,20 @@ res = minimize(val_and_grad, np.asarray(init_coils.dofs), jac=True, method="L-BF
 x_opt = np.asarray(res.x, dtype=float)
 final_loss = float(res.fun)
 print(f"Finished in {perf_counter() - t0:.2f} s ({res.nfev} evals, converged={bool(res.success)}: {res.message}), loss {init_loss:.3e} -> {final_loss:.3e}")
-if (not bool(res.success)) or (not math.isfinite(final_loss)) or (not bool(np.all(np.isfinite(x_opt)))):
+if (not math.isfinite(final_loss)) or (not bool(np.all(np.isfinite(x_opt)))):
     raise RuntimeError(
-        f"Coil optimization did not converge cleanly (success={bool(res.success)}, loss={final_loss}, "
+        f"Coil optimization produced non-finite values (loss={final_loss}, message={res.message!r}); "
+        f"refusing to write {OUTPUT_COILS_JSON} and preserving {INITIAL_COILS_JSON}."
+    )
+if (not bool(res.success)) and (not (final_loss < init_loss)):
+    raise RuntimeError(
+        f"Coil optimization did not converge and did not improve loss ({init_loss:.3e} -> {final_loss:.3e}, "
         f"message={res.message!r}); refusing to write {OUTPUT_COILS_JSON} and preserving {INITIAL_COILS_JSON}."
+    )
+if not bool(res.success):
+    print(
+        f"Note: L-BFGS-B stopped at the evaluation budget ({res.message}) before full gradient tolerance, "
+        f"but loss improved {init_loss:.3e} -> {final_loss:.3e}; saving finite refined coils."
     )
 opt_coils = init_coils.with_dofs(x_opt)
 validate_loaded_coils(opt_coils, NFP, N_COILS, FOURIER_ORDER)
@@ -774,19 +791,34 @@ def objective(flat_dofs):
     return bn + 2.0 * length_pen
 
 
+init_obj = float(objective(coils.dofs))
 val_and_grad = jax.jit(jax.value_and_grad(objective))
 res = minimize(val_and_grad, np.asarray(coils.dofs), jac=True, method="L-BFGS-B", options={"maxfun": MAX_EVALUATIONS})
 x_opt = np.asarray(res.x, dtype=float)
 final_obj = float(res.fun)
-if (not bool(res.success)) or (not math.isfinite(final_obj)) or (not bool(np.all(np.isfinite(x_opt)))):
+if (not math.isfinite(final_obj)) or (not bool(np.all(np.isfinite(x_opt)))):
     raise RuntimeError(
-        f"ESSOS coil refinement did not converge cleanly (success={bool(res.success)}, obj={final_obj}, "
+        f"ESSOS coil refinement produced non-finite values (obj={final_obj}, message={res.message!r}); "
+        "refusing to write essos_refined_${safeSlug}.json."
+    )
+if (not bool(res.success)) and (not (final_obj < init_obj)):
+    raise RuntimeError(
+        f"ESSOS coil refinement did not converge and did not improve objective ({init_obj:.3e} -> {final_obj:.3e}, "
         f"message={res.message!r}); refusing to write essos_refined_${safeSlug}.json."
+    )
+if not bool(res.success):
+    print(
+        f"Note: L-BFGS-B stopped at the evaluation budget ({res.message}) before full gradient tolerance, "
+        f"but objective improved {init_obj:.3e} -> {final_obj:.3e}; saving finite refined coils."
     )
 refined = coils.with_dofs(x_opt)
 final_bn = float(jnp.mean(jnp.abs(BdotN_over_B(surface, BiotSavart(refined)))))
-if not math.isfinite(final_bn):
-    raise RuntimeError("Refined coils produced non-finite B.n/|B|; refusing to write output JSON.")
+if (
+    not math.isfinite(final_bn)
+    or not bool(np.all(np.isfinite(np.asarray(refined.gamma, dtype=float))))
+    or not bool(np.all(np.isfinite(np.asarray(refined.currents, dtype=float))))
+):
+    raise RuntimeError("Refined coils produced non-finite geometry or B.n/|B|; refusing to write output JSON.")
 print(f"Refined ESSOS <|B.n|>/<|B|>: {100 * final_bn:.3f}% (evaluations: {res.nfev}, converged={bool(res.success)}: {res.message})")
 
 refined.to_json("essos_refined_${safeSlug}.json")
@@ -864,25 +896,9 @@ export function formatEssosCoilsJson(
   );
 }
 
-/** Generate a standalone NEARAX + ESSOS modular coil script directly from any NearaxScriptSpec. */
+/** Generate a standalone NEARAX + ESSOS modular coil script directly from any NearaxScriptSpec (no fabricated browser preview metrics). */
 export function buildEssosQuickScriptFromSpec(spec: NearaxScriptSpec): string {
-  const nHp = spec.nfp === 1 ? 6 : spec.nfp <= 3 ? 4 : 3;
-  const dummyRes = {
-    nfp: spec.nfp,
-    coilsPerHalfPeriod: nHp,
-    totalCoils: 2 * spec.nfp * nHp,
-    fourierOrder: 4,
-    coilRadius: 0.32,
-    maxCurvatureTarget: 5.5,
-    initialBRelError: 0.1,
-    finalBRelError: 0.01,
-    initialGradBRelError: 0.3,
-    finalGradBRelError: 0.05,
-    maxCurvature: 5.0,
-    meanCoilLength: 2.0,
-    minCoilCoilDistance: 0.12,
-  } as FieldJetCoilResult;
-  return buildNearaxEssosFieldJetScript(spec, dummyRes);
+  return buildNearaxEssosFieldJetScript(spec, null);
 }
 
 export async function copyTextToClipboard(text: string): Promise<boolean> {

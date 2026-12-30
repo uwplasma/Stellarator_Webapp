@@ -395,8 +395,9 @@ export default function CoilSolverStudio({ baseUrl }: CoilSolverStudioProps) {
         setHandoffError(null);
         applyRecommendedDefaults(
           saved.nfp,
-          estimateMinR0FromBoundary(saved.boundary),
-          saved.boundary.r || 0.05
+          saved.minR0 ?? estimateMinR0FromBoundary(saved.boundary),
+          saved.boundary.r || 0.05,
+          saved.minLGradB
         );
       } else {
         setHandoffError(
@@ -474,8 +475,8 @@ export default function CoilSolverStudio({ baseUrl }: CoilSolverStudioProps) {
         name: builderSurface.name,
         slug: builderSurface.slug,
         nfp: builderSurface.nfp,
-        minR0: estimateMinR0FromBoundary(builderSurface.boundary),
-        minLGradB: undefined as number | undefined,
+        minR0: builderSurface.minR0 ?? estimateMinR0FromBoundary(builderSurface.boundary),
+        minLGradB: builderSurface.minLGradB,
         plasmaRadius: builderSurface.boundary.r || 0.05,
         B0: builderSurface.B0,
         B0Vals: builderSurface.B0Vals ?? builderSurface.scriptSpec.B0_vals,
@@ -885,8 +886,9 @@ export default function CoilSolverStudio({ baseUrl }: CoilSolverStudioProps) {
                 if (next === "live-builder" && builderSurface) {
                   applyRecommendedDefaults(
                     builderSurface.nfp,
-                    estimateMinR0FromBoundary(builderSurface.boundary),
-                    builderSurface.boundary.r || 0.05
+                    builderSurface.minR0 ?? estimateMinR0FromBoundary(builderSurface.boundary),
+                    builderSurface.boundary.r || 0.05,
+                    builderSurface.minLGradB
                   );
                 } else {
                   const hit = entries.find((item) => item.slug === next);
