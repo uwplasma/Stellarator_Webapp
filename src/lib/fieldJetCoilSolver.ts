@@ -1254,10 +1254,10 @@ export function solveFieldJetCoils(input: FieldJetCoilInput): FieldJetCoilResult
   if (!lbfgsConverged) {
     const stopMsg =
       itersDone >= maxIter
-        ? `L-BFGS reached the ${maxIter}-iteration cap before full stationarity. Refine further in ESSOS if tighter tolerances are required.`
+        ? `The optimizer stopped early at the ${maxIter}-iteration cap. The coils are usable as a starting point; refine them further in ESSOS.`
         : staleCount >= 25
-          ? `L-BFGS stalled at iteration ${itersDone} before full stationarity. Refine further in ESSOS if tighter tolerances are required.`
-          : `L-BFGS line search stopped at iteration ${itersDone} before full stationarity. Refine further in ESSOS if tighter tolerances are required.`;
+          ? `The optimizer stopped early after ${itersDone} iterations. The coils are usable as a starting point; refine them further in ESSOS.`
+          : `The optimizer stopped early during step-size search at iteration ${itersDone}. The coils are usable as a starting point; refine them further in ESSOS.`;
     if (hasQualityWarning) {
       warnings.push(stopMsg);
     } else {

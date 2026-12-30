@@ -843,6 +843,15 @@ table.data-table tr.selected td {
   align-items: start;
 }
 
+.studio-rail {
+  min-width: 0;
+}
+
+.studio-rail code {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
 @media (max-width: 1020px) {
   .panel-split {
     grid-template-columns: minmax(0, 1fr);

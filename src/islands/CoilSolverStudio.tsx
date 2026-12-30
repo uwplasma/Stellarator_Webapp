@@ -1204,8 +1204,18 @@ export default function CoilSolverStudio({ baseUrl }: CoilSolverStudioProps) {
                 VMEC input.*
               </button>
             </div>
-            <p style={{ margin: "0.45rem 0 0", fontSize: "0.74rem", color: "var(--ink-muted)" }}>
-              Load exported JSON directly in Python with <code>essos.coils.Coils.from_json(&quot;essos_coils_{safeSlug}.json&quot;)</code>.
+            <p
+              style={{
+                margin: "0.45rem 0 0",
+                fontSize: "0.74rem",
+                color: "var(--ink-muted)",
+                overflowWrap: "anywhere",
+              }}
+            >
+              Load exported JSON directly in Python with{" "}
+              <code style={{ overflowWrap: "anywhere", wordBreak: "break-word" }}>
+                essos.coils.Coils.from_json(&quot;essos_coils_{safeSlug}.json&quot;)
+              </code>.
             </p>
             {copyStatus && (
               <p style={{ margin: "0.35rem 0 0", fontSize: "0.78rem", color: "var(--ok)" }}>
@@ -1343,7 +1353,9 @@ export default function CoilSolverStudio({ baseUrl }: CoilSolverStudioProps) {
           )}
 
           {validFj && (() => {
-            const qualityWarnings = validFj.warnings.filter((w) => !w.startsWith("L-BFGS "));
+            const qualityWarnings = validFj.warnings.filter(
+              (w) => !w.startsWith("The optimizer stopped early") && !w.startsWith("L-BFGS ")
+            );
             if (qualityWarnings.length === 0) return null;
             return (
               <div

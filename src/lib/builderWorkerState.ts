@@ -125,6 +125,30 @@ export function selectCurrentBuilderResult<TSolution>(
   };
 }
 
+export interface BuilderModeSwitchMetadata {
+  activePresetSlug: null;
+  activeCatalog: null;
+  activeName: string;
+}
+
+/**
+ * Reset preset/catalog identity when switching between QS and QI modes without picking a preset,
+ * so exports and Coil Studio handoffs never inherit the other mode's name or slug.
+ */
+export function resolveBuilderModeSwitchMetadata(
+  nextMode: "qs" | "qi",
+  nfp: number
+): BuilderModeSwitchMetadata {
+  return {
+    activePresetSlug: null,
+    activeCatalog: null,
+    activeName:
+      nextMode === "qi"
+        ? `Custom Smooth QI (nfp=${nfp})`
+        : `Custom QS (nfp=${nfp})`,
+  };
+}
+
 /** Update harmonic indices 1..3 inside a full axis array without truncating higher harmonics (4..N) or index 0. */
 export function mergeQsAxisHarmonics(
   full: readonly number[],

@@ -10,6 +10,7 @@ import {
   builderWorkerPayloadKey,
   extractFullNearaxBuilderInputs,
   mergeQsAxisHarmonics,
+  resolveBuilderModeSwitchMetadata,
   selectCurrentBuilderResult,
   type AcceptedWorkerResult,
 } from "../lib/builderWorkerState";
@@ -626,6 +627,15 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
 
   const r2Data = solution?.r2 ?? null;
 
+  const handleSwitchMode = (nextMode: "qs" | "qi") => {
+    if (nextMode === mode) return;
+    const nextMeta = resolveBuilderModeSwitchMetadata(nextMode, nextMode === "qi" ? qiNfp : nfp);
+    setMode(nextMode);
+    setActivePresetSlug(nextMeta.activePresetSlug);
+    setActiveCatalog(nextMeta.activeCatalog);
+    setActiveName(nextMeta.activeName);
+  };
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "1.25rem" }}>
       <div
@@ -645,7 +655,7 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
             role="tab"
             aria-selected={mode === "qs"}
             className={`btn btn-sm ${mode === "qs" ? "btn-active" : ""}`}
-            onClick={() => setMode("qs")}
+            onClick={() => handleSwitchMode("qs")}
           >
             Quasisymmetric (Qsc)
           </button>
@@ -654,7 +664,7 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
             role="tab"
             aria-selected={mode === "qi"}
             className={`btn btn-sm ${mode === "qi" ? "btn-active" : ""}`}
-            onClick={() => setMode("qi")}
+            onClick={() => handleSwitchMode("qi")}
           >
             Smooth Quasi-Isodynamic (Qic · r1 only)
           </button>
