@@ -61,6 +61,13 @@ export interface FieldJetCoilInput {
   gradBWeight?: number;
   /** L-BFGS iteration cap. */
   maxIterations?: number;
+  /**
+   * When true (default), configurations with finite I2 or p2 still produce external
+   * vacuum modular coils by projecting out any on-axis plasma-current curl component
+   * and returning plain-English physicsNotes explaining the vacuum approximation.
+   * Set false to strictly reject non-vacuum equilibria.
+   */
+  allowVacuumApproximation?: boolean;
 }
 
 export interface FieldJetCoilResult {
@@ -70,6 +77,12 @@ export interface FieldJetCoilResult {
   converged: boolean;
   /** Plain-language quality/clearance warnings when thresholds are exceeded. */
   warnings: string[];
+  /** Plain-English physics explanations (e.g., vacuum external coil projection for finite I2 or p2). */
+  physicsNotes: string[];
+  /** True when finite on-axis plasma current I2 != 0 was excluded from the curl-free vacuum coil target. */
+  excludedPlasmaCurrent: boolean;
+  /** True when finite plasma pressure p2 != 0 was present while designing external vacuum coils. */
+  excludedPlasmaPressure: boolean;
   nfp: number;
   coilsPerHalfPeriod: number;
   totalCoils: number;
@@ -248,17 +261,25 @@ export function solveFieldJetCoils(input: FieldJetCoilInput): FieldJetCoilResult
   const wGradB = input.gradBWeight ?? 0.35;
   const maxIter = Math.max(20, Math.min(600, input.maxIterations ?? 260));
 
-  // Vacuum-only guard: near-axis vacuum on-axis field (B_0, grad B_0) equals total field only when I2 = 0 and p2 = 0
+  // Finite I2 / finite p2 handling: modular external coils always generate a curl-free vacuum field.
+  // When allowVacuumApproximation is true (default), project grad B_target to its curl-free
+  // symmetric part if I2 != 0, produce smooth external coils, and attach clear plain-English notes.
   const { ok: isVacuum, hasCurrent, hasPressure } = isVacuumZeroCurrentZeroPressure(target.I2, target.p2);
-  if (!isVacuum) {
+  const allowApprox = input.allowVacuumApproximation !== false;
+  const physicsNotes: string[] = [];
+
+  if (!isVacuum && !allowApprox) {
     const parts: string[] = [];
     if (hasCurrent) parts.push(`I2 = ${(target.I2 ?? 0).toPrecision(4)}`);
     if (hasPressure) parts.push(`p2 = ${(target.p2 ?? 0).toExponential(2)} Pa/m^2`);
     return {
       status: "infeasible",
-      reason: `Near-axis vacuum field-jet filament optimization requires a vacuum equilibrium (I2 = 0 and p2 = 0), but this configuration has ${parts.join(" and ")}. Switch to Winding-Surface (REGCOIL) mode or choose a vacuum stellarator.`,
+      reason: `Strict vacuum mode requires I2 = 0 and p2 = 0, but this configuration has ${parts.join(" and ")}.`,
       converged: false,
-      warnings: [`Non-vacuum equilibrium (${parts.join(", ")}): vacuum field-jet mode unavailable.`],
+      warnings: [`Non-vacuum equilibrium (${parts.join(", ")}): strict vacuum mode enabled.`],
+      physicsNotes: [],
+      excludedPlasmaCurrent: hasCurrent,
+      excludedPlasmaPressure: hasPressure,
       nfp,
       coilsPerHalfPeriod: nBase,
       totalCoils: 2 * nfp * nBase,
@@ -288,6 +309,34 @@ export function solveFieldJetCoils(input: FieldJetCoilInput): FieldJetCoilResult
       plasmaGridNTheta: 0,
       plasmaGridNPhiPerPeriod: 0,
     };
+  }
+
+  if (hasCurrent) {
+    physicsNotes.push(
+      `This configuration has finite on-axis plasma current (I2 = ${(target.I2 ?? 0).toPrecision(4)} T/m). Because external modular coils produce a curl-free vacuum magnetic field, the on-axis plasma current contribution is excluded from the plotted coil field.`
+    );
+  }
+  if (hasPressure) {
+    physicsNotes.push(
+      `Building external vacuum modular coils for this finite-pressure equilibrium (p2 = ${(target.p2 ?? 0).toExponential(2)} Pa/m^2). Plasma pressure currents enter at higher radial order and are excluded from the vacuum coil field.`
+    );
+  }
+
+  // Symmetrize target grad B when I2 != 0 to obtain the exact curl-free vacuum projection
+  const effGradBTarget = new Float64Array(target.gradBTarget.length);
+  if (hasCurrent) {
+    const nPts = Math.floor(target.gradBTarget.length / 9);
+    for (let k = 0; k < nPts; k++) {
+      const off = k * 9;
+      for (let r = 0; r < 3; r++) {
+        for (let c = 0; c < 3; c++) {
+          effGradBTarget[off + r * 3 + c] =
+            0.5 * (target.gradBTarget[off + r * 3 + c] + target.gradBTarget[off + c * 3 + r]);
+        }
+      }
+    }
+  } else {
+    effGradBTarget.set(target.gradBTarget);
   }
 
   const nEval = target.phi.length;
@@ -386,7 +435,7 @@ export function solveFieldJetCoils(input: FieldJetCoilInput): FieldJetCoilResult
   let bTargetNorm2 = 0.0;
   let gradBTargetNorm2 = 0.0;
   for (let i = 0; i < nEval * 3; i++) bTargetNorm2 += target.BTarget[i] * target.BTarget[i];
-  for (let i = 0; i < nEval * 9; i++) gradBTargetNorm2 += target.gradBTarget[i] * target.gradBTarget[i];
+  for (let i = 0; i < nEval * 9; i++) gradBTargetNorm2 += effGradBTarget[i] * effGradBTarget[i];
   const invBNorm2 = 1.0 / Math.max(bTargetNorm2, 1e-12);
   const invGradBNorm2 = 1.0 / Math.max(gradBTargetNorm2, 1e-12);
 
@@ -580,7 +629,7 @@ export function solveFieldJetCoils(input: FieldJetCoilInput): FieldJetCoilResult
     }
     let gradBDiff2 = 0.0;
     for (let i = 0; i < nEval * 9; i++) {
-      const diff = gradBPred[i] - target.gradBTarget[i];
+      const diff = gradBPred[i] - effGradBTarget[i];
       gradBDiff2 += diff * diff;
       dGradBOut[i] = 2.0 * wGradB * invGradBNorm2 * diff;
     }
@@ -1225,6 +1274,9 @@ export function solveFieldJetCoils(input: FieldJetCoilInput): FieldJetCoilResult
     status: "ok",
     converged,
     warnings,
+    physicsNotes,
+    excludedPlasmaCurrent: hasCurrent,
+    excludedPlasmaPressure: hasPressure,
     nfp,
     coilsPerHalfPeriod: nBase,
     totalCoils,
@@ -1253,5 +1305,44 @@ export function solveFieldJetCoils(input: FieldJetCoilInput): FieldJetCoilResult
     plasmaBnOverBGrid: plasmaBnGrid,
     plasmaGridNTheta: pNTheta,
     plasmaGridNPhiPerPeriod: pNPhi,
+  };
+}
+
+export interface RecommendedCoilDefaults {
+  coilsPerHalfPeriod: number;
+  coilRadius: number;
+  fourierOrder: number;
+  maxCurvatureTarget: number;
+  curvatureWeight: number;
+  clearanceWeight: number;
+  regcoilDistance: number;
+  regcoilLog10Lambda: number;
+}
+
+/**
+ * Choose smooth, well-conditioned default modular coil settings for a given nfp,
+ * minimum axis radius minR0, and plasma minor radius so coils never collide or kink on load.
+ */
+export function getRecommendedCoilDefaults(
+  nfp: number,
+  minR0 = 0.8,
+  plasmaRadius = 0.06
+): RecommendedCoilDefaults {
+  const n = Math.max(1, Math.min(8, Math.round(nfp)));
+  const coilsPerHalfPeriod = n === 1 ? 6 : n <= 3 ? 4 : n <= 5 ? 3 : 2;
+  const safeMinR = Number.isFinite(minR0) && minR0 > 0.15 ? minR0 : 0.8;
+  const safePlasmaR = Number.isFinite(plasmaRadius) && plasmaRadius > 0 ? plasmaRadius : 0.06;
+  const rawRadius = Math.min(0.35, Math.max(safePlasmaR + 0.16, 0.42 * safeMinR));
+  const coilRadius = Number(Math.max(0.22, Math.min(0.36, rawRadius)).toFixed(2));
+  const regcoilDistance = Number(Math.max(0.18, Math.min(0.30, coilRadius - safePlasmaR)).toFixed(2));
+  return {
+    coilsPerHalfPeriod,
+    coilRadius,
+    fourierOrder: 4,
+    maxCurvatureTarget: 5.5,
+    curvatureWeight: 1.0,
+    clearanceWeight: 1.4,
+    regcoilDistance,
+    regcoilLog10Lambda: -15.5,
   };
 }

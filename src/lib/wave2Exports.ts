@@ -6,7 +6,7 @@
 
 import type { QiOmnMethod } from "./nearAxisQi";
 import { formatVmecInputNamelist, type VmecBoundaryData } from "./vmecSurface";
-import { formatMakegridCoilsFile, type CoilSolveResult } from "./coilSolver";
+import { formatMakegridCoilsFile, type CoilFilament, type CoilSolveResult } from "./coilSolver";
 import type { FieldJetCoilResult } from "./fieldJetCoilSolver";
 
 export interface NearaxDatabaseEntry {
@@ -99,6 +99,31 @@ export interface NearaxScriptSpec {
   vmecNtor?: number;
 }
 
+/** Restrict file/path slug segments to safe ASCII characters (prevents path traversal & injection). */
+export function sanitizeExportSlug(raw: string, fallback = "stellarator"): string {
+  const cleaned = String(raw ?? "")
+    .replace(/[^a-zA-Z0-9._-]+/g, "_")
+    .replace(/^[._-]+|[._-]+$/g, "")
+    .slice(0, 64);
+  return cleaned || fallback;
+}
+
+/** Strip newlines, control chars, and triple-quote sequences from docstrings/headers. */
+export function sanitizeDocText(raw: string, fallback = "UWPlasma Stellarator"): string {
+  const cleaned = String(raw ?? "")
+    .replace(/[\r\n\t]+/g, " ")
+    .replace(/[\x00-\x1f\x7f]/g, "")
+    .replace(/"""/g, "'''")
+    .trim()
+    .slice(0, 120);
+  return cleaned || fallback;
+}
+
+/** Safely quote a single-line Python string literal. */
+function pyStr(raw: string): string {
+  return JSON.stringify(sanitizeDocText(raw, ""));
+}
+
 function fmtArr(arr: number[]): string {
   return `[${arr.map((v) => Number(v).toPrecision(10)).join(", ")}]`;
 }
@@ -165,7 +190,7 @@ print("Wrote VMEC boundary:", export.path)`;
           : `    k_buffer=${kBuf},\n`;
 
     return `#!/usr/bin/env python3
-"""Reproduce ${spec.title} with NEARAX Qic (CPU float64).
+"""Reproduce ${sanitizeDocText(spec.title)} with NEARAX Qic (CPU float64).
 
 Install NEARAX:
     pip install git+https://github.com/uwplasma/NEARAX.git
@@ -189,7 +214,7 @@ RADIUS = ${rEval}
 MPOL, NTOR = ${mpolUse}, ${ntorUse}
 NTHETA = ${nthetaUse}
 MAX_BOUNDARY_REL_ERROR = 0.02
-VMEC_OUTPUT = Path("input.${spec.slug}")
+VMEC_OUTPUT = Path("input.${sanitizeExportSlug(spec.slug)}")
 
 solution = nax.Qic(
     nfp=${spec.nfp},
@@ -204,7 +229,7 @@ ${methodExtra}    sigma0=${(spec.sigma0 ?? 0.0).toPrecision(8)},
     nphi=${nphi},
 )
 
-print("Configuration:", "${spec.title}")
+print("Configuration:", ${pyStr(spec.title)})
 print("iota:", float(solution.iota))
 print("helicity:", int(solution.helicity))
 print("axis_length [m]:", float(solution.axis_length))
@@ -216,7 +241,7 @@ ${guardBlock}
   }
 
   return `#!/usr/bin/env python3
-"""Reproduce ${spec.title} with NEARAX Qsc (CPU float64).
+"""Reproduce ${sanitizeDocText(spec.title)} with NEARAX Qsc (CPU float64).
 
 Install NEARAX:
     pip install git+https://github.com/uwplasma/NEARAX.git
@@ -240,7 +265,7 @@ ${radiusNote}RADIUS = ${rEval}
 MPOL, NTOR = ${mpolUse}, ${ntorUse}
 NTHETA = ${nthetaUse}
 MAX_BOUNDARY_REL_ERROR = 0.02
-VMEC_OUTPUT = Path("input.${spec.slug}")
+VMEC_OUTPUT = Path("input.${sanitizeExportSlug(spec.slug)}")
 
 solution = nax.Qsc(
     nfp=${spec.nfp},
@@ -257,7 +282,7 @@ solution = nax.Qsc(
     nphi=${nphi},
 )
 
-print("Configuration:", "${spec.title}")
+print("Configuration:", ${pyStr(spec.title)})
 print("iota:", float(solution.iota))
 print("helicity:", int(solution.helicity))
 print("axis_length [m]:", float(solution.axis_length))
@@ -338,7 +363,7 @@ ${formatQiOmnKwargs(spec)}
 )`;
 
   return `#!/usr/bin/env python3
-"""Solve a fixed-boundary 3D MHD equilibrium in VMEX from ${spec.title}.
+"""Solve a fixed-boundary 3D MHD equilibrium in VMEX from ${sanitizeDocText(spec.title)}.
 
 Uses NEARAX order="${vmexOrder}" boundary initialization and VMEX fixed-boundary equilibrium solve.
 Note: VMEC/VMEX iotaf uses the opposite sign convention to NEARAX iota.
@@ -370,7 +395,7 @@ MAX_BOUNDARY_REL_ERROR = 0.02
 NS = 25
 FTOL = 1.0e-12
 MAX_ITERATIONS = 4000
-INPUT_PATH = Path("input.${spec.slug}")
+INPUT_PATH = Path("input.${sanitizeExportSlug(spec.slug)}")
 
 print("1. Constructing near-axis equilibrium with NEARAX (order=${vmexOrder})...")
 ${nearaxBlock}
@@ -460,15 +485,22 @@ ${formatQiOmnKwargs(spec)}
     B2c=${(spec.B2c ?? 0.0).toPrecision(10)},
     B2s=${(spec.B2s ?? 0.0).toPrecision(10)},
     sigma0=${(spec.sigma0 ?? 0.0).toPrecision(10)},
-    order="r3",
+    order="${spec.order}",
     nphi=71,
 )`;
 
-  return `#!/usr/bin/env python3
-"""Optimize modular filament coils against the NEARAX vacuum on-axis field (B_0, grad B_0) in ESSOS.
+  const safeSlug = sanitizeExportSlug(spec.slug);
+  const safeTitle = sanitizeDocText(spec.title);
+  const vacNote =
+    Math.abs(spec.I2 ?? 0) > 1e-10 || Math.abs(spec.p2 ?? 0) > 1e-10
+      ? "\nNote: External modular coils model the curl-free vacuum confining field (I2 set to 0 in the coil target)."
+      : "";
 
-Configuration: ${spec.title} (nfp = ${nfp}, ${result.totalCoils} modular coils, order = ${order})
-Browser Field-Jet L-BFGS result:
+  return `#!/usr/bin/env python3
+"""Optimize near-axis modular filament coils against NEARAX (B_0, grad B_0) in ESSOS.
+
+Configuration: ${safeTitle} (nfp = ${nfp}, ${result.totalCoils} modular coils, order = ${order})${vacNote}
+Browser Near-Axis Filament L-BFGS result:
   On-axis |B| error: ${(100 * result.initialBRelError).toFixed(2)}% -> ${(100 * result.finalBRelError).toFixed(2)}%
   On-axis grad B error: ${(100 * result.initialGradBRelError).toFixed(1)}% -> ${(100 * result.finalGradBRelError).toFixed(1)}%
   Max curvature: ${result.maxCurvature.toFixed(2)} m^-1 (target ${kMax} m^-1)
@@ -478,6 +510,7 @@ Install NEARAX and ESSOS:
 """
 
 import os
+from pathlib import Path
 from time import perf_counter
 
 os.environ["CUDA_VISIBLE_DEVICES"] = ""
@@ -505,7 +538,7 @@ CURVATURE_TARGET = ${kMax}
 MIN_SEPARATION_M = ${minSep}
 MAX_EVALUATIONS = 250
 
-print("1. Computing NEARAX target field jet (B_axis, grad_B_axis)...")
+print("1. Computing NEARAX on-axis magnetic field and gradient (B_axis, grad_B_axis)...")
 ${nearaxCall}
 
 phi = np.asarray(nearax_sol.phi)
@@ -517,20 +550,25 @@ gradB_target = jnp.asarray(nearax_sol.grad_B_axis)
 B_norm2 = jnp.sum(B_target ** 2)
 gradB_norm2 = jnp.sum(gradB_target ** 2)
 
-print("2. Initializing modular coils around the magnetic axis...")
-mu0 = 4.0e-7 * np.pi
-B0_mean = float(np.mean(np.linalg.norm(np.asarray(B_target), axis=-1)))
-I_coil = B0_mean * float(nearax_sol.axis_length) / (mu0 * 2 * ${nfp} * N_COILS)
-curves = CreateEquallySpacedCurves(
-    n_curves=N_COILS,
-    order=FOURIER_ORDER,
-    R=float(np.mean(R0)),
-    r=COIL_RADIUS_M,
-    n_segments=64,
-    nfp=${nfp},
-    stellsym=True,
-)
-init_coils = Coils(curves=curves, currents=jnp.full((N_COILS,), I_coil))
+INITIAL_COILS_JSON = Path("essos_coils_${safeSlug}.json")
+if INITIAL_COILS_JSON.exists():
+    print("2. Continuing from exported browser coils:", INITIAL_COILS_JSON)
+    init_coils = Coils.from_json(str(INITIAL_COILS_JSON))
+else:
+    print("2. Starting a fresh circular coil fit around the magnetic axis...")
+    mu0 = 4.0e-7 * np.pi
+    B0_mean = float(np.mean(np.linalg.norm(np.asarray(B_target), axis=-1)))
+    I_coil = B0_mean * float(nearax_sol.axis_length) / (mu0 * 2 * ${nfp} * N_COILS)
+    curves = CreateEquallySpacedCurves(
+        n_curves=N_COILS,
+        order=FOURIER_ORDER,
+        R=float(np.mean(R0)),
+        r=COIL_RADIUS_M,
+        n_segments=64,
+        nfp=${nfp},
+        stellsym=True,
+    )
+    init_coils = Coils(curves=curves, currents=jnp.full((N_COILS,), I_coil))
 
 
 def loss(flat_dofs):
@@ -550,10 +588,10 @@ t0 = perf_counter()
 val_and_grad = jax.jit(jax.value_and_grad(loss))
 res = minimize(val_and_grad, np.asarray(init_coils.dofs), jac=True, method="L-BFGS-B", options={"maxfun": MAX_EVALUATIONS})
 opt_coils = init_coils.with_dofs(res.x)
-print(f"Optimized in {perf_counter() - t0:.2f} s ({res.nfev} evals), loss {float(loss(init_coils.dofs)):.3e} -> {res.fun:.3e}")
+print(f"Finished in {perf_counter() - t0:.2f} s ({res.nfev} evals, converged={bool(res.success)}: {res.message}), loss {float(loss(init_coils.dofs)):.3e} -> {res.fun:.3e}")
 print(f"Min coil-coil separation: {float(coil_separation(opt_coils)):.3f} m")
-opt_coils.to_json("essos_fieldjet_${spec.slug}.json")
-print("Saved essos_fieldjet_${spec.slug}.json")
+opt_coils.to_json("essos_coils_${safeSlug}.json")
+print("Saved essos_coils_${safeSlug}.json")
 `;
 }
 
@@ -568,15 +606,17 @@ export function buildEssosVmexCoilScript(
   const targetDist = coilResult.coilDistance.toFixed(3);
   const maxLen = (1.15 * coilResult.meanCoilLength).toFixed(3);
 
+  const safeSlug = sanitizeExportSlug(slug);
+  const safeTitle = sanitizeDocText(title);
   return `#!/usr/bin/env python3
 """Refine browser REGCOIL modular coils in ESSOS against the fixed-boundary plasma surface.
 
-Configuration: ${title} (nfp = ${nfp}, ${coilResult.totalCoils} modular coils)
+Configuration: ${safeTitle} (nfp = ${nfp}, ${coilResult.totalCoils} modular coils)
 Browser REGCOIL baseline: <|B.n|>/<|B|> = ${(100 * coilResult.baselineBnOverB).toFixed(2)}% -> ${(100 * coilResult.coilBnOverB).toFixed(2)}%
 Min coil-plasma clearance: ${coilResult.minCoilPlasmaDistance.toFixed(3)} m
 
 Prerequisites:
-    1. Download input.${slug} and coils.${slug} from UWPlasma Stellarators.
+    1. Download input.${safeSlug} and coils.${safeSlug} from UWPlasma Stellarators.
     2. pip install git+https://github.com/uwplasma/ESSOS.git git+https://github.com/uwplasma/VMEX.git
 """
 
@@ -599,8 +639,8 @@ from essos.surfaces import BdotN_over_B, SurfaceRZFourier
 
 jax.config.update("jax_enable_x64", True)
 
-INPUT_FILE = Path("input.${slug}")
-COILS_FILE = Path("coils.${slug}")
+INPUT_FILE = Path("input.${safeSlug}")
+COILS_FILE = Path("coils.${safeSlug}")
 NFP = ${nfp}
 COILS_PER_HALF_PERIOD = ${nHp}
 FOURIER_ORDER = 5
@@ -666,11 +706,102 @@ val_and_grad = jax.jit(jax.value_and_grad(objective))
 res = minimize(val_and_grad, np.asarray(coils.dofs), jac=True, method="L-BFGS-B", options={"maxfun": MAX_EVALUATIONS})
 refined = coils.with_dofs(res.x)
 final_bn = float(jnp.mean(jnp.abs(BdotN_over_B(surface, BiotSavart(refined)))))
-print(f"Refined ESSOS <|B.n|>/<|B|>: {100 * final_bn:.3f}% (evaluations: {res.nfev})")
+print(f"Refined ESSOS <|B.n|>/<|B|>: {100 * final_bn:.3f}% (evaluations: {res.nfev}, converged={bool(res.success)}: {res.message})")
 
-refined.to_json("essos_refined_${slug}.json")
-print("Saved refined coils to essos_refined_${slug}.json")
+refined.to_json("essos_refined_${safeSlug}.json")
+print("Saved refined coils to essos_refined_${safeSlug}.json")
 `;
+}
+
+/**
+ * Export browser-computed modular coils directly to ESSOS `Coils.from_json()` format.
+ *
+ * Uses the exact ESSOS Curves Fourier convention:
+ *   slot 0 = mean, odd slot (2*m - 1) = sin(m*t), even slot (2*m) = cos(m*t)
+ * with raw DOFs and scaling metadata (`scaling_type=2`, `scaling_factor=0.0`, `scale_fixed=1.0`,
+ * `currents_scale=1.0`) so `essos.coils.Coils.from_json(path)` loads the coils directly in one line.
+ */
+export function formatEssosCoilsJson(
+  coils: CoilFilament[],
+  nfp: number,
+  coilsPerHalfPeriod: number,
+  fourierOrder = 5,
+  nSegments = 64
+): string {
+  const order = Math.max(1, Math.min(12, Math.round(fourierOrder)));
+  const nModes = 2 * order + 1;
+  const baseCoils = coils.filter((c) => c.period === 0 && !c.mirrored).slice(0, coilsPerHalfPeriod);
+  const selected = baseCoils.length > 0 ? baseCoils : coils.slice(0, coilsPerHalfPeriod);
+
+  const dofsCurvesRaw: number[][][] = [];
+  const dofsCurrentsRaw: number[] = [];
+
+  for (const coil of selected) {
+    const pts = coil.points;
+    const nPts = Math.floor(pts.length / 3);
+    const curveDofs: number[][] = [];
+    for (let axis = 0; axis < 3; axis++) {
+      const modeVals = new Array<number>(nModes).fill(0);
+      let mean = 0;
+      for (let i = 0; i < nPts; i++) mean += pts[i * 3 + axis];
+      modeVals[0] = nPts > 0 ? mean / nPts : 0;
+      for (let m = 1; m <= order; m++) {
+        let sSum = 0;
+        let cSum = 0;
+        for (let i = 0; i < nPts; i++) {
+          const t = (2 * Math.PI * i) / nPts;
+          const v = pts[i * 3 + axis];
+          sSum += v * Math.sin(m * t);
+          cSum += v * Math.cos(m * t);
+        }
+        modeVals[2 * m - 1] = nPts > 0 ? (2 * sSum) / nPts : 0;
+        modeVals[2 * m] = nPts > 0 ? (2 * cSum) / nPts : 0;
+      }
+      curveDofs.push(modeVals);
+    }
+    dofsCurvesRaw.push(curveDofs);
+    dofsCurrentsRaw.push(coil.currentA);
+  }
+
+  return (
+    JSON.stringify(
+      {
+        nfp: Math.max(1, Math.round(nfp)),
+        stellsym: true,
+        order,
+        n_segments: Math.max(16, Math.round(nSegments)),
+        dofs_curves_raw: dofsCurvesRaw,
+        scaling_type: 2,
+        scaling_factor: 0.0,
+        scale_fixed: 1.0,
+        dofs_currents_raw: dofsCurrentsRaw,
+        currents_scale: 1.0,
+      },
+      null,
+      2
+    ) + "\n"
+  );
+}
+
+/** Generate a standalone NEARAX + ESSOS modular coil script directly from any NearaxScriptSpec. */
+export function buildEssosQuickScriptFromSpec(spec: NearaxScriptSpec): string {
+  const nHp = spec.nfp === 1 ? 6 : spec.nfp <= 3 ? 4 : 3;
+  const dummyRes = {
+    nfp: spec.nfp,
+    coilsPerHalfPeriod: nHp,
+    totalCoils: 2 * spec.nfp * nHp,
+    fourierOrder: 4,
+    coilRadius: 0.32,
+    maxCurvatureTarget: 5.5,
+    initialBRelError: 0.1,
+    finalBRelError: 0.01,
+    initialGradBRelError: 0.3,
+    finalGradBRelError: 0.05,
+    maxCurvature: 5.0,
+    meanCoilLength: 2.0,
+    minCoilCoilDistance: 0.12,
+  } as FieldJetCoilResult;
+  return buildNearaxEssosFieldJetScript(spec, dummyRes);
 }
 
 export async function copyTextToClipboard(text: string): Promise<boolean> {

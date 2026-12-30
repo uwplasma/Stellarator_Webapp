@@ -5,6 +5,10 @@ import ConfigDetail from "../islands/ConfigDetail";
 const baseUrl = import.meta.env.BASE_URL;
 ---
 
-<BaseLayout title="Configuration Diagnostics">
+<BaseLayout
+  title="Stellarator Configuration Diagnostics"
+  description="Detailed 3D flux surface, multi-plot physics diagnostics, cross-sections, Boozer |B| contours, and NEARAX/ESSOS exports for a UWPlasma Stellarator Database configuration."
+  noindex
+>
   <ConfigDetail client:load baseUrl={baseUrl} />
 </BaseLayout>

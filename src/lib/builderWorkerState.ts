@@ -221,3 +221,267 @@ export function selectCurrentCoilResult<TResult extends { status: "ok" | "infeas
     canExport: accepted.result.status === "ok",
   };
 }
+
+
+import { isVacuumZeroCurrentZeroPressure } from "./fieldJetCoilSolver";
+import { validateVmecBoundary, type VmecBoundaryData } from "./vmecSurface";
+
+export const BUILDER_HANDOFF_SCHEMA_VERSION = 2;
+
+export interface SerializedFieldJetHandoff {
+  name: string;
+  slug: string;
+  nfp: number;
+  B0: number;
+  axisLength: number;
+  phi: number[];
+  axisPoints: number[];
+  axisNormals: number[];
+  axisBinormals: number[];
+  BTarget: number[];
+  gradBTarget: number[];
+  plasmaRadius: number;
+}
+
+export interface ValidatedBuilderHandoff {
+  schemaVersion: number;
+  handoffId: string;
+  createdAt: number;
+  name: string;
+  slug: string;
+  nfp: number;
+  B0: number;
+  B0Vals?: number[];
+  G0?: number;
+  I2: number;
+  p2: number;
+  boundary: VmecBoundaryData;
+  scriptSpec?: Record<string, unknown>;
+  fieldJetTarget: SerializedFieldJetHandoff | null;
+}
+
+function isFiniteNumberArray(arr: unknown, expectedLen?: number, maxLen = 5000): arr is number[] {
+  if (!Array.isArray(arr)) return false;
+  if (expectedLen !== undefined && arr.length !== expectedLen) return false;
+  if (arr.length > maxLen) return false;
+  for (let i = 0; i < arr.length; i++) {
+    if (typeof arr[i] !== "number" || !Number.isFinite(arr[i])) return false;
+  }
+  return true;
+}
+
+/**
+ * Strictly validate a sessionStorage Builder -> Coil Studio handoff payload.
+ * Rejects malformed numbers, mismatched array dimensions, out-of-range nfp,
+ * expired handoffs (> 24h), or mismatched handoffId tokens so stale/wrong designs
+ * are never silently substituted.
+ */
+export function parseValidatedBuilderHandoff(
+  raw: string | null,
+  expectedHandoffId?: string | null,
+  nowMs = Date.now()
+): { ok: true; data: ValidatedBuilderHandoff } | { ok: false; reason: string } {
+  if (!raw) {
+    return {
+      ok: false,
+      reason: "No saved Live Builder configuration was found in this browser session.",
+    };
+  }
+  let parsed: Record<string, unknown>;
+  try {
+    const val = JSON.parse(raw);
+    if (!val || typeof val !== "object" || Array.isArray(val)) {
+      return { ok: false, reason: "Saved Builder data is malformed." };
+    }
+    parsed = val as Record<string, unknown>;
+  } catch {
+    return { ok: false, reason: "Saved Builder data could not be parsed as JSON." };
+  }
+
+  if (parsed.schemaVersion !== BUILDER_HANDOFF_SCHEMA_VERSION) {
+    return {
+      ok: false,
+      reason: "Saved Builder data is from an older session format. Please click Build Coils again from the Live Builder.",
+    };
+  }
+  if (typeof parsed.handoffId !== "string" || !/^[a-z0-9_-]{4,64}$/i.test(parsed.handoffId)) {
+    return { ok: false, reason: "Saved Builder handoff token is invalid." };
+  }
+  if (expectedHandoffId && parsed.handoffId !== expectedHandoffId) {
+    return {
+      ok: false,
+      reason: "This Coil Studio link does not match the latest Live Builder session. Please click Build Coils again from the Live Builder.",
+    };
+  }
+  if (
+    typeof parsed.createdAt !== "number" ||
+    !Number.isFinite(parsed.createdAt) ||
+    Math.abs(nowMs - parsed.createdAt) > 24 * 60 * 60 * 1000
+  ) {
+    return {
+      ok: false,
+      reason: "The saved Live Builder handoff has expired. Please return to the Live Builder and click Build Coils again.",
+    };
+  }
+
+  if (typeof parsed.name !== "string" || typeof parsed.slug !== "string") {
+    return { ok: false, reason: "Saved Builder configuration is missing name or slug." };
+  }
+  const nfp = parsed.nfp;
+  if (typeof nfp !== "number" || !Number.isInteger(nfp) || nfp < 1 || nfp > 12) {
+    return { ok: false, reason: "Saved Builder configuration has an invalid nfp." };
+  }
+  const B0 = parsed.B0;
+  if (typeof B0 !== "number" || !Number.isFinite(B0) || B0 <= 0) {
+    return { ok: false, reason: "Saved Builder configuration has an invalid B0." };
+  }
+  const I2 = parsed.I2 === undefined ? 0.0 : parsed.I2;
+  const p2 = parsed.p2 === undefined ? 0.0 : parsed.p2;
+  if (typeof I2 !== "number" || !Number.isFinite(I2) || typeof p2 !== "number" || !Number.isFinite(p2)) {
+    return { ok: false, reason: "Saved Builder configuration has non-finite I2 or p2." };
+  }
+
+  const boundary = parsed.boundary as Partial<VmecBoundaryData> | undefined;
+  if (
+    !boundary ||
+    typeof boundary !== "object" ||
+    !Array.isArray(boundary.modes) ||
+    boundary.modes.length === 0 ||
+    boundary.modes.length > 5000 ||
+    typeof boundary.r !== "number" ||
+    !Number.isFinite(boundary.r) ||
+    boundary.r <= 0
+  ) {
+    return { ok: false, reason: "Saved Builder boundary data is invalid or missing." };
+  }
+  for (let i = 0; i < boundary.modes.length; i++) {
+    const row = boundary.modes[i];
+    if (!Array.isArray(row) || row.length < 4 || !isFiniteNumberArray(row, row.length, 8)) {
+      return { ok: false, reason: "Saved Builder boundary Fourier modes contain non-finite entries." };
+    }
+  }
+
+  let fieldJetTarget: SerializedFieldJetHandoff | null = null;
+  if (parsed.fieldJetTarget !== null && parsed.fieldJetTarget !== undefined) {
+    const fj = parsed.fieldJetTarget as Partial<SerializedFieldJetHandoff>;
+    if (
+      typeof fj !== "object" ||
+      typeof fj.nfp !== "number" ||
+      fj.nfp !== nfp ||
+      typeof fj.B0 !== "number" ||
+      !Number.isFinite(fj.B0) ||
+      fj.B0 <= 0 ||
+      typeof fj.axisLength !== "number" ||
+      !Number.isFinite(fj.axisLength) ||
+      fj.axisLength <= 0 ||
+      typeof fj.plasmaRadius !== "number" ||
+      !Number.isFinite(fj.plasmaRadius) ||
+      fj.plasmaRadius <= 0 ||
+      !isFiniteNumberArray(fj.phi, undefined, 512) ||
+      fj.phi.length < 4
+    ) {
+      return { ok: false, reason: "Saved magnetic-axis target failed dimension validation." };
+    }
+    const nEval = fj.phi.length;
+    if (
+      !isFiniteNumberArray(fj.axisPoints, nEval * 3, 2000) ||
+      !isFiniteNumberArray(fj.axisNormals, nEval * 3, 2000) ||
+      !isFiniteNumberArray(fj.axisBinormals, nEval * 3, 2000) ||
+      !isFiniteNumberArray(fj.BTarget, nEval * 3, 2000) ||
+      !isFiniteNumberArray(fj.gradBTarget, nEval * 9, 6000)
+    ) {
+      return { ok: false, reason: "Saved magnetic-axis field arrays have inconsistent dimensions." };
+    }
+    fieldJetTarget = fj as SerializedFieldJetHandoff;
+  }
+
+  return {
+    ok: true,
+    data: {
+      schemaVersion: BUILDER_HANDOFF_SCHEMA_VERSION,
+      handoffId: parsed.handoffId,
+      createdAt: parsed.createdAt,
+      name: parsed.name,
+      slug: parsed.slug,
+      nfp,
+      B0,
+      B0Vals: isFiniteNumberArray(parsed.B0Vals, undefined, 32) ? parsed.B0Vals : undefined,
+      G0: typeof parsed.G0 === "number" && Number.isFinite(parsed.G0) ? parsed.G0 : undefined,
+      I2,
+      p2,
+      boundary: boundary as VmecBoundaryData,
+      scriptSpec:
+        parsed.scriptSpec && typeof parsed.scriptSpec === "object"
+          ? (parsed.scriptSpec as Record<string, unknown>)
+          : undefined,
+      fieldJetTarget,
+    },
+  };
+}
+
+export interface CoilMethodEligibility {
+  filamentAvailable: boolean;
+  filamentReason: string | null;
+  regcoilAvailable: boolean;
+  regcoilReason: string | null;
+  boundaryValid: boolean;
+  boundaryErrorReason: string | null;
+  isStrictVacuum: boolean;
+  hasCurrent: boolean;
+  hasPressure: boolean;
+  recommendedMethod: "field-jet" | "regcoil";
+}
+
+/**
+ * Single source of truth for coil-method availability across Near-Axis Filament Coils
+ * and Winding-Surface Coils (REGCOIL). Prevents bouncing users between unavailable methods.
+ */
+export function evaluateCoilMethodEligibility(params: {
+  name: string;
+  I2?: number;
+  p2?: number;
+  hasAxisTarget: boolean;
+  boundary: VmecBoundaryData;
+  maxRelBoundaryError?: number;
+}): CoilMethodEligibility {
+  const validNums =
+    Number.isFinite(params.I2 ?? 0) &&
+    Number.isFinite(params.p2 ?? 0);
+  const vac = isVacuumZeroCurrentZeroPressure(
+    Number.isFinite(params.I2 ?? 0) ? params.I2 : 0,
+    Number.isFinite(params.p2 ?? 0) ? params.p2 : 0
+  );
+  const bCheck = validateVmecBoundary(params.boundary, params.maxRelBoundaryError ?? 0.02);
+  const boundaryValid = bCheck.ok;
+  const boundaryErrorReason = bCheck.ok ? null : bCheck.reason;
+
+  const filamentAvailable = validNums && params.hasAxisTarget;
+  const filamentReason = !validNums
+    ? `Invalid plasma current or pressure parameters on ${params.name}.`
+    : !params.hasAxisTarget
+      ? `No magnetic-axis target is available for ${params.name}.`
+      : null;
+
+  const regcoilAvailable = validNums && boundaryValid;
+  const regcoilReason = !validNums
+    ? `Invalid plasma parameters on ${params.name}.`
+    : !boundaryValid
+      ? `Stored boundary exceeds the 2% surface fit tolerance (${boundaryErrorReason}).`
+      : null;
+
+  const recommendedMethod: "field-jet" | "regcoil" =
+    !vac.ok && regcoilAvailable ? "regcoil" : filamentAvailable ? "field-jet" : "regcoil";
+
+  return {
+    filamentAvailable,
+    filamentReason,
+    regcoilAvailable,
+    regcoilReason,
+    boundaryValid,
+    boundaryErrorReason,
+    isStrictVacuum: vac.ok && validNums,
+    hasCurrent: vac.hasCurrent,
+    hasPressure: vac.hasPressure,
+    recommendedMethod,
+  };
+}

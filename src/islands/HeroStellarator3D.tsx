@@ -157,52 +157,36 @@ export default function HeroStellarator3D({ baseUrl }: HeroStellarator3DProps) {
           flexWrap: "wrap",
           justifyContent: "space-between",
           alignItems: "center",
-          gap: "0.75rem",
-          paddingTop: "0.65rem",
+          gap: "0.6rem",
+          paddingTop: "0.75rem",
           borderTop: "1px solid var(--rule)",
           fontSize: "0.8rem",
           color: "var(--ink-muted)",
         }}
       >
-        <div style={{ display: "flex", flexWrap: "wrap", gap: "0.9rem" }}>
+        <div className="btn-row" role="group" aria-label="Choose featured stellarator">
           {HERO_CHOICES.map((c, idx) => (
             <button
               key={c.slug}
               type="button"
+              aria-pressed={idx === choiceIdx}
+              className={`btn btn-sm ${idx === choiceIdx ? "btn-active" : ""}`}
               onClick={() => setChoiceIdx(idx)}
-              style={{
-                background: "none",
-                border: "none",
-                padding: "0 0 2px",
-                cursor: "pointer",
-                fontFamily: "var(--sans)",
-                fontSize: "0.8rem",
-                color: idx === choiceIdx ? "var(--ink)" : "var(--ink-muted)",
-                fontWeight: idx === choiceIdx ? 500 : 400,
-                borderBottom: idx === choiceIdx ? "1.5px solid var(--accent)" : "1.5px solid transparent",
-              }}
             >
               {c.label}
             </button>
           ))}
         </div>
-        <div style={{ display: "flex", alignItems: "center", gap: "0.85rem" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: "0.6rem" }}>
           <button
             type="button"
+            className="btn btn-sm"
+            aria-pressed={showCoils}
             onClick={() => setShowCoils((v) => !v)}
-            style={{
-              background: "none",
-              border: "none",
-              padding: 0,
-              cursor: "pointer",
-              fontFamily: "var(--sans)",
-              fontSize: "0.8rem",
-              color: "var(--accent-link)",
-            }}
           >
-            {showCoils ? "Hide coils" : "Show coils"}
+            {showCoils ? "Hide Coils" : "Show Coils"}
           </button>
-          <span>Drag to rotate</span>
+          <span style={{ fontSize: "0.76rem" }}>Drag to rotate</span>
         </div>
       </div>
     </div>

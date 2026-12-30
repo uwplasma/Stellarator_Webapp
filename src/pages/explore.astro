@@ -3,17 +3,29 @@ import BaseLayout from "../layouts/BaseLayout.astro";
 import NearAxisBuilder from "../islands/NearAxisBuilder";
 
 const baseUrl = import.meta.env.BASE_URL;
+const base = baseUrl.endsWith("/") ? baseUrl : `${baseUrl}/`;
+const siteOrigin = Astro.site?.origin ?? "https://uwplasma.github.io";
+
+const appSchema = {
+  "@type": "SoftwareApplication",
+  name: "UWPlasma Live Near-Axis Stellarator Builder",
+  applicationCategory: "ScienceApplication",
+  operatingSystem: "Web Browser",
+  url: new URL(`${base}explore/`, siteOrigin).href,
+  offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+};
 ---
 
 <BaseLayout
-  title="Live Near-Axis Builder"
-  description="Interactive 1st- and 2nd-order (r1/r2) quasisymmetric and smooth quasi-isodynamic near-axis builder with 3D flux surfaces, Boozer |B| contours, B20, r_sing, magnetic well, and live VMEC, VMEX, and NEARAX exports."
+  title="Live Near-Axis Stellarator Builder"
+  description="Choose a stellarator design, adjust its magnetic axis and shaping in real time, and inspect 3D flux surfaces, cross-sections, Boozer |B| contours, and VMEX/NEARAX/ESSOS exports in your browser."
+  structuredData={appSchema}
 >
   <header class="page-header">
-    <p class="page-kicker">Client-Side Float64 Solver · r1 &amp; r2</p>
+    <p class="page-kicker">Runs in Your Browser · 1st &amp; 2nd Order</p>
     <h1 class="page-title">Live Near-Axis Builder</h1>
     <p class="page-lead">
-      Solve 1st- and 2nd-order (r1/r2) quasisymmetric (Qsc) and 1st-order smooth quasi-isodynamic (Qic) near-axis equations directly in your browser. Inspect 3D surfaces, poloidal cross-sections, Boozer |B| maps, second-order B20 uniformity (T/m^2), singularity radius (r_sing), and magnetic well, then export VMEC, VMEX, or NEARAX scripts.
+      Choose a design, adjust its magnetic axis and shaping, and see how the 3D flux surface, cross-sections, and confinement diagnostics change in real time — then send it directly to Modular Coil Studio or export scripts for NEARAX, VMEX, and ESSOS.
     </p>
   </header>
   <NearAxisBuilder client:load baseUrl={baseUrl} />

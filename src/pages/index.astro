@@ -14,7 +14,7 @@ const base = import.meta.env.BASE_URL.endsWith("/")
   : `${import.meta.env.BASE_URL}/`;
 ---
 
-<BaseLayout title="UWPlasma Stellarator Portal" description={entry.data.subtitle} fullBleed>
+<BaseLayout title="UWPlasma Stellarators" description={entry.data.subtitle} fullBleed>
   <section class="band band-white" style="padding-top: 2rem; padding-bottom: 3.5rem;">
     <div class="band-inner">
       <div class="editorial-hero">
@@ -22,24 +22,25 @@ const base = import.meta.env.BASE_URL.endsWith("/")
           <p class="page-kicker">University of Wisconsin-Madison · Plasma Physics</p>
           <h1>Three-dimensional magnetic fields for steady-state fusion.</h1>
           <p class="editorial-hero-lead">
-            Explore curated quasisymmetric and smooth quasi-isodynamic stellarators, solve 1st- and 2nd-order near-axis equilibria in real time, and optimize modular filament and winding-surface coils directly in your browser.
+            Explore the UWPlasma Stellarator Database, shape quasisymmetric and quasi-isodynamic stellarators interactively, and design smooth modular coils directly in your browser.
           </p>
           <div class="hero-actions">
-            <a class="editorial-cta" href={`${base}nearax/`}>Explore configurations &rarr;</a>
-            <a class="editorial-link" href={`${base}explore/`}>Launch live solver</a>
+            <a class="editorial-cta" href={`${base}catalog/`}>Browse Stellarator Database &rarr;</a>
+            <a class="btn" href={`${base}explore/`}>Launch Live Builder</a>
+            <a class="btn" href={`${base}coils/`}>Design Modular Coils</a>
           </div>
           <div class="hero-ledger">
             <div>
-              <div class="ledger-value">245,028</div>
-              <div class="ledger-label">XGStels archive equilibria (1 to 6 periods)</div>
+              <div class="ledger-value">245,000+</div>
+              <div class="ledger-label">Equilibria in the UWPlasma Stellarator Database</div>
             </div>
             <div>
-              <div class="ledger-value">20</div>
-              <div class="ledger-label">NEARAX QA, QH, smooth QI cases</div>
+              <div class="ledger-value">QA · QH · QI</div>
+              <div class="ledger-label">Curated near-axis &amp; 3D MHD benchmarks</div>
             </div>
             <div>
-              <div class="ledger-value">~10 to 80 ms</div>
-              <div class="ledger-label">Client-side Float64 solve on tested presets</div>
+              <div class="ledger-value">Live in Browser</div>
+              <div class="ledger-label">Interactive 3D surfaces, multi-plot diagnostics &amp; ESSOS coils</div>
             </div>
           </div>
         </div>
@@ -54,40 +55,40 @@ const base = import.meta.env.BASE_URL.endsWith("/")
     <div class="band-inner">
       <p class="page-kicker">Interactive Research Workbench</p>
       <h2 style="margin: 0 0 2rem; font-size: clamp(1.65rem, 2.6vw, 2.15rem);">
-        From near-axis equilibria to modular coil sets
+        From stellarator equilibria to modular coil sets
       </h2>
 
       <div class="feature-list">
         <div class="feature-row">
-          <h3>Near-Axis Database</h3>
+          <h3>UWPlasma Stellarator Database</h3>
           <p>
-            Twenty curated quasiaxisymmetric (QA), quasihelical (QH), and smooth quasi-isodynamic (QI) stellarators generated with NEARAX across 1 to 5 field periods and radial expansion orders r1 (first order) through r3 (third order). Inspect 3D VMEC surfaces, Boozer |B| contours, magnetic well, elongation, and magnetic-field gradient scale length (L_grad_B) with one-click VMEC and VMEX exports.
+            Search over 245,000 quasisymmetric near-axis stellarators across 1 to 6 field periods alongside curated QA, QH, and quasi-isodynamic (QI) benchmarks. Filter by rotational transform, beta, elongation, and magnetic well, plot exact 2D Pareto trade-offs, and inspect 3D surfaces with side-by-side diagnostics.
           </p>
-          <a class="editorial-link" href={`${base}nearax/`}>Open database &rarr;</a>
+          <a class="editorial-link" href={`${base}catalog/`}>Browse database &rarr;</a>
+        </div>
+
+        <div class="feature-row">
+          <h3>Curated QA, QH &amp; QI Benchmarks</h3>
+          <p>
+            Twenty reference quasiaxisymmetric (QA), quasihelical (QH), and smooth quasi-isodynamic (QI) stellarators spanning 1 to 5 field periods and expansion orders r1 through r3, complete with 3D VMEC surfaces, poloidal cross-sections, Boozer |B| contours, and one-click VMEC, VMEX, NEARAX, and ESSOS exports.
+          </p>
+          <a class="editorial-link" href={`${base}nearax/`}>Explore benchmarks &rarr;</a>
         </div>
 
         <div class="feature-row">
           <h3>Live Near-Axis Builder</h3>
           <p>
-            Solve 1st- and 2nd-order quasisymmetric (Qsc) and 1st-order smooth quasi-isodynamic (Qic) near-axis equations directly in Float64 TypeScript. Inspect second-order B20 uniformity, flux-surface singularity radius (r_sing), magnetic well, and Mercier stability (DMerc), with one-click VMEC, VMEX, and NEARAX script export.
+            Choose a starting stellarator, adjust its magnetic axis and shaping in real time, and watch the 3D flux surface, cross-sections, Boozer |B| map, and 2nd-order confinement diagnostics update immediately in your browser — then send it straight to modular coil design or export Python scripts.
           </p>
           <a class="editorial-link" href={`${base}explore/`}>Launch builder &rarr;</a>
         </div>
 
         <div class="feature-row">
-          <h3>Modular Plasma-Coil Solver</h3>
+          <h3>Modular Coil Studio</h3>
           <p>
-            Optimize modular Fourier filament coils against the vacuum near-axis on-axis magnetic field and gradient (B_0, grad B_0) with curvature and clearance regularization, or compute winding-surface current-potential coils (REGCOIL), and export MAKEGRID coils.* with NEARAX and ESSOS scripts.
+            Design smooth modular stellarator coils directly around the magnetic axis (Near-Axis Filament Coils) or on an outer winding surface (REGCOIL), verify magnetic-field accuracy and coil curvature in real time, and export ready-to-load ESSOS JSON, Python scripts, and MAKEGRID coils.* files.
           </p>
           <a class="editorial-link" href={`${base}coils/`}>Design coils &rarr;</a>
-        </div>
-
-        <div class="feature-row">
-          <h3>XGStels 245k Archive</h3>
-          <p>
-            Search the XGStels database of 245,028 quasisymmetric near-axis configurations across 1 to 6 field periods in client-side typed arrays. Plot signed or absolute rotational transform, compute exact 2D Pareto frontiers, inspect 3D surfaces, and export reproducible datasets.
-          </p>
-          <a class="editorial-link" href={`${base}catalog/`}>Search archive &rarr;</a>
         </div>
       </div>
     </div>
@@ -102,7 +103,7 @@ const base = import.meta.env.BASE_URL.endsWith("/")
             UWPlasma differentiable JAX ecosystem
           </h2>
         </div>
-        <a class="editorial-link" href={`${base}codes/`}>Full software index &rarr;</a>
+        <a class="editorial-link" href={`${base}codes/`}>Full software &amp; workflow guide &rarr;</a>
       </div>
 
       <div class="table-wrap">

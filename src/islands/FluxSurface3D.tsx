@@ -130,7 +130,7 @@ export default function FluxSurface3D({
     const dom = renderer.domElement;
     dom.style.touchAction = "none";
     dom.style.display = "block";
-    container.innerHTML = "";
+    container.replaceChildren();
     container.appendChild(dom);
 
     const scene = new THREE.Scene();

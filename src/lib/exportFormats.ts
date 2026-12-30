@@ -101,7 +101,7 @@ export function buildNearaxPythonScript(row: CatalogRow | null): string {
   const zs = [0.0, row.zs1 ?? 0.0, row.zs2 ?? 0.0, row.zs3 ?? 0.0];
   const hasCatalogSing = Number.isFinite(row.r_singularity) && row.r_singularity > 0;
   const rEval = hasCatalogSing ? Math.min(0.06, 0.5 * row.r_singularity) : 0.06;
-  const title = row.id > 0 ? `XGStels configuration #${row.id}` : "Custom near-axis configuration";
+  const title = row.id > 0 ? `UWPlasma Stellarator Database configuration #${row.id}` : "Custom near-axis configuration";
 
   return `#!/usr/bin/env python3
 """Reproduce ${title} with NEARAX on CPU (float64).
@@ -134,7 +134,7 @@ stel = near_axis(
     nphi=71,
 )
 
-print("Configuration:", "${title}")
+print("Configuration:", ${JSON.stringify(title)})
 print("iota:", float(stel.iota))
 print("axis_length:", float(stel.axis_length))
 print("max_elongation:", float(stel.elongation.max()))

@@ -6,6 +6,7 @@ import {
   triggerTextDownload,
 } from "../lib/exportFormats";
 import {
+  BUILDER_HANDOFF_SCHEMA_VERSION,
   builderWorkerPayloadKey,
   extractFullNearaxBuilderInputs,
   mergeQsAxisHarmonics,
@@ -17,6 +18,7 @@ import type { QiOmnMethod } from "../lib/nearAxisQi";
 import type { NearAxisFieldJetTarget } from "../lib/fieldJetCoilSolver";
 import type { VmecBoundaryData } from "../lib/vmecSurface";
 import {
+  buildEssosQuickScriptFromSpec,
   buildNearaxWave2Script,
   buildVmexPythonScript,
   copyTextToClipboard,
@@ -242,7 +244,7 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const nearaxSlug = params.get("nearax");
-    if (nearaxSlug) {
+    if (nearaxSlug && /^[a-z0-9_-]{1,64}$/i.test(nearaxSlug)) {
       fetch(`${base}data/nearax-db-v1/catalog.json`)
         .then((r) => (r.ok ? (r.json() as Promise<{ entries: NearaxDatabaseEntry[] }>) : null))
         .then((data) => {
@@ -299,8 +301,9 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
       return;
     }
 
-    const idParam = Number(params.get("id"));
-    if (Number.isInteger(idParam) && idParam > 0) {
+    const rawId = params.get("id");
+    const idParam = rawId && /^\d{1,7}$/.test(rawId) ? Number(rawId) : NaN;
+    if (Number.isInteger(idParam) && idParam >= 1 && idParam <= 245028) {
       fetchCatalogMeta(base)
         .then((meta) => fetchFullRowById(base, meta, idParam))
         .then((row) => {
@@ -325,14 +328,14 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
           setQsSigma0(0.0);
           setMinorRadius(Math.min(0.04, 0.35 * row.r_singularity));
           setActiveCatalog(row);
-          setActiveName(`XGStels #${row.id}`);
+          setActiveName(`Database #${row.id}`);
         })
         .catch(() => {});
       return;
     }
 
     const presetParam = params.get("preset");
-    if (presetParam) {
+    if (presetParam && /^[a-z0-9_-]{1,64}$/i.test(presetParam)) {
       const resolvedSlug = LEGACY_PRESET_MAP[presetParam] ?? presetParam;
       const found = PRESETS.find((p) => p.slug === resolvedSlug);
       if (found) applyPreset(found);
@@ -577,10 +580,14 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
   const handleOpenCoilSolver = () => {
     if (!canExportVmec || !vmecBoundary) return;
     const spec = currentScriptSpec();
+    const handoffId = `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
     try {
       sessionStorage.setItem(
         LIVE_BUILDER_SURFACE_KEY,
         JSON.stringify({
+          schemaVersion: BUILDER_HANDOFF_SCHEMA_VERSION,
+          handoffId,
+          createdAt: Date.now(),
           name: activeName,
           slug: spec.slug,
           nfp: activeNfp,
@@ -607,9 +614,10 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
         })
       );
     } catch {
-      // Fall back to direct navigation
+      setCopyStatus("Could not save configuration to browser session storage. Enable session storage or export VMEC/NEARAX files instead.");
+      return;
     }
-    window.location.href = `${base}coils/?source=builder`;
+    window.location.href = `${base}coils/?source=builder&handoff=${encodeURIComponent(handoffId)}`;
   };
 
   // Full-fidelity JSON/CSV exports use currentScriptSpec() + exportSolution directly
@@ -1055,7 +1063,7 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
 
           <div className="card">
             <strong style={{ fontSize: "0.86rem", display: "block", marginBottom: "0.45rem" }}>
-              VMEX, VMEC &amp; NEARAX Exports
+              VMEX, VMEC, NEARAX &amp; ESSOS Exports
             </strong>
             <div className="btn-row" style={{ marginBottom: "0.4rem" }}>
               <button
@@ -1114,6 +1122,21 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
                 }}
               >
                 NEARAX .py
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm"
+                disabled={!canExport}
+                onClick={() => {
+                  const spec = currentScriptSpec();
+                  triggerTextDownload(
+                    `essos_coils_${spec.slug}.py`,
+                    buildEssosQuickScriptFromSpec(spec),
+                    "text/x-python"
+                  );
+                }}
+              >
+                ESSOS Coils .py
               </button>
               <button
                 type="button"

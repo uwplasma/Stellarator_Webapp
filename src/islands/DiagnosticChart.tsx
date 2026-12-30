@@ -1,4 +1,6 @@
 import { useState } from "react";
+import type { BoozerHeatmap } from "../lib/nearAxisMath";
+import BoozerContourCanvas from "./BoozerContourCanvas";
 
 export interface DiagnosticSeries {
   phi: Float64Array;
@@ -28,91 +30,41 @@ export interface CrossSectionSlice {
   Z0: number;
 }
 
+export interface DiagnosticBoozerPanel {
+  heatmap: BoozerHeatmap | null;
+  nfp: number;
+  iota?: number;
+  caption?: string;
+}
+
 interface DiagnosticChartProps {
   series: DiagnosticSeries;
   crossSections: CrossSectionSlice[];
   activeRadius?: number;
+  boozer?: DiagnosticBoozerPanel;
 }
 
-type PlotKey =
-  | "elongation"
-  | "bcuts"
-  | "sigma"
-  | "curvature_torsion"
-  | "L_grad_B"
-  | "B20"
-  | "r_sing";
+type CurveSpec = { values: Float64Array; color: string; label: string; dash?: string };
 
 const SLICE_COLORS = ["#c5050c", "#1d3e6a", "#1b6b3a"];
 
-export default function DiagnosticChart({
-  series,
-  crossSections,
-  activeRadius,
-}: DiagnosticChartProps) {
-  const hasR2 = Boolean(series.r2 && series.r2.B20.length > 0);
-  const [plotKey, setPlotKey] = useState<PlotKey>(hasR2 ? "B20" : "elongation");
-  const [csCentered, setCsCentered] = useState<boolean>(true);
-
-  const effectiveKey: PlotKey =
-    (plotKey === "B20" || plotKey === "r_sing") && !hasR2 ? "elongation" : plotKey;
-
-  const tabs: Array<{ key: PlotKey; label: string }> = [
-    { key: "elongation", label: "Elongation" },
-    { key: "bcuts", label: "|B|(phi)" },
-    { key: "sigma", label: "sigma" },
-    { key: "curvature_torsion", label: "kappa & tau" },
-    { key: "L_grad_B", label: "L_grad_B" },
-    ...(hasR2
-      ? [
-          { key: "B20" as PlotKey, label: "B20 (r2)" },
-          { key: "r_sing" as PlotKey, label: "r_sing (r2)" },
-        ]
-      : []),
-  ];
-
-  const phi = series.phi;
+function LinePlotCard({
+  title,
+  subtitle,
+  phi,
+  curves,
+  yUnit = "",
+  refLine = null,
+}: {
+  title: string;
+  subtitle?: string;
+  phi: Float64Array;
+  curves: CurveSpec[];
+  yUnit?: string;
+  refLine?: { value: number; label: string } | null;
+}) {
   const n = phi.length;
   const phiMax = n > 0 ? phi[n - 1] : 1;
-
-  type CurveSpec = { values: Float64Array; color: string; label: string; dash?: string };
-  let curves: CurveSpec[] = [];
-  let yUnit = "";
-  let refLine: { value: number; label: string } | null = null;
-
-  if (effectiveKey === "elongation") {
-    curves = [{ values: series.elongation, color: "#c5050c", label: "Elongation" }];
-  } else if (effectiveKey === "sigma") {
-    curves = [{ values: series.sigma, color: "#1d3e6a", label: "sigma(phi)" }];
-  } else if (effectiveKey === "L_grad_B") {
-    curves = [{ values: series.L_grad_B, color: "#1b6b3a", label: "L_grad_B" }];
-    yUnit = "m";
-  } else if (effectiveKey === "curvature_torsion") {
-    curves = [
-      { values: series.curvature, color: "#c5050c", label: "Curvature kappa" },
-      { values: series.torsion, color: "#1d3e6a", label: "Torsion tau", dash: "4 3" },
-    ];
-    yUnit = "1/m";
-  } else if (effectiveKey === "bcuts" && series.B0Profile && series.bSurfOut && series.bSurfIn) {
-    curves = [
-      { values: series.B0Profile, color: "#17191c", label: "Axis B0(phi)" },
-      { values: series.bSurfOut, color: "#c5050c", label: "Surface |B| (theta=0)", dash: "4 2" },
-      { values: series.bSurfIn, color: "#1d3e6a", label: "Surface |B| (theta=pi)", dash: "2 2" },
-    ];
-    yUnit = "T";
-  } else if (effectiveKey === "B20" && series.r2) {
-    curves = [{ values: series.r2.B20, color: "#c5050c", label: "B20(phi)" }];
-    refLine = { value: series.r2.B20_mean, label: `mean ${series.r2.B20_mean.toFixed(3)} T/m^2` };
-    yUnit = "T/m^2";
-  } else if (effectiveKey === "r_sing" && series.r2) {
-    curves = [{ values: series.r2.r_singularity_vs_varphi, color: "#1d3e6a", label: "r_sing(phi)" }];
-    if (activeRadius !== undefined) {
-      refLine = { value: activeRadius, label: `active r = ${activeRadius.toFixed(3)} m` };
-    }
-    yUnit = "m";
-  } else {
-    curves = [{ values: series.elongation, color: "#c5050c", label: "Elongation" }];
-  }
 
   let yMin = Number.POSITIVE_INFINITY;
   let yMax = Number.NEGATIVE_INFINITY;
@@ -140,19 +92,135 @@ export default function DiagnosticChart({
   yMin -= padY;
   yMax += padY;
 
-  const W = 440;
-  const H = 225;
+  const W = 420;
+  const H = 198;
   const pL = 52;
-  const pR = 14;
-  const pT = 14;
-  const pB = 30;
+  const pR = 12;
+  const pT = 12;
+  const pB = 28;
   const pw = W - pL - pR;
   const ph = H - pT - pB;
 
   const mapX = (x: number) => pL + (phiMax > 0 ? (x / phiMax) * pw : 0);
   const mapY = (y: number) => pT + ph - ((y - yMin) / (yMax - yMin)) * ph;
 
-  // Cross-section bounding box (equal aspect), centered on local axis (R-R0, Z-Z0) or lab (R, Z)
+  return (
+    <div className="plot-card">
+      <div className="plot-card-header">
+        <span className="plot-card-title">{title}</span>
+        {subtitle && <span className="plot-card-sub">{subtitle}</span>}
+      </div>
+
+      <svg
+        viewBox={`0 0 ${W} ${H}`}
+        style={{ width: "100%", height: "auto", display: "block", background: "#faf9f6", borderRadius: 3 }}
+        role="img"
+        aria-label={`Toroidal profile plot: ${title}`}
+      >
+        {[0, 0.25, 0.5, 0.75, 1].map((frac) => {
+          const yVal = yMin + frac * (yMax - yMin);
+          const yPos = mapY(yVal);
+          return (
+            <g key={frac}>
+              <line x1={pL} y1={yPos} x2={W - pR} y2={yPos} stroke="#e5e3dc" strokeWidth="1" />
+              <text
+                x={pL - 6}
+                y={yPos + 3}
+                textAnchor="end"
+                fontSize="9"
+                fontFamily="ui-monospace, monospace"
+                fill="#5a616d"
+              >
+                {Math.abs(yVal) >= 100 || (Math.abs(yVal) > 0 && Math.abs(yVal) < 0.01)
+                  ? yVal.toExponential(1)
+                  : yVal.toFixed(2)}
+              </text>
+            </g>
+          );
+        })}
+        <rect x={pL} y={pT} width={pw} height={ph} fill="none" stroke="#cfccc2" strokeWidth="1" />
+
+        {refLine && Number.isFinite(refLine.value) && (
+          <g>
+            <line
+              x1={pL}
+              y1={mapY(refLine.value)}
+              x2={W - pR}
+              y2={mapY(refLine.value)}
+              stroke="#5a616d"
+              strokeWidth="1.15"
+              strokeDasharray="4 3"
+            />
+            <text
+              x={W - pR - 4}
+              y={Math.max(pT + 10, mapY(refLine.value) - 4)}
+              textAnchor="end"
+              fontSize="8.5"
+              fontFamily="ui-monospace, monospace"
+              fill="#5a616d"
+            >
+              {refLine.label}
+            </text>
+          </g>
+        )}
+
+        {curves.map((c) => {
+          const pts: string[] = [];
+          for (let i = 0; i < Math.min(n, c.values.length); i++) {
+            const v = c.values[i];
+            if (!Number.isFinite(v)) continue;
+            pts.push(`${mapX(phi[i]).toFixed(1)},${mapY(v).toFixed(1)}`);
+          }
+          return (
+            <polyline
+              key={c.label}
+              fill="none"
+              stroke={c.color}
+              strokeWidth="1.8"
+              strokeDasharray={c.dash}
+              points={pts.join(" ")}
+            />
+          );
+        })}
+
+        <text
+          x={pL + pw * 0.5}
+          y={H - 6}
+          textAnchor="middle"
+          fontSize="9"
+          fontFamily="ui-monospace, monospace"
+          fill="#5a616d"
+        >
+          Toroidal angle phi [0, 2pi/nfp]{yUnit ? ` (${yUnit})` : ""}
+        </text>
+      </svg>
+
+      <div className="plot-legend">
+        {curves.map((c) => (
+          <span key={c.label} className="plot-legend-item">
+            <span
+              style={{
+                display: "inline-block",
+                width: 12,
+                height: 2.5,
+                background: c.color,
+              }}
+            />
+            {c.label}
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function PoloidalCrossSectionsCard({
+  crossSections,
+}: {
+  crossSections: CrossSectionSlice[];
+}) {
+  const [csCentered, setCsCentered] = useState<boolean>(true);
+
   let xMin = Number.POSITIVE_INFINITY;
   let xMax = Number.NEGATIVE_INFINITY;
   let zMin = Number.POSITIVE_INFINITY;
@@ -169,14 +237,15 @@ export default function DiagnosticChart({
       if (zx > zMax) zMax = zx;
     }
   }
+  if (!Number.isFinite(xMin) || !Number.isFinite(xMax)) {
+    xMin = -0.1;
+    xMax = 0.1;
+    zMin = -0.1;
+    zMax = 0.1;
+  }
   if (csCentered) {
-    const halfMax = Math.max(
-      1e-4,
-      Math.abs(xMin),
-      Math.abs(xMax),
-      Math.abs(zMin),
-      Math.abs(zMax)
-    ) * 1.18;
+    const halfMax =
+      Math.max(1e-4, Math.abs(xMin), Math.abs(xMax), Math.abs(zMin), Math.abs(zMax)) * 1.18;
     xMin = -halfMax;
     xMax = halfMax;
     zMin = -halfMax;
@@ -185,361 +254,280 @@ export default function DiagnosticChart({
   const spanRZ = Math.max(1e-4, xMax - xMin, zMax - zMin) * (csCentered ? 1.0 : 1.18);
   const rMid = 0.5 * (xMin + xMax);
   const zMid = 0.5 * (zMin + zMax);
-  const CSW = 300;
-  const CSH = 225;
-  const csPadT = 14;
-  const csPadB = 30;
+  const CSW = 360;
+  const CSH = 198;
+  const csPadT = 12;
+  const csPadB = 28;
   const csSize = CSH - csPadT - csPadB;
   const csLeft = (CSW - csSize) * 0.5;
   const csX = (r: number) => csLeft + ((r - (rMid - spanRZ * 0.5)) / spanRZ) * csSize;
   const csY = (z: number) => csPadT + csSize - ((z - (zMid - spanRZ * 0.5)) / spanRZ) * csSize;
 
   return (
-    <div
-      className="grid-2"
-      style={{
-        alignItems: "start",
-        paddingTop: "1.25rem",
-        borderTop: "1px solid var(--rule)",
-      }}
-    >
-      <div>
-        <div
-          style={{
-            display: "flex",
-            flexWrap: "wrap",
-            justifyContent: "space-between",
-            alignItems: "baseline",
-            gap: "0.45rem 0.75rem",
-            marginBottom: "0.55rem",
-          }}
-        >
-          <span style={{ fontFamily: "var(--display)", fontSize: "0.98rem", fontWeight: 500 }}>
-            Toroidal Profile (1 field period)
-          </span>
-        </div>
-
-        <div
-          role="tablist"
-          aria-label="Diagnostic profile quantity"
-          style={{
-            display: "flex",
-            flexWrap: "wrap",
-            gap: "0.35rem 0.85rem",
-            marginBottom: "0.55rem",
-            borderBottom: "1px solid var(--rule)",
-            paddingBottom: "0.35rem",
-          }}
-        >
-          {tabs.map((t) => {
-            const active = t.key === effectiveKey;
-            return (
-              <button
-                key={t.key}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => setPlotKey(t.key)}
-                style={{
-                  background: "none",
-                  border: "none",
-                  padding: "0.1rem 0 0.25rem",
-                  cursor: "pointer",
-                  fontFamily: "var(--sans)",
-                  fontSize: "0.78rem",
-                  color: active ? "var(--ink)" : "var(--ink-muted)",
-                  fontWeight: active ? 600 : 400,
-                  borderBottom: active ? "2px solid var(--accent)" : "2px solid transparent",
-                  marginBottom: "-0.38rem",
-                }}
-              >
-                {t.label}
-              </button>
-            );
-          })}
-        </div>
-
-        <svg
-          viewBox={`0 0 ${W} ${H}`}
-          style={{ width: "100%", height: "auto", display: "block", background: "#faf9f6" }}
-          role="img"
-          aria-label={`Toroidal profile plot of ${effectiveKey}`}
-        >
-          {[0, 0.25, 0.5, 0.75, 1].map((frac) => {
-            const yVal = yMin + frac * (yMax - yMin);
-            const yPos = mapY(yVal);
-            return (
-              <g key={frac}>
-                <line x1={pL} y1={yPos} x2={W - pR} y2={yPos} stroke="#e5e3dc" strokeWidth="1" />
-                <text
-                  x={pL - 6}
-                  y={yPos + 3}
-                  textAnchor="end"
-                  fontSize="9"
-                  fontFamily="ui-monospace, monospace"
-                  fill="#5a616d"
-                >
-                  {Math.abs(yVal) >= 100 || (Math.abs(yVal) > 0 && Math.abs(yVal) < 0.01)
-                    ? yVal.toExponential(1)
-                    : yVal.toFixed(2)}
-                </text>
-              </g>
-            );
-          })}
-          <rect x={pL} y={pT} width={pw} height={ph} fill="none" stroke="#cfccc2" strokeWidth="1" />
-
-          {refLine && Number.isFinite(refLine.value) && (
-            <g>
-              <line
-                x1={pL}
-                y1={mapY(refLine.value)}
-                x2={W - pR}
-                y2={mapY(refLine.value)}
-                stroke="#5a616d"
-                strokeWidth="1.1"
-                strokeDasharray="4 3"
-              />
-              <text
-                x={W - pR - 4}
-                y={Math.max(pT + 10, mapY(refLine.value) - 4)}
-                textAnchor="end"
-                fontSize="8.5"
-                fontFamily="ui-monospace, monospace"
-                fill="#5a616d"
-              >
-                {refLine.label}
-              </text>
-            </g>
-          )}
-
-          {curves.map((c) => {
-            const pts: string[] = [];
-            for (let i = 0; i < Math.min(n, c.values.length); i++) {
-              const v = c.values[i];
-              if (!Number.isFinite(v)) continue;
-              pts.push(`${mapX(phi[i]).toFixed(1)},${mapY(v).toFixed(1)}`);
-            }
-            return (
-              <polyline
-                key={c.label}
-                fill="none"
-                stroke={c.color}
-                strokeWidth="1.75"
-                strokeDasharray={c.dash}
-                points={pts.join(" ")}
-              />
-            );
-          })}
-
-          <text
-            x={pL + pw * 0.5}
-            y={H - 6}
-            textAnchor="middle"
-            fontSize="9.5"
-            fontFamily="ui-monospace, monospace"
-            fill="#5a616d"
+    <div className="plot-card">
+      <div className="plot-card-header">
+        <span className="plot-card-title">Poloidal Cross-Sections</span>
+        <div className="btn-row" role="group" aria-label="Cross-section frame">
+          <button
+            type="button"
+            className={`btn btn-xs ${csCentered ? "btn-active" : ""}`}
+            aria-pressed={csCentered}
+            onClick={() => setCsCentered(true)}
           >
-            Toroidal angle phi [0, 2pi/nfp]{yUnit ? ` (${yUnit})` : ""}
-          </text>
-        </svg>
-
-        <div
-          style={{
-            display: "flex",
-            flexWrap: "wrap",
-            gap: "0.9rem",
-            marginTop: "0.4rem",
-            fontSize: "0.76rem",
-            color: "var(--ink-muted)",
-          }}
-        >
-          {curves.map((c) => (
-            <span key={c.label} style={{ display: "inline-flex", alignItems: "center", gap: "0.3rem" }}>
-              <span
-                style={{
-                  display: "inline-block",
-                  width: 12,
-                  height: 2,
-                  background: c.color,
-                }}
-              />
-              {c.label}
-            </span>
-          ))}
+            Axis-Centered
+          </button>
+          <button
+            type="button"
+            className={`btn btn-xs ${!csCentered ? "btn-active" : ""}`}
+            aria-pressed={!csCentered}
+            onClick={() => setCsCentered(false)}
+          >
+            Lab (R, Z)
+          </button>
         </div>
       </div>
 
-      <div>
-        <div
-          style={{
-            display: "flex",
-            flexWrap: "wrap",
-            justifyContent: "space-between",
-            alignItems: "baseline",
-            gap: "0.5rem",
-            marginBottom: "0.55rem",
-          }}
+      <svg
+        viewBox={`0 0 ${CSW} ${CSH}`}
+        style={{ width: "100%", height: "auto", display: "block", background: "#faf9f6", borderRadius: 3 }}
+        role="img"
+        aria-label="Poloidal cross-section cuts at multiple toroidal angles"
+      >
+        <rect
+          x={csLeft}
+          y={csPadT}
+          width={csSize}
+          height={csSize}
+          fill="none"
+          stroke="#cfccc2"
+          strokeWidth="1"
+        />
+        {csCentered && (
+          <g>
+            <line
+              x1={csLeft}
+              y1={csY(0)}
+              x2={csLeft + csSize}
+              y2={csY(0)}
+              stroke="#e5e3dc"
+              strokeWidth="1"
+            />
+            <line
+              x1={csX(0)}
+              y1={csPadT}
+              x2={csX(0)}
+              y2={csPadT + csSize}
+              stroke="#e5e3dc"
+              strokeWidth="1"
+            />
+          </g>
+        )}
+        <text
+          x={csLeft - 5}
+          y={csPadT + 8}
+          textAnchor="end"
+          fontSize="8.5"
+          fontFamily="ui-monospace, monospace"
+          fill="#5a616d"
         >
-          <span style={{ fontFamily: "var(--display)", fontSize: "0.98rem", fontWeight: 500 }}>
-            Poloidal Cross-Sections
-          </span>
-        </div>
-
-        <div
-          style={{
-            display: "flex",
-            flexWrap: "wrap",
-            gap: "0.85rem",
-            marginBottom: "0.55rem",
-            borderBottom: "1px solid var(--rule)",
-            paddingBottom: "0.35rem",
-          }}
+          {(zMid + 0.5 * spanRZ).toFixed(2)}
+        </text>
+        <text
+          x={csLeft - 5}
+          y={csPadT + csSize}
+          textAnchor="end"
+          fontSize="8.5"
+          fontFamily="ui-monospace, monospace"
+          fill="#5a616d"
         >
-          <button
-            type="button"
-            onClick={() => setCsCentered(true)}
-            style={{
-              background: "none",
-              border: "none",
-              padding: "0.1rem 0 0.25rem",
-              cursor: "pointer",
-              fontFamily: "var(--sans)",
-              fontSize: "0.78rem",
-              color: csCentered ? "var(--ink)" : "var(--ink-muted)",
-              fontWeight: csCentered ? 600 : 400,
-              borderBottom: csCentered ? "2px solid var(--accent)" : "2px solid transparent",
-              marginBottom: "-0.38rem",
-            }}
-          >
-            Axis-Centered (R - R0, Z - Z0)
-          </button>
-          <button
-            type="button"
-            onClick={() => setCsCentered(false)}
-            style={{
-              background: "none",
-              border: "none",
-              padding: "0.1rem 0 0.25rem",
-              cursor: "pointer",
-              fontFamily: "var(--sans)",
-              fontSize: "0.78rem",
-              color: !csCentered ? "var(--ink)" : "var(--ink-muted)",
-              fontWeight: !csCentered ? 600 : 400,
-              borderBottom: !csCentered ? "2px solid var(--accent)" : "2px solid transparent",
-              marginBottom: "-0.38rem",
-            }}
-          >
-            Lab Frame (R, Z)
-          </button>
-        </div>
-
-        <svg
-          viewBox={`0 0 ${CSW} ${CSH}`}
-          style={{ width: "100%", height: "auto", display: "block", background: "#faf9f6" }}
-          role="img"
-          aria-label="Poloidal cross-section cuts at three toroidal angles"
-        >
-          <rect
-            x={csLeft}
-            y={csPadT}
-            width={csSize}
-            height={csSize}
-            fill="none"
-            stroke="#cfccc2"
-            strokeWidth="1"
-          />
-          {csCentered && (
-            <g>
-              <line
-                x1={csLeft}
-                y1={csY(0)}
-                x2={csLeft + csSize}
-                y2={csY(0)}
-                stroke="#e5e3dc"
-                strokeWidth="1"
-              />
-              <line
-                x1={csX(0)}
-                y1={csPadT}
-                x2={csX(0)}
-                y2={csPadT + csSize}
-                stroke="#e5e3dc"
-                strokeWidth="1"
-              />
+          {(zMid - 0.5 * spanRZ).toFixed(2)}
+        </text>
+        {crossSections.map((cs, idx) => {
+          const rOff = csCentered ? cs.R0 : 0;
+          const zOff = csCentered ? cs.Z0 : 0;
+          const pts: string[] = [];
+          for (let i = 0; i < cs.R.length; i++) {
+            pts.push(`${csX(cs.R[i] - rOff).toFixed(1)},${csY(cs.Z[i] - zOff).toFixed(1)}`);
+          }
+          const col = SLICE_COLORS[idx % SLICE_COLORS.length];
+          return (
+            <g key={cs.phiLabel}>
+              <polyline fill="none" stroke={col} strokeWidth="2.0" points={pts.join(" ")} />
+              <circle cx={csX(cs.R0 - rOff)} cy={csY(cs.Z0 - zOff)} r="2.5" fill={col} />
             </g>
-          )}
-          <text
-            x={csLeft - 5}
-            y={csPadT + 8}
-            textAnchor="end"
-            fontSize="8.5"
-            fontFamily="ui-monospace, monospace"
-            fill="#5a616d"
-          >
-            {(zMid + 0.5 * spanRZ).toFixed(2)}
-          </text>
-          <text
-            x={csLeft - 5}
-            y={csPadT + csSize}
-            textAnchor="end"
-            fontSize="8.5"
-            fontFamily="ui-monospace, monospace"
-            fill="#5a616d"
-          >
-            {(zMid - 0.5 * spanRZ).toFixed(2)}
-          </text>
-          {crossSections.map((cs, idx) => {
-            const rOff = csCentered ? cs.R0 : 0;
-            const zOff = csCentered ? cs.Z0 : 0;
-            const pts: string[] = [];
-            for (let i = 0; i < cs.R.length; i++) {
-              pts.push(`${csX(cs.R[i] - rOff).toFixed(1)},${csY(cs.Z[i] - zOff).toFixed(1)}`);
-            }
-            const col = SLICE_COLORS[idx % SLICE_COLORS.length];
-            return (
-              <g key={cs.phiLabel}>
-                <polyline fill="none" stroke={col} strokeWidth="1.9" points={pts.join(" ")} />
-                <circle cx={csX(cs.R0 - rOff)} cy={csY(cs.Z0 - zOff)} r="2.4" fill={col} />
-              </g>
-            );
-          })}
-          <text
-            x={CSW * 0.5}
-            y={CSH - 6}
-            textAnchor="middle"
-            fontSize="9.5"
-            fontFamily="ui-monospace, monospace"
-            fill="#5a616d"
-          >
-            {csCentered ? "dR [m] vs dZ [m] (equal aspect)" : "R [m] vs Z [m] (equal aspect)"}
-          </text>
-        </svg>
-
-        <div
-          style={{
-            display: "flex",
-            flexWrap: "wrap",
-            gap: "0.85rem",
-            marginTop: "0.4rem",
-            fontSize: "0.76rem",
-            color: "var(--ink-muted)",
-          }}
+          );
+        })}
+        <text
+          x={CSW * 0.5}
+          y={CSH - 6}
+          textAnchor="middle"
+          fontSize="9"
+          fontFamily="ui-monospace, monospace"
+          fill="#5a616d"
         >
-          {crossSections.map((cs, idx) => (
-            <span key={cs.phiLabel} style={{ display: "inline-flex", alignItems: "center", gap: "0.3rem" }}>
-              <span
-                style={{
-                  display: "inline-block",
-                  width: 10,
-                  height: 2,
-                  background: SLICE_COLORS[idx % SLICE_COLORS.length],
-                }}
-              />
-              <span className="mono">{cs.phiLabel}</span>
-            </span>
-          ))}
-        </div>
+          {csCentered ? "dR [m] vs dZ [m] (equal aspect)" : "R [m] vs Z [m] (equal aspect)"}
+        </text>
+      </svg>
+
+      <div className="plot-legend">
+        {crossSections.map((cs, idx) => (
+          <span key={cs.phiLabel} className="plot-legend-item">
+            <span
+              style={{
+                display: "inline-block",
+                width: 10,
+                height: 2.5,
+                background: SLICE_COLORS[idx % SLICE_COLORS.length],
+              }}
+            />
+            <span className="mono">{cs.phiLabel}</span>
+          </span>
+        ))}
       </div>
     </div>
+  );
+}
+
+export default function DiagnosticChart({
+  series,
+  crossSections,
+  activeRadius,
+  boozer,
+}: DiagnosticChartProps) {
+  const hasR2 = Boolean(series.r2 && series.r2.B20.length > 0);
+  const hasBCuts = Boolean(series.B0Profile && series.bSurfOut && series.bSurfIn);
+
+  return (
+    <section
+      aria-label="Stellarator diagnostic multi-plot grid"
+      style={{ paddingTop: "1.15rem", borderTop: "1px solid var(--rule)" }}
+    >
+      <div
+        style={{
+          display: "flex",
+          flexWrap: "wrap",
+          justifyContent: "space-between",
+          alignItems: "baseline",
+          gap: "0.4rem 0.75rem",
+          marginBottom: "0.85rem",
+        }}
+      >
+        <h2 style={{ margin: 0, fontSize: "1.08rem", fontWeight: 600 }}>
+          Physics Diagnostics Overview (1 Field Period)
+        </h2>
+        <span style={{ fontSize: "0.8rem", color: "var(--ink-muted)" }}>
+          All key cross-sections, field profiles, and geometric diagnostics shown side by side
+        </span>
+      </div>
+
+      <div className="multiplot-grid">
+        <PoloidalCrossSectionsCard crossSections={crossSections} />
+
+        {boozer && boozer.heatmap ? (
+          <div className="plot-card">
+            <div className="plot-card-header">
+              <span className="plot-card-title">Boozer |B| Contours</span>
+              <span className="plot-card-sub">Confinement symmetry map</span>
+            </div>
+            <BoozerContourCanvas
+              heatmap={boozer.heatmap}
+              nfp={boozer.nfp}
+              iota={boozer.iota}
+              height={186}
+              caption={boozer.caption}
+            />
+          </div>
+        ) : hasBCuts && series.B0Profile && series.bSurfOut && series.bSurfIn ? (
+          <LinePlotCard
+            title="Magnetic Field Strength |B|(phi)"
+            subtitle="Axis & surface cuts"
+            phi={series.phi}
+            yUnit="T"
+            curves={[
+              { values: series.B0Profile, color: "#17191c", label: "Axis B0(phi)" },
+              { values: series.bSurfOut, color: "#c5050c", label: "Outboard (theta=0)", dash: "4 2" },
+              { values: series.bSurfIn, color: "#1d3e6a", label: "Inboard (theta=pi)", dash: "2 2" },
+            ]}
+          />
+        ) : null}
+
+        {boozer && boozer.heatmap && hasBCuts && series.B0Profile && series.bSurfOut && series.bSurfIn && (
+          <LinePlotCard
+            title="Magnetic Field Strength |B|(phi)"
+            subtitle="Axis & surface cuts"
+            phi={series.phi}
+            yUnit="T"
+            curves={[
+              { values: series.B0Profile, color: "#17191c", label: "Axis B0(phi)" },
+              { values: series.bSurfOut, color: "#c5050c", label: "Outboard (theta=0)", dash: "4 2" },
+              { values: series.bSurfIn, color: "#1d3e6a", label: "Inboard (theta=pi)", dash: "2 2" },
+            ]}
+          />
+        )}
+
+        <LinePlotCard
+          title="Flux-Surface Elongation"
+          subtitle="Cross-section shaping"
+          phi={series.phi}
+          curves={[{ values: series.elongation, color: "#c5050c", label: "Elongation" }]}
+        />
+
+        <LinePlotCard
+          title="Axis Curvature & Torsion"
+          subtitle="Magnetic axis geometry"
+          phi={series.phi}
+          yUnit="1/m"
+          curves={[
+            { values: series.curvature, color: "#c5050c", label: "Curvature kappa" },
+            { values: series.torsion, color: "#1d3e6a", label: "Torsion tau", dash: "4 3" },
+          ]}
+        />
+
+        <LinePlotCard
+          title="Field-Gradient Scale L_grad_B"
+          subtitle="Coil complexity indicator"
+          phi={series.phi}
+          yUnit="m"
+          curves={[{ values: series.L_grad_B, color: "#1b6b3a", label: "L_grad_B (m)" }]}
+        />
+
+        <LinePlotCard
+          title="Shaping Twist sigma(phi)"
+          subtitle="Flux-surface rotation"
+          phi={series.phi}
+          curves={[{ values: series.sigma, color: "#1d3e6a", label: "sigma(phi)" }]}
+        />
+
+        {hasR2 && series.r2 && (
+          <>
+            <LinePlotCard
+              title="2nd-Order Field Uniformity B20(phi)"
+              subtitle={`variation ${series.r2.B20_variation.toFixed(4)} T/m^2`}
+              phi={series.phi}
+              yUnit="T/m^2"
+              curves={[{ values: series.r2.B20, color: "#c5050c", label: "B20(phi)" }]}
+              refLine={{
+                value: series.r2.B20_mean,
+                label: `mean ${series.r2.B20_mean.toFixed(3)} T/m^2`,
+              }}
+            />
+            <LinePlotCard
+              title="Singularity Radius r_sing(phi)"
+              subtitle={`min ${series.r2.r_singularity.toFixed(4)} m`}
+              phi={series.phi}
+              yUnit="m"
+              curves={[
+                { values: series.r2.r_singularity_vs_varphi, color: "#1d3e6a", label: "r_sing(phi)" },
+              ]}
+              refLine={
+                activeRadius !== undefined
+                  ? { value: activeRadius, label: `active r = ${activeRadius.toFixed(3)} m` }
+                  : null
+              }
+            />
+          </>
+        )}
+      </div>
+    </section>
   );
 }

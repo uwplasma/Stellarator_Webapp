@@ -388,7 +388,7 @@ export default function CatalogExplorer({ baseUrl }: CatalogExplorerProps) {
           aria-pressed={activeTab === "xgstels"}
           onClick={() => setActiveTab("xgstels")}
         >
-          XGStels Near-Axis Catalog (245,028)
+          Near-Axis QS Survey (245,028)
         </button>
         <button
           type="button"
@@ -755,7 +755,7 @@ export default function CatalogExplorer({ baseUrl }: CatalogExplorerProps) {
               <section className="card">
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.5rem", marginBottom: "0.65rem" }}>
                   <div>
-                    <strong>Quick Inspect: XGStels #{selectedId}</strong>
+                    <strong>Quick Inspect: Configuration #{selectedId}</strong>
                     {selectedFullRow && (
                       <span className="mono" style={{ marginLeft: "0.6rem", fontSize: "0.82rem", color: "var(--ink-muted)" }}>
                         nfp={selectedFullRow.nfp} / iota={selectedFullRow.iota.toFixed(4)} / stored r_sing={selectedFullRow.r_singularity.toFixed(4)} m
@@ -782,7 +782,7 @@ export default function CatalogExplorer({ baseUrl }: CatalogExplorerProps) {
                           className="btn btn-sm"
                           onClick={() =>
                             triggerTextDownload(
-                              `nearax_xgstels_${selectedFullRow.id}.py`,
+                              `nearax_config_${selectedFullRow.id}.py`,
                               buildNearaxPythonScript(selectedFullRow),
                               "text/x-python"
                             )
@@ -795,7 +795,7 @@ export default function CatalogExplorer({ baseUrl }: CatalogExplorerProps) {
                           className="btn btn-sm"
                           onClick={() =>
                             triggerTextDownload(
-                              `xgstels_${selectedFullRow.id}.json`,
+                              `uwplasma_config_${selectedFullRow.id}.json`,
                               rowToJson(selectedFullRow),
                               "application/json"
                             )
@@ -816,7 +816,7 @@ export default function CatalogExplorer({ baseUrl }: CatalogExplorerProps) {
                   <FluxSurface3D
                     mesh={quickMesh}
                     height={300}
-                    title={`XGStels #${selectedId} (1st-order flux surface)`}
+                    title={`Configuration #${selectedId} (1st-order flux surface)`}
                   />
                 )}
               </section>
@@ -831,7 +831,7 @@ export default function CatalogExplorer({ baseUrl }: CatalogExplorerProps) {
                     <button
                       type="button"
                       className="btn btn-sm"
-                      onClick={() => triggerTextDownload("xgstels_compare.csv", rowsToCsv(pinnedRows), "text/csv")}
+                      onClick={() => triggerTextDownload("uwplasma_compare.csv", rowsToCsv(pinnedRows), "text/csv")}
                     >
                       Export Pinned CSV
                     </button>
@@ -916,7 +916,7 @@ export default function CatalogExplorer({ baseUrl }: CatalogExplorerProps) {
                     className="btn btn-sm"
                     disabled={pageRows.length === 0}
                     onClick={() =>
-                      triggerTextDownload(`xgstels_page_${page + 1}.csv`, rowsToCsv(pageRows), "text/csv")
+                      triggerTextDownload(`uwplasma_database_page_${page + 1}.csv`, rowsToCsv(pageRows), "text/csv")
                     }
                   >
                     Export Page CSV
