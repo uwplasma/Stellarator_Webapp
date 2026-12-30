@@ -1251,19 +1251,18 @@ export function solveFieldJetCoils(input: FieldJetCoilInput): FieldJetCoilResult
     );
   }
   const hasQualityWarning = warnings.length > 0;
-  if (!lbfgsConverged && hasQualityWarning) {
-    if (itersDone >= maxIter) {
-      warnings.push(
-        `L-BFGS reached the ${maxIter}-iteration cap before full stationarity. Refine further in ESSOS if tighter tolerances are required.`
-      );
-    } else if (staleCount >= 25) {
-      warnings.push(
-        `L-BFGS stalled at iteration ${itersDone} before full stationarity. Refine further in ESSOS if tighter tolerances are required.`
-      );
+  if (!lbfgsConverged) {
+    const stopMsg =
+      itersDone >= maxIter
+        ? `L-BFGS reached the ${maxIter}-iteration cap before full stationarity. Refine further in ESSOS if tighter tolerances are required.`
+        : staleCount >= 25
+          ? `L-BFGS stalled at iteration ${itersDone} before full stationarity. Refine further in ESSOS if tighter tolerances are required.`
+          : `L-BFGS line search stopped at iteration ${itersDone} before full stationarity. Refine further in ESSOS if tighter tolerances are required.`;
+    if (hasQualityWarning) {
+      warnings.push(stopMsg);
     } else {
-      warnings.push(
-        `L-BFGS line search stopped at iteration ${itersDone} before full stationarity. Refine further in ESSOS if tighter tolerances are required.`
-      );
+      // Quality and clearance targets hold, so keep warnings clean while surfacing optimizer nonconvergence transparently
+      physicsNotes.push(stopMsg);
     }
   }
   const converged = lbfgsConverged && warnings.length === 0;

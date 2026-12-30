@@ -1314,7 +1314,8 @@ export default function CoilSolverStudio({ baseUrl }: CoilSolverStudioProps) {
 
           {!solveErrorMsg && physicsNotes.length > 0 && (
             <div className="info-banner" role="status">
-              <strong>Vacuum external coil note:</strong> {physicsNotes.join(" ")}
+              <strong>{!vacCheck.ok ? "Vacuum external coil note:" : "Solver note:"}</strong>{" "}
+              {physicsNotes.join(" ")}
             </div>
           )}
 

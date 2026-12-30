@@ -581,8 +581,7 @@ class TestLivePythonExports(unittest.TestCase):
         self.assertIn('INITIAL_COILS_JSON = Path("essos_coils_precise-qa.json")', script_src)
         self.assertIn('OUTPUT_COILS_JSON = Path("essos_coils_precise-qa_refined.json")', script_src)
         self.assertNotIn('opt_coils.to_json("essos_coils_precise-qa.json")', script_src)
-        self.assertIn("if (not bool(res.success)) and (not (final_loss < init_loss)):", script_src)
-        self.assertIn("stopped at the evaluation budget", script_src)
+        self.assertIn("def verify_optimization_result(", script_src)
         self.assertEqual(script_src.count("\nimport math\n"), 1)
 
         fn_start = script_src.index("def validate_loaded_coils(")
@@ -613,6 +612,106 @@ class TestLivePythonExports(unittest.TestCase):
 
         # Original input file remains untouched
         self.assertEqual(coils_path.read_bytes(), orig_bytes)
+
+    def test_both_essos_scripts_enforce_strict_optimization_save_guards(self) -> None:
+        """Planted tests (a, b, c) executed directly against verify_optimization_result
+        extracted from BOTH buildNearaxEssosFieldJetScript and buildEssosVmexCoilScript.
+        """
+        import math
+        import types
+        import numpy as np
+
+        cases = [
+            (
+                "essos_fieldjet_qa.py",
+                "t0 = perf_counter()",
+                lambda fn, res, init_val: fn(res, init_val, 250, Path("out.json"), Path("in.json")),
+            ),
+            (
+                "refine_essos_qa.py",
+                'OUTPUT_COILS_JSON = Path("essos_refined_',
+                lambda fn, res, init_val: fn(res, init_val, 250, Path("out.json")),
+            ),
+        ]
+
+        x_ok = np.array([1.0, 2.0, 3.0], dtype=float)
+        for script_name, end_marker, invoke in cases:
+            src = (self.tmp_dir / script_name).read_text(encoding="utf-8")
+            start_idx = src.index("def verify_optimization_result(")
+            end_idx = src.index(end_marker)
+            ns: dict = {"math": math, "np": np, "Path": Path}
+            exec(src[start_idx:end_idx], ns)
+            guard = ns["verify_optimization_result"]
+
+            # (a) Abnormal stop improved (status=2, ABNORMAL_TERMINATION_IN_LNSRCH, nfev=12, 2.0 -> 1.0) -> REFUSED
+            res_abnormal = types.SimpleNamespace(
+                x=x_ok,
+                fun=1.0,
+                success=False,
+                status=2,
+                nfev=12,
+                message="ABNORMAL_TERMINATION_IN_LNSRCH",
+            )
+            with self.assertRaises(RuntimeError, msg=f"{script_name}: abnormal stop must be refused"):
+                invoke(guard, res_abnormal, 2.0)
+
+            # Low-nfev status=1 stop -> REFUSED
+            res_low_nfev = types.SimpleNamespace(
+                x=x_ok,
+                fun=1.0,
+                success=False,
+                status=1,
+                nfev=20,
+                message="STOP: TOTAL NO. OF F,G EVALUATIONS EXCEEDS LIMIT",
+            )
+            with self.assertRaises(RuntimeError, msg=f"{script_name}: low-nfev stop must be refused"):
+                invoke(guard, res_low_nfev, 2.0)
+
+            # (b) Real maxfun budget stop improved (status=1, nfev=250, 2.0 -> 1.0) -> ACCEPTED
+            res_budget = types.SimpleNamespace(
+                x=x_ok,
+                fun=1.0,
+                success=False,
+                status=1,
+                nfev=250,
+                message="STOP: TOTAL NO. OF F,G EVALUATIONS EXCEEDS LIMIT",
+            )
+            got = invoke(guard, res_budget, 2.0)
+            np.testing.assert_allclose(got, x_ok)
+
+            # (c) Unchanged success=True (2.0 -> 2.0) -> REFUSED
+            res_unchanged = types.SimpleNamespace(
+                x=x_ok,
+                fun=2.0,
+                success=True,
+                status=0,
+                nfev=5,
+                message="CONVERGENCE: NORM_OF_PROJECTED_GRADIENT_<=_PGTOL",
+            )
+            with self.assertRaises(RuntimeError, msg=f"{script_name}: unchanged objective must be refused"):
+                invoke(guard, res_unchanged, 2.0)
+
+            # Clean convergence with strict improvement -> ACCEPTED
+            res_clean = types.SimpleNamespace(
+                x=x_ok,
+                fun=0.5,
+                success=True,
+                status=0,
+                nfev=42,
+                message="CONVERGENCE: REL_REDUCTION_OF_F_<=_FACTR*EPSMCH",
+            )
+            got_clean = invoke(guard, res_clean, 2.0)
+            np.testing.assert_allclose(got_clean, x_ok)
+
+            # Non-finite initial/final/x -> REFUSED
+            with self.assertRaises(RuntimeError):
+                invoke(guard, res_clean, float("nan"))
+            with self.assertRaises(RuntimeError):
+                invoke(
+                    guard,
+                    types.SimpleNamespace(x=np.array([1.0, float("nan")]), fun=0.5, success=True, status=0, nfev=10, message="ok"),
+                    2.0,
+                )
 
 
 if __name__ == "__main__":

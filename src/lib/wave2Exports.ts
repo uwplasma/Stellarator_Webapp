@@ -653,28 +653,57 @@ def loss(flat_dofs):
     return err_B + 0.35 * err_gradB + 0.5 * pen_curv + 1.0 * pen_len + 100.0 * pen_sep
 
 
+def verify_optimization_result(
+    res,
+    init_loss: float,
+    max_evaluations: int,
+    output_path: Path,
+    input_path: Path,
+) -> np.ndarray:
+    """Verify finiteness, strict loss improvement, and clean convergence or true evaluation-budget exhaustion."""
+    x_opt = np.asarray(res.x, dtype=float)
+    final_loss = float(res.fun)
+    if (not math.isfinite(init_loss)) or (not math.isfinite(final_loss)) or (not bool(np.all(np.isfinite(x_opt)))):
+        raise RuntimeError(
+            f"Coil optimization produced non-finite values (init={init_loss}, final={final_loss}, "
+            f"message={res.message!r}); refusing to write {output_path} and preserving {input_path}."
+        )
+    if not (final_loss < init_loss):
+        raise RuntimeError(
+            f"Coil optimization did not strictly improve loss ({init_loss:.3e} -> {final_loss:.3e}, "
+            f"success={bool(res.success)}, message={res.message!r}); refusing to write {output_path} and preserving {input_path}."
+        )
+    if not bool(res.success):
+        msg_upper = str(res.message).upper()
+        status_code = getattr(res, "status", None)
+        nfev = int(getattr(res, "nfev", 0))
+        is_eval_budget_stop = (
+            status_code == 1
+            and nfev >= max_evaluations
+            and (
+                "TOTAL NO. OF F,G EVALUATIONS EXCEEDS LIMIT" in msg_upper
+                or ("EVALUATION" in msg_upper and "LIMIT" in msg_upper)
+            )
+        )
+        if not is_eval_budget_stop:
+            raise RuntimeError(
+                f"Coil optimization terminated abnormally (status={status_code}, nfev={nfev}, "
+                f"message={res.message!r}); refusing to write {output_path} and preserving {input_path}."
+            )
+        print(
+            f"Note: L-BFGS-B stopped at the {max_evaluations}-evaluation budget ({res.message}) "
+            f"before full gradient tolerance, with strict improvement {init_loss:.3e} -> {final_loss:.3e}; "
+            "saving finite refined coils."
+        )
+    return x_opt
+
+
 t0 = perf_counter()
 init_loss = float(loss(init_coils.dofs))
 val_and_grad = jax.jit(jax.value_and_grad(loss))
 res = minimize(val_and_grad, np.asarray(init_coils.dofs), jac=True, method="L-BFGS-B", options={"maxfun": MAX_EVALUATIONS})
-x_opt = np.asarray(res.x, dtype=float)
-final_loss = float(res.fun)
-print(f"Finished in {perf_counter() - t0:.2f} s ({res.nfev} evals, converged={bool(res.success)}: {res.message}), loss {init_loss:.3e} -> {final_loss:.3e}")
-if (not math.isfinite(final_loss)) or (not bool(np.all(np.isfinite(x_opt)))):
-    raise RuntimeError(
-        f"Coil optimization produced non-finite values (loss={final_loss}, message={res.message!r}); "
-        f"refusing to write {OUTPUT_COILS_JSON} and preserving {INITIAL_COILS_JSON}."
-    )
-if (not bool(res.success)) and (not (final_loss < init_loss)):
-    raise RuntimeError(
-        f"Coil optimization did not converge and did not improve loss ({init_loss:.3e} -> {final_loss:.3e}, "
-        f"message={res.message!r}); refusing to write {OUTPUT_COILS_JSON} and preserving {INITIAL_COILS_JSON}."
-    )
-if not bool(res.success):
-    print(
-        f"Note: L-BFGS-B stopped at the evaluation budget ({res.message}) before full gradient tolerance, "
-        f"but loss improved {init_loss:.3e} -> {final_loss:.3e}; saving finite refined coils."
-    )
+print(f"Finished in {perf_counter() - t0:.2f} s ({res.nfev} evals, converged={bool(res.success)}: {res.message}), loss {init_loss:.3e} -> {float(res.fun):.3e}")
+x_opt = verify_optimization_result(res, init_loss, MAX_EVALUATIONS, OUTPUT_COILS_JSON, INITIAL_COILS_JSON)
 opt_coils = init_coils.with_dofs(x_opt)
 validate_loaded_coils(opt_coils, NFP, N_COILS, FOURIER_ORDER)
 print(f"Min coil-coil separation: {float(coil_separation(opt_coils)):.3f} m")
@@ -791,26 +820,55 @@ def objective(flat_dofs):
     return bn + 2.0 * length_pen
 
 
+def verify_optimization_result(
+    res,
+    init_obj: float,
+    max_evaluations: int,
+    output_path: Path,
+) -> np.ndarray:
+    """Verify finiteness, strict objective improvement, and clean convergence or true evaluation-budget exhaustion."""
+    x_opt = np.asarray(res.x, dtype=float)
+    final_obj = float(res.fun)
+    if (not math.isfinite(init_obj)) or (not math.isfinite(final_obj)) or (not bool(np.all(np.isfinite(x_opt)))):
+        raise RuntimeError(
+            f"ESSOS coil refinement produced non-finite values (init={init_obj}, final={final_obj}, "
+            f"message={res.message!r}); refusing to write {output_path}."
+        )
+    if not (final_obj < init_obj):
+        raise RuntimeError(
+            f"ESSOS coil refinement did not strictly improve objective ({init_obj:.3e} -> {final_obj:.3e}, "
+            f"success={bool(res.success)}, message={res.message!r}); refusing to write {output_path}."
+        )
+    if not bool(res.success):
+        msg_upper = str(res.message).upper()
+        status_code = getattr(res, "status", None)
+        nfev = int(getattr(res, "nfev", 0))
+        is_eval_budget_stop = (
+            status_code == 1
+            and nfev >= max_evaluations
+            and (
+                "TOTAL NO. OF F,G EVALUATIONS EXCEEDS LIMIT" in msg_upper
+                or ("EVALUATION" in msg_upper and "LIMIT" in msg_upper)
+            )
+        )
+        if not is_eval_budget_stop:
+            raise RuntimeError(
+                f"ESSOS coil refinement terminated abnormally (status={status_code}, nfev={nfev}, "
+                f"message={res.message!r}); refusing to write {output_path}."
+            )
+        print(
+            f"Note: L-BFGS-B stopped at the {max_evaluations}-evaluation budget ({res.message}) "
+            f"before full gradient tolerance, with strict improvement {init_obj:.3e} -> {final_obj:.3e}; "
+            "saving finite refined coils."
+        )
+    return x_opt
+
+
+OUTPUT_COILS_JSON = Path("essos_refined_${safeSlug}.json")
 init_obj = float(objective(coils.dofs))
 val_and_grad = jax.jit(jax.value_and_grad(objective))
 res = minimize(val_and_grad, np.asarray(coils.dofs), jac=True, method="L-BFGS-B", options={"maxfun": MAX_EVALUATIONS})
-x_opt = np.asarray(res.x, dtype=float)
-final_obj = float(res.fun)
-if (not math.isfinite(final_obj)) or (not bool(np.all(np.isfinite(x_opt)))):
-    raise RuntimeError(
-        f"ESSOS coil refinement produced non-finite values (obj={final_obj}, message={res.message!r}); "
-        "refusing to write essos_refined_${safeSlug}.json."
-    )
-if (not bool(res.success)) and (not (final_obj < init_obj)):
-    raise RuntimeError(
-        f"ESSOS coil refinement did not converge and did not improve objective ({init_obj:.3e} -> {final_obj:.3e}, "
-        f"message={res.message!r}); refusing to write essos_refined_${safeSlug}.json."
-    )
-if not bool(res.success):
-    print(
-        f"Note: L-BFGS-B stopped at the evaluation budget ({res.message}) before full gradient tolerance, "
-        f"but objective improved {init_obj:.3e} -> {final_obj:.3e}; saving finite refined coils."
-    )
+x_opt = verify_optimization_result(res, init_obj, MAX_EVALUATIONS, OUTPUT_COILS_JSON)
 refined = coils.with_dofs(x_opt)
 final_bn = float(jnp.mean(jnp.abs(BdotN_over_B(surface, BiotSavart(refined)))))
 if (
@@ -818,11 +876,11 @@ if (
     or not bool(np.all(np.isfinite(np.asarray(refined.gamma, dtype=float))))
     or not bool(np.all(np.isfinite(np.asarray(refined.currents, dtype=float))))
 ):
-    raise RuntimeError("Refined coils produced non-finite geometry or B.n/|B|; refusing to write output JSON.")
+    raise RuntimeError(f"Refined coils produced non-finite geometry or B.n/|B|; refusing to write {OUTPUT_COILS_JSON}.")
 print(f"Refined ESSOS <|B.n|>/<|B|>: {100 * final_bn:.3f}% (evaluations: {res.nfev}, converged={bool(res.success)}: {res.message})")
 
-refined.to_json("essos_refined_${safeSlug}.json")
-print("Saved refined coils to essos_refined_${safeSlug}.json")
+refined.to_json(str(OUTPUT_COILS_JSON))
+print("Saved refined coils to", OUTPUT_COILS_JSON)
 `;
 }
 

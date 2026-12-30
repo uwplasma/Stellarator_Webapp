@@ -70,17 +70,15 @@ export function validateVmecBoundary(
       reason: "VMEC boundary is missing a finite nonnegative rel_reconstruction_error.",
     };
   }
-  if (boundary.max_R_error !== undefined) {
-    if (typeof boundary.max_R_error !== "number" || !Number.isFinite(boundary.max_R_error) || boundary.max_R_error < 0) {
-      return { ok: false, reason: "VMEC boundary has an invalid max_R_error." };
-    }
+  const maxRErr = boundary.max_R_error;
+  const maxZErr = boundary.max_Z_error;
+  if (typeof maxRErr !== "number" || !Number.isFinite(maxRErr) || maxRErr < 0) {
+    return { ok: false, reason: "VMEC boundary is missing a finite nonnegative max_R_error." };
   }
-  if (boundary.max_Z_error !== undefined) {
-    if (typeof boundary.max_Z_error !== "number" || !Number.isFinite(boundary.max_Z_error) || boundary.max_Z_error < 0) {
-      return { ok: false, reason: "VMEC boundary has an invalid max_Z_error." };
-    }
+  if (typeof maxZErr !== "number" || !Number.isFinite(maxZErr) || maxZErr < 0) {
+    return { ok: false, reason: "VMEC boundary is missing a finite nonnegative max_Z_error." };
   }
-  const maxAxisErr = Math.max(boundary.max_R_error ?? 0, boundary.max_Z_error ?? 0);
+  const maxAxisErr = Math.max(maxRErr, maxZErr);
   if (maxErr < maxAxisErr - 1e-9) {
     return {
       ok: false,

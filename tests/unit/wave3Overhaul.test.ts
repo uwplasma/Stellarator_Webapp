@@ -143,7 +143,7 @@ describe("Wave 3 overhaul: coil eligibility, finite I2/p2 REGCOIL & filaments, g
     });
     expect(qh5Fj.status).toBe("ok");
     expect(qh5Fj.excludedPlasmaPressure).toBe(true);
-    expect(qh5Fj.physicsNotes.length).toBe(1);
+    expect(qh5Fj.physicsNotes.some((n) => n.includes("finite-pressure"))).toBe(true);
     expect(Number.isFinite(qh5Fj.finalBRelError)).toBe(true);
   });
 
@@ -342,6 +342,12 @@ describe("Wave 3 overhaul: coil eligibility, finite I2/p2 REGCOIL & filaments, g
       ).ok
     ).toBe(false);
     expect(validateVmecBoundary(underReportedRecon, 0.02).ok).toBe(false);
+
+    // Missing max_R_error / max_Z_error MUST also fail shared validateVmecBoundary
+    const missingRZ = { ...qa.vmec_boundary };
+    delete missingRZ.max_R_error;
+    delete missingRZ.max_Z_error;
+    expect(validateVmecBoundary(missingRZ, 0.02).ok).toBe(false);
 
     // Valid handoff with minR0 and minLGradB passes cleanly
     const withMinR0 = parseValidatedBuilderHandoff(
@@ -607,7 +613,9 @@ describe("Wave 3 overhaul: coil eligibility, finite I2/p2 REGCOIL & filaments, g
     expect(script).toContain('INITIAL_COILS_JSON = Path("essos_coils_r2-section-5-3-beta.json")');
     expect(script).toContain('OUTPUT_COILS_JSON = Path("essos_coils_r2-section-5-3-beta_refined.json")');
     expect(script).toContain("validate_loaded_coils(init_coils, NFP, N_COILS, FOURIER_ORDER)");
-    expect(script).toContain("if (not bool(res.success)) and (not (final_loss < init_loss)):");
+    expect(script).toContain("def verify_optimization_result(");
+    expect(script).toContain("if not (final_loss < init_loss):");
+    expect(script).toContain("TOTAL NO. OF F,G EVALUATIONS EXCEEDS LIMIT");
     expect(script).toContain("Browser Near-Axis Filament L-BFGS result:");
     expect(script).not.toContain('opt_coils.to_json("essos_coils_r2-section-5-3-beta.json")');
     expect((script.match(/^import math$/gm) ?? []).length).toBe(1);
@@ -928,6 +936,13 @@ describe("Wave 3 overhaul: coil eligibility, finite I2/p2 REGCOIL & filaments, g
       expect(res.minCoilCoilDistance).toBeGreaterThan(0.05);
       if (chk.expectZeroWarnings) {
         expect(res.warnings, `${chk.slug} unexpected warnings: ${res.warnings.join("; ")}`).toEqual([]);
+        if (!res.converged) {
+          // Non-converged L-BFGS stop must still be surfaced transparently in physicsNotes
+          expect(
+            res.physicsNotes.some((n) => n.startsWith("L-BFGS ")),
+            `${chk.slug} non-converged L-BFGS must appear in physicsNotes`
+          ).toBe(true);
+        }
       }
     }
   });
