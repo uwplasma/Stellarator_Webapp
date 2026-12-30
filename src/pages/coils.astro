@@ -3,17 +3,29 @@ import BaseLayout from "../layouts/BaseLayout.astro";
 import CoilSolverStudio from "../islands/CoilSolverStudio";
 
 const baseUrl = import.meta.env.BASE_URL;
+const base = baseUrl.endsWith("/") ? baseUrl : `${baseUrl}/`;
+const siteOrigin = Astro.site?.origin ?? "https://uwplasma.github.io";
+
+const appSchema = {
+  "@type": "SoftwareApplication",
+  name: "UWPlasma Modular Coil Studio",
+  applicationCategory: "ScienceApplication",
+  operatingSystem: "Web Browser",
+  url: new URL(`${base}coils/`, siteOrigin).href,
+  offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+};
 ---
 
 <BaseLayout
   title="Modular Coil Studio"
-  description="Client-side vacuum near-axis on-axis field-jet filament coil optimizer (L-BFGS) and winding-surface current-potential (REGCOIL) modular coil studio with Biot-Savart verification and coils.* + NEARAX/ESSOS export."
+  description="Design smooth modular stellarator coils directly in your browser using Near-Axis Filament Coils or Winding-Surface Coils (REGCOIL), with Biot-Savart verification and ESSOS JSON, Python, and MAKEGRID exports."
+  structuredData={appSchema}
 >
   <header class="page-header">
-    <p class="page-kicker">Vacuum On-Axis Field-Jet &amp; Winding-Surface Coils</p>
-    <h1 class="page-title">Live Plasma-Coil Studio</h1>
+    <p class="page-kicker">Near-Axis Filament &amp; Winding-Surface (REGCOIL) Coils</p>
+    <h1 class="page-title">Modular Coil Studio</h1>
     <p class="page-lead">
-      Optimize modular Fourier filament coils directly against the vacuum near-axis on-axis magnetic field and gradient (B_0, grad B_0, for zero-current, zero-pressure vacuum configurations with I2 = 0 and p2 = 0) with curvature and clearance regularization, or compute winding-surface current-potential coils (REGCOIL), with Biot-Savart verification and coils.* + NEARAX/ESSOS script export.
+      Optimize smooth modular filament coils directly around the magnetic axis or cut winding-surface coils with REGCOIL, inspect Biot-Savart accuracy and curvature live, and export ready-to-run ESSOS JSON, Python scripts, and MAKEGRID files.
     </p>
   </header>
   <CoilSolverStudio client:load baseUrl={baseUrl} />

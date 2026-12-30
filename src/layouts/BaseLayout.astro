@@ -5,32 +5,95 @@ interface Props {
   title: string;
   description?: string;
   fullBleed?: boolean;
+  canonicalPath?: string;
+  noindex?: boolean;
+  ogType?: "website" | "article";
+  structuredData?: Record<string, unknown> | Array<Record<string, unknown>>;
 }
 
 const {
   title,
-  description = "Interactive near-axis stellarator database, live 1st and 2nd order QS and smooth QI solver, and modular coil optimization from the UWPlasma group at the University of Wisconsin-Madison.",
+  description = "Explore the UWPlasma Stellarator Database, design near-axis stellarator equilibria in real time, optimize modular coils, and run open-source JAX plasma physics codes from UW-Madison.",
   fullBleed = false,
+  canonicalPath,
+  noindex = false,
+  ogType = "website",
+  structuredData,
 } = Astro.props;
 
 const base = import.meta.env.BASE_URL.endsWith("/")
   ? import.meta.env.BASE_URL
   : `${import.meta.env.BASE_URL}/`;
 const pathname = Astro.url.pathname;
+const siteOrigin = Astro.site?.origin ?? "https://uwplasma.github.io";
+
+const normalizedPathname =
+  pathname === "/" || pathname.endsWith("/") || /\.[a-z0-9]+$/i.test(pathname)
+    ? pathname
+    : `${pathname}/`;
+const canonicalUrl = canonicalPath !== undefined
+  ? new URL(`${base}${canonicalPath.replace(/^\/+/, "")}`, siteOrigin).href
+  : new URL(normalizedPathname, siteOrigin).href;
+const ogImageUrl = new URL(`${base}images/uwplasma-stellarator.png`, siteOrigin).href;
+const homeUrl = new URL(base, siteOrigin).href;
+
+const fullTitle =
+  title === "UWPlasma Stellarators" || title === "UWPlasma Stellarator Portal"
+    ? "UWPlasma Stellarators — Database, Near-Axis Builder & Modular Coil Studio"
+    : `${title} | UWPlasma Stellarators`;
 
 const navLinks = [
-  { href: `${base}nearax/`, label: "NEARAX" },
+  { href: `${base}catalog/`, label: "Database" },
+  { href: `${base}nearax/`, label: "Benchmarks" },
   { href: `${base}explore/`, label: "Builder" },
   { href: `${base}coils/`, label: "Coils" },
-  { href: `${base}catalog/`, label: "XGStels" },
   { href: `${base}codes/`, label: "Software" },
   { href: `${base}science/`, label: "Science" },
 ];
 
 function isCurrent(href: string): boolean {
   if (href === base) return pathname === base || pathname === base.slice(0, -1);
+  if (href === `${base}explore/` && pathname.startsWith(`${base}builder`)) return true;
+  if (href === `${base}catalog/` && pathname.startsWith(`${base}config`)) return true;
   return pathname.startsWith(href) || pathname.startsWith(href.slice(0, -1));
 }
+
+const baseGraph: Array<Record<string, unknown>> = [
+  {
+    "@type": "ResearchOrganization",
+    "@id": `${homeUrl}#organization`,
+    name: "UWPlasma Research Group",
+    url: "https://rogerio.physics.wisc.edu/",
+    parentOrganization: {
+      "@type": "CollegeOrUniversity",
+      name: "University of Wisconsin-Madison",
+      url: "https://www.wisc.edu/",
+    },
+    sameAs: ["https://github.com/uwplasma"],
+  },
+  {
+    "@type": "WebSite",
+    "@id": `${homeUrl}#website`,
+    name: "UWPlasma Stellarators",
+    url: homeUrl,
+    description,
+    publisher: { "@id": `${homeUrl}#organization` },
+  },
+];
+
+const extraNodes = Array.isArray(structuredData)
+  ? structuredData
+  : structuredData
+    ? [structuredData]
+    : [];
+
+const jsonLdPayload = JSON.stringify({
+  "@context": "https://schema.org",
+  "@graph": [...baseGraph, ...extraNodes],
+})
+  .replace(/</g, "\\u003c")
+  .replace(/>/g, "\\u003e")
+  .replace(/&/g, "\\u0026");
 ---
 
 <!doctype html>
@@ -39,9 +102,30 @@ function isCurrent(href: string): boolean {
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="description" content={description} />
+    <meta name="robots" content={noindex ? "noindex, follow" : "index, follow"} />
+    <meta name="theme-color" content="#c5050c" />
+    <meta name="referrer" content="strict-origin-when-cross-origin" />
+    <link rel="canonical" href={canonicalUrl} />
+
+    <!-- Open Graph -->
+    <meta property="og:site_name" content="UWPlasma Stellarators" />
+    <meta property="og:type" content={ogType} />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:title" content={fullTitle} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonicalUrl} />
+    <meta property="og:image" content={ogImageUrl} />
+    <meta property="og:image:alt" content="3D stellarator magnetic flux surface and modular coils from UWPlasma at UW-Madison" />
+
+    <!-- Twitter Card -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content={fullTitle} />
+    <meta name="twitter:description" content={description} />
+    <meta name="twitter:image" content={ogImageUrl} />
+
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; worker-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'self'"
+      content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; worker-src 'self' blob:; child-src 'self' blob:; connect-src 'self'; media-src 'self'; manifest-src 'self'; form-action 'none'; object-src 'none'; base-uri 'self'"
     />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -51,7 +135,8 @@ function isCurrent(href: string): boolean {
     />
     <link rel="icon" href={`${base}favicon.ico`} sizes="any" />
     <link rel="icon" type="image/png" href={`${base}favicon.png`} />
-    <title>{title} | UWPlasma Stellarators</title>
+    <title>{fullTitle}</title>
+    <script type="application/ld+json" set:html={jsonLdPayload} />
   </head>
   <body>
     <a class="skip-link" href="#main-content">Skip to main content</a>
@@ -98,7 +183,7 @@ function isCurrent(href: string): boolean {
         <div style="display: flex; flex-wrap: wrap; gap: 1.25rem;">
           <a href={`${base}about/`}>About &amp; Methods</a>
           <a href={`${base}codes/`}>Open-Source Codes</a>
-          <a href="https://github.com/uwplasma/Stellarator_Webapp" rel="noopener noreferrer">
+          <a href="https://github.com/uwplasma/Stellarator_Webapp" target="_blank" rel="noopener noreferrer">
             GitHub
           </a>
         </div>

@@ -33,6 +33,10 @@ export interface CoilSolveInput {
   ntorPhi?: number;
   /** Segments per extracted closed modular coil filament. */
   nSegments?: number;
+  /** Optional equilibrium on-axis plasma current I2 [T/m] for plasma-field transparency notices. */
+  I2?: number;
+  /** Optional equilibrium pressure gradient p2 [Pa/m^2] for plasma-field transparency notices. */
+  p2?: number;
 }
 
 export interface CoilFilament {
@@ -74,8 +78,14 @@ export interface CoilSolveResult {
   minCoilPlasmaDistance: number;
   /** Minimum Euclidean distance between distinct coils [m]. */
   minCoilCoilDistance: number;
+  /** Peak discrete curvature across extracted modular coils [1/m]. */
+  maxCurvature: number;
   /** Mean single modular coil perimeter [m]. */
   meanCoilLength: number;
+  /** True when equilibrium has finite on-axis plasma current I2 != 0 (not included in vacuum winding-surface field). */
+  excludedPlasmaCurrent?: boolean;
+  /** True when equilibrium has finite plasma pressure p2 != 0 (not included in vacuum winding-surface field). */
+  excludedPlasmaPressure?: boolean;
   /** Number of non-poloidal island loops discarded during contour extraction. */
   islandLoopCount: number;
   /** Number of base modular coils that fell back to planar poloidal cuts. */
@@ -1139,20 +1149,19 @@ function evaluateDiscreteCoilsOnPlasma(
   };
 }
 
-function computeMinCoilCoilDistance(coils: CoilFilament[], coilsPerPeriod: number): number {
+function computeMinCoilCoilDistance(coils: CoilFilament[]): number {
   let minD2 = Number.POSITIVE_INFINITY;
-  const nCheck = Math.min(coils.length, coilsPerPeriod + 2);
-  for (let i = 0; i < Math.min(coils.length, coilsPerPeriod); i++) {
+  for (let i = 0; i < coils.length; i++) {
     const pi = coils[i].points;
     const ni = pi.length / 3;
-    for (let j = i + 1; j < nCheck; j++) {
+    for (let j = i + 1; j < coils.length; j++) {
       const pj = coils[j].points;
       const nj = pj.length / 3;
-      for (let a = 0; a < ni; a += 2) {
+      for (let a = 0; a < ni; a++) {
         const ax = pi[a * 3];
         const ay = pi[a * 3 + 1];
         const az = pi[a * 3 + 2];
-        for (let b = 0; b < nj; b += 2) {
+        for (let b = 0; b < nj; b++) {
           const dx = ax - pj[b * 3];
           const dy = ay - pj[b * 3 + 1];
           const dz = az - pj[b * 3 + 2];
@@ -1163,6 +1172,41 @@ function computeMinCoilCoilDistance(coils: CoilFilament[], coilsPerPeriod: numbe
     }
   }
   return Number.isFinite(minD2) ? Math.sqrt(minD2) : 0.0;
+}
+
+/** Compute peak discrete Menger curvature [1/m] across base modular coil filaments. */
+function computeMaxCoilCurvature(coils: CoilFilament[], coilsPerHalfPeriod: number): number {
+  const nCheck = Math.min(coils.length, Math.max(1, coilsPerHalfPeriod));
+  let maxK = 0.0;
+  for (let c = 0; c < nCheck; c++) {
+    const pts = coils[c].points;
+    const n = pts.length / 3;
+    if (n < 3) continue;
+    for (let i = 0; i < n; i++) {
+      const prev = (i - 1 + n) % n;
+      const next = (i + 1) % n;
+      const e1x = pts[i * 3] - pts[prev * 3];
+      const e1y = pts[i * 3 + 1] - pts[prev * 3 + 1];
+      const e1z = pts[i * 3 + 2] - pts[prev * 3 + 2];
+      const e2x = pts[next * 3] - pts[i * 3];
+      const e2y = pts[next * 3 + 1] - pts[i * 3 + 1];
+      const e2z = pts[next * 3 + 2] - pts[i * 3 + 2];
+      const e3x = pts[next * 3] - pts[prev * 3];
+      const e3y = pts[next * 3 + 1] - pts[prev * 3 + 1];
+      const e3z = pts[next * 3 + 2] - pts[prev * 3 + 2];
+      const l1 = Math.hypot(e1x, e1y, e1z);
+      const l2 = Math.hypot(e2x, e2y, e2z);
+      const l3 = Math.hypot(e3x, e3y, e3z);
+      const denom = l1 * l2 * l3;
+      if (denom <= 1e-14) continue;
+      const cx = e1y * e2z - e1z * e2y;
+      const cy = e1z * e2x - e1x * e2z;
+      const cz = e1x * e2y - e1y * e2x;
+      const k = (2.0 * Math.hypot(cx, cy, cz)) / denom;
+      if (Number.isFinite(k) && k > maxK) maxK = k;
+    }
+  }
+  return maxK;
 }
 
 /**
@@ -1198,7 +1242,10 @@ export function solveRegcoilCoils(input: CoilSolveInput): CoilSolveResult {
     fK: Number.NaN,
     minCoilPlasmaDistance: Number.NaN,
     minCoilCoilDistance: Number.NaN,
+    maxCurvature: Number.NaN,
     meanCoilLength: Number.NaN,
+    excludedPlasmaCurrent: Math.abs(input.I2 ?? 0.0) > 1e-10,
+    excludedPlasmaPressure: Math.abs(input.p2 ?? 0.0) > 1e-10,
     islandLoopCount: 0,
     fallbackLoopCount: 0,
     warnings: [],
@@ -1310,7 +1357,8 @@ export function solveRegcoilCoils(input: CoilSolveInput): CoilSolveResult {
   for (let i = 0; i < coils.length; i++) meanLen += coils[i].lengthM;
   meanLen /= Math.max(1, coils.length);
 
-  const minCoilCoilDistance = computeMinCoilCoilDistance(coils, 2 * coilsPerHalfPeriod);
+  const minCoilCoilDistance = computeMinCoilCoilDistance(coils);
+  const maxCurvature = computeMaxCoilCurvature(coils, coilsPerHalfPeriod);
   const warnings: string[] = [];
   if (bs.meanAbsBnOverB > 0.05) {
     warnings.push(
@@ -1325,6 +1373,11 @@ export function solveRegcoilCoils(input: CoilSolveInput): CoilSolveResult {
   if (bs.minCoilPlasmaDist < 0.05) {
     warnings.push(
       `Minimum coil-to-plasma gap ${(1000 * bs.minCoilPlasmaDist).toFixed(1)} mm is below 50 mm.`
+    );
+  }
+  if (maxCurvature > 15.0) {
+    warnings.push(
+      `Peak coil curvature ${maxCurvature.toFixed(1)} /m indicates tight bends or kinks (> 15 /m). Increase smoothness lambda or adjust coil distance.`
     );
   }
   if (islandLoopCount > 0) {
@@ -1356,7 +1409,10 @@ export function solveRegcoilCoils(input: CoilSolveInput): CoilSolveResult {
     fK,
     minCoilPlasmaDistance: bs.minCoilPlasmaDist,
     minCoilCoilDistance,
+    maxCurvature,
     meanCoilLength: meanLen,
+    excludedPlasmaCurrent: Math.abs(input.I2 ?? 0.0) > 1e-10,
+    excludedPlasmaPressure: Math.abs(input.p2 ?? 0.0) > 1e-10,
     islandLoopCount,
     fallbackLoopCount,
     warnings,

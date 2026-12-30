@@ -7,8 +7,8 @@ if (!entry) throw new Error("Missing content/pages/about.md");
 const { Content } = await render(entry);
 ---
 
-<BaseLayout title="About & Methods" fullBleed>
-  <section class="band band-stone" style="padding: 3.25rem 0;">
+<BaseLayout title="About & Methods" description={entry.data.subtitle} ogType="article" fullBleed>
+  <section class="band band-stone" style="padding: 3rem 0;">
     <div class="band-inner-narrow">
       <p class="page-kicker">Methodology &amp; Licensing</p>
       <h1 class="page-title">{entry.data.title}</h1>

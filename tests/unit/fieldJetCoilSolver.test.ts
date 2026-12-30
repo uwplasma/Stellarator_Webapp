@@ -192,8 +192,7 @@ describe("Near-axis plasma-coil field-jet filament optimizer", () => {
     }
   });
 
-  it("rejects finite-current (I2 != 0) AND finite-pressure (p2 != 0) targets cleanly in vacuum mode", () => {
-    // 1. Finite toroidal current I2 != 0
+  it("gracefully produces vacuum external coils with clear physicsNotes for finite I2/p2, and still supports strict vacuum rejection", () => {
     const betaI2 = getEntry("r2-section-5-3-beta");
     const betaSol = solveNearAxis({
       rc: betaI2.inputs.rc,
@@ -213,7 +212,27 @@ describe("Near-axis plasma-coil field-jet filament optimizer", () => {
       p2: betaI2.inputs.p2 ?? 0.0,
       plasmaRadius: betaI2.metrics.eval_radius,
     });
-    const betaRes = solveFieldJetCoils({
+
+    const betaGraceful = solveFieldJetCoils({
+      target: betaTarget,
+      coilsPerHalfPeriod: 4,
+      coilRadius: 0.34,
+      fourierOrder: 4,
+      maxCurvatureTarget: 5.5,
+      curvatureWeight: 1.0,
+      clearanceWeight: 1.4,
+      maxIterations: 40,
+    });
+    expect(betaGraceful.status).toBe("ok");
+    expect(betaGraceful.coils.length).toBe(2 * betaI2.nfp * 4);
+    expect(betaGraceful.excludedPlasmaCurrent).toBe(true);
+    expect(betaGraceful.excludedPlasmaPressure).toBe(true);
+    expect(betaGraceful.physicsNotes.length).toBeGreaterThanOrEqual(2);
+    expect(betaGraceful.physicsNotes[0]).toContain("plasma current");
+    expect(betaGraceful.physicsNotes[1]).toContain("finite-pressure");
+    expect(Number.isFinite(betaGraceful.finalBRelError)).toBe(true);
+
+    const betaStrict = solveFieldJetCoils({
       target: betaTarget,
       coilsPerHalfPeriod: 4,
       coilRadius: 0.34,
@@ -221,11 +240,11 @@ describe("Near-axis plasma-coil field-jet filament optimizer", () => {
       maxCurvatureTarget: 6.0,
       curvatureWeight: 0.5,
       clearanceWeight: 1.0,
+      allowVacuumApproximation: false,
     });
-    expect(betaRes.status).toBe("infeasible");
-    expect(betaRes.reason).toContain("I2");
+    expect(betaStrict.status).toBe("infeasible");
+    expect(betaStrict.reason).toContain("I2");
 
-    // 2. Zero current (I2 == 0) but finite pressure (p2 != 0)
     const p2Entry = getEntry("2022-qh-nfp3-beta");
     expect(p2Entry.inputs.I2 ?? 0).toBe(0);
     expect(Math.abs(p2Entry.inputs.p2 ?? 0)).toBeGreaterThan(0);
@@ -247,7 +266,24 @@ describe("Near-axis plasma-coil field-jet filament optimizer", () => {
       p2: p2Entry.inputs.p2 ?? 0.0,
       plasmaRadius: p2Entry.metrics.eval_radius,
     });
-    const p2Res = solveFieldJetCoils({
+
+    const p2Graceful = solveFieldJetCoils({
+      target: p2Target,
+      coilsPerHalfPeriod: 4,
+      coilRadius: 0.30,
+      fourierOrder: 4,
+      maxCurvatureTarget: 5.5,
+      curvatureWeight: 1.0,
+      clearanceWeight: 1.4,
+      maxIterations: 40,
+    });
+    expect(p2Graceful.status).toBe("ok");
+    expect(p2Graceful.excludedPlasmaCurrent).toBe(false);
+    expect(p2Graceful.excludedPlasmaPressure).toBe(true);
+    expect(p2Graceful.physicsNotes.length).toBeGreaterThanOrEqual(1);
+    expect(p2Graceful.physicsNotes[0]).toContain("finite-pressure");
+
+    const p2Strict = solveFieldJetCoils({
       target: p2Target,
       coilsPerHalfPeriod: 4,
       coilRadius: 0.30,
@@ -255,17 +291,17 @@ describe("Near-axis plasma-coil field-jet filament optimizer", () => {
       maxCurvatureTarget: 6.0,
       curvatureWeight: 0.5,
       clearanceWeight: 1.0,
+      allowVacuumApproximation: false,
     });
-    expect(p2Res.status).toBe("infeasible");
-    expect(p2Res.reason).toContain("p2");
+    expect(p2Strict.status).toBe("infeasible");
+    expect(p2Strict.reason).toContain("p2");
 
-    // 3. Shared 1e-10 vacuum guard rejects tiny nonzero p2 = 1e-8 in BOTH UI helper and solver
     const tinyCheck = isVacuumZeroCurrentZeroPressure(0.0, 1e-8);
     expect(tinyCheck.ok).toBe(false);
     expect(tinyCheck.hasCurrent).toBe(false);
     expect(tinyCheck.hasPressure).toBe(true);
     const tinyTarget = { ...p2Target, I2: 0.0, p2: 1e-8 };
-    const tinyRes = solveFieldJetCoils({
+    const tinyStrict = solveFieldJetCoils({
       target: tinyTarget,
       coilsPerHalfPeriod: 4,
       coilRadius: 0.30,
@@ -273,9 +309,10 @@ describe("Near-axis plasma-coil field-jet filament optimizer", () => {
       maxCurvatureTarget: 6.0,
       curvatureWeight: 0.5,
       clearanceWeight: 1.0,
+      allowVacuumApproximation: false,
     });
-    expect(tinyRes.status).toBe("infeasible");
-    expect(tinyRes.reason).toContain("p2");
+    expect(tinyStrict.status).toBe("infeasible");
+    expect(tinyStrict.reason).toContain("p2");
   });
 
   it("converges precise-qh well below 1% |B| error, flags max-iteration cap honestly, and warns when peak curvature exceeds target", () => {

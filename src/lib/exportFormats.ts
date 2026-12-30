@@ -93,15 +93,39 @@ export function sanitizeCsvCell(value: unknown): string {
   return safe;
 }
 
-export function buildNearaxPythonScript(row: CatalogRow | null): string {
+export function buildNearaxPythonScript(
+  row: CatalogRow | null,
+  options?: { order?: "r1" | "r2"; evalRadius?: number }
+): string {
   if (!row) {
     throw new Error("Cannot export NEARAX script without a valid solution.");
   }
   const rc = [1.0, row.rc1 ?? 0.0, row.rc2 ?? 0.0, row.rc3 ?? 0.0];
   const zs = [0.0, row.zs1 ?? 0.0, row.zs2 ?? 0.0, row.zs3 ?? 0.0];
+  const order: "r1" | "r2" = options?.order === "r1" ? "r1" : "r2";
+  const isR2 = order === "r2";
   const hasCatalogSing = Number.isFinite(row.r_singularity) && row.r_singularity > 0;
-  const rEval = hasCatalogSing ? Math.min(0.06, 0.5 * row.r_singularity) : 0.06;
-  const title = row.id > 0 ? `XGStels configuration #${row.id}` : "Custom near-axis configuration";
+  const defaultREval = hasCatalogSing ? Math.min(0.06, 0.5 * row.r_singularity) : 0.06;
+  const rEval =
+    options?.evalRadius !== undefined && Number.isFinite(options.evalRadius) && options.evalRadius > 0
+      ? options.evalRadius
+      : defaultREval;
+  const baseTitle = row.id > 0 ? `UWPlasma Stellarator Database configuration #${row.id}` : "Custom near-axis configuration";
+  const title = isR2 ? baseTitle : `${baseTitle} (1st-order fallback)`;
+
+  const r2Kwargs = isR2
+    ? `    B2c=${(row.B2c ?? 0.0).toPrecision(8)},
+    p2=${(row.p2 ?? 0.0).toPrecision(8)},
+`
+    : "";
+  const r2Prints = isR2
+    ? `print("r_singularity:", float(stel.r_singularity))
+print("B20_variation:", float(stel.B20_variation))
+
+# Evaluate boundary strictly below r_singularity
+r_eval = min(${rEval.toPrecision(5)}, 0.5 * float(stel.r_singularity))`
+    : `# Evaluate 1st-order boundary at the accepted browser minor radius
+r_eval = ${rEval.toPrecision(5)}`;
 
   return `#!/usr/bin/env python3
 """Reproduce ${title} with NEARAX on CPU (float64).
@@ -126,23 +150,17 @@ stel = near_axis(
     zs=[${zs.map((v) => v.toPrecision(8)).join(", ")}],
     nfp=${row.nfp},
     etabar=${(row.etabar ?? 1.0).toPrecision(8)},
-    B2c=${(row.B2c ?? 0.0).toPrecision(8)},
-    p2=${(row.p2 ?? 0.0).toPrecision(8)},
-    I2=0.0,
+${r2Kwargs}    I2=0.0,
     B0=1.0,
-    order="r2",
+    order="${order}",
     nphi=71,
 )
 
-print("Configuration:", "${title}")
+print("Configuration:", ${JSON.stringify(title)})
 print("iota:", float(stel.iota))
 print("axis_length:", float(stel.axis_length))
 print("max_elongation:", float(stel.elongation.max()))
-print("r_singularity:", float(stel.r_singularity))
-print("B20_variation:", float(stel.B20_variation))
-
-# Evaluate boundary strictly below r_singularity
-r_eval = min(${rEval.toPrecision(5)}, 0.5 * float(stel.r_singularity))
+${r2Prints}
 boundary = stel.get_boundary(r=r_eval)
 print("Boundary computed at r =", r_eval)
 `;

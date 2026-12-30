@@ -132,7 +132,7 @@ export const QS_BUILDER_PRESETS: PresetSpec[] = [
   },
   {
     slug: "xgstels-149171",
-    label: "2-Period QH (XGStels)",
+    label: "2-Period QH (#149171)",
     id: 149171,
     nfp: 2,
     rc: [1.0, -0.625766, -0.05896673, 0.009872502],
@@ -164,7 +164,7 @@ export const QS_BUILDER_PRESETS: PresetSpec[] = [
   },
   {
     slug: "xgstels-102598",
-    label: "3-Period QH (XGStels)",
+    label: "3-Period QH (#102598)",
     id: 102598,
     nfp: 3,
     rc: [1.0, -0.6502829, -8.08686e-05, -0.0066359364],
@@ -196,7 +196,7 @@ export const QS_BUILDER_PRESETS: PresetSpec[] = [
   },
   {
     slug: "xgstels-61083",
-    label: "4-Period QH (XGStels)",
+    label: "4-Period QH (#61083)",
     id: 61083,
     nfp: 4,
     rc: [1.0, -0.6554299, 0.05173871, 0.007905093],
@@ -228,7 +228,7 @@ export const QS_BUILDER_PRESETS: PresetSpec[] = [
   },
   {
     slug: "xgstels-112264",
-    label: "5-Period QH (XGStels)",
+    label: "5-Period QH (#112264)",
     id: 112264,
     nfp: 5,
     rc: [1.0, 0.5004145, 0.018009815, -0.0021894362],

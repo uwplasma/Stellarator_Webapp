@@ -3,6 +3,7 @@ import type { BoozerHeatmap } from "../lib/nearAxisMath";
 import { buildVmecFluxSurfaceMesh, validateVmecBoundary } from "../lib/vmecSurface";
 import { triggerTextDownload } from "../lib/exportFormats";
 import {
+  buildEssosQuickScriptFromSpec,
   buildNearaxWave2Script,
   buildVmexPythonScript,
   copyTextToClipboard,
@@ -11,6 +12,7 @@ import {
   type NearaxScriptSpec,
 } from "../lib/wave2Exports";
 import BoozerContourCanvas from "./BoozerContourCanvas";
+import { PoloidalCrossSectionsCard, type CrossSectionSlice } from "./DiagnosticChart";
 import FluxSurface3D from "./FluxSurface3D";
 
 interface NearaxDatabaseProps {
@@ -80,7 +82,7 @@ export default function NearaxDatabase({ baseUrl }: NearaxDatabaseProps) {
         setPayload(data);
         const params = new URLSearchParams(window.location.search);
         const slugParam = params.get("slug");
-        if (slugParam && data.entries.some((e) => e.slug === slugParam)) {
+        if (slugParam && /^[a-z0-9_-]{1,64}$/i.test(slugParam) && data.entries.some((e) => e.slug === slugParam)) {
           setSelectedSlug(slugParam);
         } else if (data.entries.length > 0 && !data.entries.some((e) => e.slug === selectedSlug)) {
           setSelectedSlug(data.entries[0].slug);
@@ -133,6 +135,49 @@ export default function NearaxDatabase({ baseUrl }: NearaxDatabaseProps) {
     if (!selected) return null;
     return buildVmecFluxSurfaceMesh(selected.vmec_boundary, selected.nfp, boozerHeatmap, 44, 36);
   }, [selected, boozerHeatmap]);
+
+  const crossSections: CrossSectionSlice[] = useMemo(() => {
+    if (!selected) return [];
+    const b = selected.vmec_boundary;
+    const nfp = selected.nfp;
+    const nT = 65;
+    const cuts = [
+      { phiLabel: "phi = 0", phi: 0.0 },
+      { phiLabel: `phi = pi/${2 * nfp}`, phi: Math.PI / (2 * nfp) },
+      { phiLabel: `phi = pi/${nfp}`, phi: Math.PI / nfp },
+    ];
+    return cuts.map((cut) => {
+      const R = new Float64Array(nT);
+      const Z = new Float64Array(nT);
+      let rSum = 0;
+      let zSum = 0;
+      for (let it = 0; it < nT; it++) {
+        const th = (2 * Math.PI * it) / (nT - 1);
+        let rVal = 0;
+        let zVal = 0;
+        for (let k = 0; k < b.modes.length; k++) {
+          const row = b.modes[k];
+          const ang = row[0] * th - row[1] * nfp * cut.phi;
+          rVal += row[2] * Math.cos(ang);
+          zVal += row[3] * Math.sin(ang);
+        }
+        R[it] = rVal;
+        Z[it] = zVal;
+        if (it < nT - 1) {
+          rSum += rVal;
+          zSum += zVal;
+        }
+      }
+      return {
+        phiLabel: cut.phiLabel,
+        phi: cut.phi,
+        R,
+        Z,
+        R0: rSum / (nT - 1),
+        Z0: zSum / (nT - 1),
+      };
+    });
+  }, [selected]);
 
   const notifyCopy = (label: string, ok: boolean) => {
     setCopyStatus(ok ? `Copied ${label} to clipboard.` : `Clipboard copy unavailable for ${label}.`);
@@ -257,7 +302,7 @@ export default function NearaxDatabase({ baseUrl }: NearaxDatabaseProps) {
           </div>
         </div>
 
-        <div style={{ overflowX: "auto", marginTop: "0.85rem", maxHeight: 280 }}>
+        <div style={{ overflowX: "auto", marginTop: "0.85rem" }}>
           <table className="data-table">
             <thead>
               <tr>
@@ -284,7 +329,27 @@ export default function NearaxDatabase({ baseUrl }: NearaxDatabaseProps) {
                     onClick={() => setSelectedSlug(e.slug)}
                   >
                     <td>
-                      <strong>{e.name}</strong>
+                      <button
+                        type="button"
+                        aria-pressed={isSel}
+                        onClick={(ev) => {
+                          ev.stopPropagation();
+                          setSelectedSlug(e.slug);
+                        }}
+                        style={{
+                          background: "transparent",
+                          border: "none",
+                          padding: 0,
+                          margin: 0,
+                          font: "inherit",
+                          fontWeight: 600,
+                          color: isSel ? "var(--accent)" : "var(--ink)",
+                          cursor: "pointer",
+                          textAlign: "left",
+                        }}
+                      >
+                        {e.name}
+                      </button>
                     </td>
                     <td>{e.family}</td>
                     <td className="mono">{e.order}</td>
@@ -389,12 +454,41 @@ export default function NearaxDatabase({ baseUrl }: NearaxDatabaseProps) {
                     Copy VMEX
                   </button>
                 </div>
-                <div className="btn-row">
+                <div className="btn-row" style={{ marginBottom: "0.4rem" }}>
                   <button type="button" className="btn btn-sm" onClick={handleDownloadNearax}>
                     NEARAX .py
                   </button>
                   <button type="button" className="btn btn-sm" onClick={handleCopyNearax}>
                     Copy NEARAX
+                  </button>
+                </div>
+                <div className="btn-row">
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-accent"
+                    onClick={() => {
+                      if (!selected) return;
+                      triggerTextDownload(
+                        `essos_coils_${selected.slug}.py`,
+                        buildEssosQuickScriptFromSpec(entryToScriptSpec(selected)),
+                        "text/x-python"
+                      );
+                    }}
+                  >
+                    ESSOS Coils .py
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={async () => {
+                      if (!selected) return;
+                      notifyCopy(
+                        `ESSOS coil script (${selected.slug})`,
+                        await copyTextToClipboard(buildEssosQuickScriptFromSpec(entryToScriptSpec(selected)))
+                      );
+                    }}
+                  >
+                    Copy ESSOS
                   </button>
                 </div>
                 {copyStatus && (
@@ -403,25 +497,6 @@ export default function NearaxDatabase({ baseUrl }: NearaxDatabaseProps) {
                   </p>
                 )}
               </div>
-            </div>
-
-            <div className="card">
-              <strong style={{ fontSize: "0.9rem", display: "block", marginBottom: "0.5rem" }}>
-                Boozer |B| Contours (r = {selected.metrics.eval_radius.toFixed(3)} m)
-              </strong>
-              <BoozerContourCanvas
-                heatmap={boozerHeatmap}
-                nfp={selected.nfp}
-                iota={selected.metrics.iota}
-                height={200}
-                caption={
-                  selected.family === "QA"
-                    ? "Horizontal contours reflect quasiaxisymmetry along the toroidal Boozer angle. Dashed line shows slope iota."
-                    : selected.family === "QH"
-                      ? "Diagonal contours follow helical quasisymmetry along theta_B - N varphi. Dashed line shows slope iota."
-                      : "Poloidally closed contours reflect smooth quasi-isodynamic confinement with field-strength extrema at symmetry points."
-                }
-              />
             </div>
           </aside>
 
@@ -521,6 +596,32 @@ export default function NearaxDatabase({ baseUrl }: NearaxDatabaseProps) {
                       title={`${selected.name} · ${selected.order.toUpperCase()} VMEC Surface (${b.modes.length} modes, max pointwise fit err ${(100 * relErr).toFixed(2)}% of r)`}
                     />
                   </div>
+                  <section aria-label="Benchmark diagnostic plots">
+                    <div className="multiplot-grid">
+                      <PoloidalCrossSectionsCard crossSections={crossSections} />
+                      <div className="plot-card">
+                        <div className="plot-card-header">
+                          <span className="plot-card-title">
+                            Boozer |B| Contours (r = {selected.metrics.eval_radius.toFixed(3)} m)
+                          </span>
+                          <span className="plot-card-sub">{selected.family} symmetry</span>
+                        </div>
+                        <BoozerContourCanvas
+                          heatmap={boozerHeatmap}
+                          nfp={selected.nfp}
+                          iota={selected.metrics.iota}
+                          height={186}
+                          caption={
+                            selected.family === "QA"
+                              ? "Horizontal contours reflect quasiaxisymmetry along the toroidal Boozer angle."
+                              : selected.family === "QH"
+                                ? "Diagonal contours follow helical quasisymmetry along theta_B - N varphi."
+                                : "Poloidally closed contours reflect smooth quasi-isodynamic confinement."
+                          }
+                        />
+                      </div>
+                    </div>
+                  </section>
                 </>
               );
             })()}

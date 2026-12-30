@@ -11,8 +11,8 @@ const base = import.meta.env.BASE_URL.endsWith("/")
   : `${import.meta.env.BASE_URL}/`;
 ---
 
-<BaseLayout title="Science Overview" fullBleed>
-  <section class="band band-stone" style="padding: 3.25rem 0;">
+<BaseLayout title="Stellarators & Fusion Science" description={entry.data.subtitle} ogType="article" fullBleed>
+  <section class="band band-stone" style="padding: 3rem 0;">
     <div class="band-inner-narrow">
       <p class="page-kicker">Physics Primer</p>
       <h1 class="page-title">{entry.data.title}</h1>
@@ -24,8 +24,9 @@ const base = import.meta.env.BASE_URL.endsWith("/")
     <article class="band-inner-narrow prose">
       <Content />
       <div class="hero-actions" style="margin-top: 2.5rem; padding-top: 1.5rem; border-top: 1px solid var(--rule);">
-        <a class="editorial-cta" href={`${base}nearax/`}>Explore NEARAX Benchmarks &rarr;</a>
-        <a class="editorial-link" href={`${base}explore/`}>Launch Live Builder</a>
+        <a class="editorial-cta" href={`${base}catalog/`}>Browse Stellarator Database &rarr;</a>
+        <a class="btn" href={`${base}explore/`}>Launch Live Builder</a>
+        <a class="btn" href={`${base}coils/`}>Design Modular Coils</a>
       </div>
     </article>
   </section>

@@ -1,2 +1,3 @@
 User-agent: *
 Allow: /
+Sitemap: https://uwplasma.github.io/Stellarator_Webapp/sitemap.xml
