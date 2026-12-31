@@ -777,10 +777,7 @@ def verify_optimization_result(
     input_path: Path,
     is_round: bool = False,
 ) -> np.ndarray:
-    """Verify finiteness, strict loss improvement, and clean convergence or true evaluation-budget exhaustion.
-
-    One round of the augmented Lagrangian may leave the loss unchanged, but must not raise it.
-    """
+    """Verify finiteness, strict loss improvement, and clean convergence or true evaluation-budget exhaustion."""
     x_opt = np.asarray(res.x, dtype=float)
     final_loss = float(res.fun)
     if (not math.isfinite(init_loss)) or (not math.isfinite(final_loss)) or (not bool(np.all(np.isfinite(x_opt)))):
@@ -788,7 +785,7 @@ def verify_optimization_result(
             f"Coil optimization produced non-finite values (init={init_loss}, final={final_loss}, "
             f"message={res.message!r}); refusing to write {output_path} and preserving {input_path}."
         )
-    if not (final_loss < init_loss or (is_round and final_loss == init_loss)):
+    if not (final_loss < init_loss):
         raise RuntimeError(
             f"Coil optimization did not strictly improve loss ({init_loss:.3e} -> {final_loss:.3e}, "
             f"success={bool(res.success)}, message={res.message!r}); refusing to write {output_path} and preserving {input_path}."
@@ -852,6 +849,8 @@ def meet_limits(x_start, rounds=12, evaluations=100):
         weights, shifts = next_weights, next_shifts
         before = float(val_and_grad(x, weights, shifts)[0])
         res = minimize(val_and_grad, x, args=(weights, shifts), jac=True, method="L-BFGS-B", options={"maxfun": evaluations})
+        # A round may leave the loss unchanged, but must not raise it
+        before = float(np.nextafter(before, np.inf))
         x = verify_optimization_result(res, before, evaluations, OUTPUT_COILS_JSON, INITIAL_COILS_JSON, is_round=True)
     # Weights and shifts change between rounds, so compare start and end with those of the last round
     first, last = (float(val_and_grad(v, weights, shifts)[0]) for v in (np.asarray(x_start, dtype=float), x))

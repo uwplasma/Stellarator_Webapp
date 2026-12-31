@@ -233,6 +233,7 @@ describe("distances that are not positive", () => {
     const target = { ...input.target, plasmaBoundary: undefined, plasmaRadius: 3 };
     const objectives = defaultCoilObjectives({ ...input, target });
     for (const id of ["length", "curvature", "coilDistance"] as const) objectives[id].on = false;
+    objectives.plasmaDistance.weight = 1e-9; // keeps the search from moving the coils out
     for (const method of ["weighted", "augmented"] as const) {
       const r = solveFieldJetCoils({ ...input, target, objectives, method, maxIterations: 3 });
       const gap = r.limits.find((l) => l.id === "plasmaDistance")!;
