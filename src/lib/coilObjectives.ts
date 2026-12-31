@@ -58,6 +58,14 @@ export const COIL_TERMS: CoilTermInfo[] = [
   { id: "force", label: "Force between coils", help: "Largest force per metre from the other coils. The force of a coil on itself is left out.", unit: "kN/m", scale: 1e-3, kind: "limit" },
 ];
 
+/** Value over limit, or limit over value for a smallest allowed value. Above 1 the limit is broken. */
+export function limitRatio(id: CoilTermId, value: number, limit: number): number {
+  const isMinimum = COIL_TERMS.find((term) => term.id === id)?.isMinimum;
+  // A distance of zero or less means that coils cross each other or the plasma
+  if (!Number.isFinite(value) || (isMinimum && value <= 0.0)) return Number.POSITIVE_INFINITY;
+  return isMinimum ? limit / value : value / limit;
+}
+
 export const isCoilLimit = (id: CoilTermId, setting: CoilTermSetting, method: CoilMethod): boolean =>
   setting.on && (id === "normalField" ? method === "augmented" && setting.asLimit === true : !id.startsWith("axis"));
 

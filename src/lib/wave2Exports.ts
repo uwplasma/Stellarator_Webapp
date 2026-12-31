@@ -775,8 +775,12 @@ def verify_optimization_result(
     max_evaluations: int,
     output_path: Path,
     input_path: Path,
+    is_round: bool = False,
 ) -> np.ndarray:
-    """Verify finiteness, strict loss improvement, and clean convergence or true evaluation-budget exhaustion."""
+    """Verify finiteness, strict loss improvement, and clean convergence or true evaluation-budget exhaustion.
+
+    One round of the augmented Lagrangian may leave the loss unchanged, but must not raise it.
+    """
     x_opt = np.asarray(res.x, dtype=float)
     final_loss = float(res.fun)
     if (not math.isfinite(init_loss)) or (not math.isfinite(final_loss)) or (not bool(np.all(np.isfinite(x_opt)))):
@@ -784,7 +788,7 @@ def verify_optimization_result(
             f"Coil optimization produced non-finite values (init={init_loss}, final={final_loss}, "
             f"message={res.message!r}); refusing to write {output_path} and preserving {input_path}."
         )
-    if not (final_loss < init_loss):
+    if not (final_loss < init_loss or (is_round and final_loss == init_loss)):
         raise RuntimeError(
             f"Coil optimization did not strictly improve loss ({init_loss:.3e} -> {final_loss:.3e}, "
             f"success={bool(res.success)}, message={res.message!r}); refusing to write {output_path} and preserving {input_path}."
@@ -806,6 +810,8 @@ def verify_optimization_result(
                 f"Coil optimization terminated abnormally (status={status_code}, nfev={nfev}, "
                 f"message={res.message!r}); refusing to write {output_path} and preserving {input_path}."
             )
+        if is_round:
+            return x_opt
         print(
             f"Note: L-BFGS-B stopped at the {max_evaluations}-evaluation budget ({res.message}) "
             f"before full gradient tolerance, with strict improvement {init_loss:.3e} -> {final_loss:.3e}; "
@@ -814,42 +820,63 @@ def verify_optimization_result(
     return x_opt
 
 
+def limit_violation(name, x):
+    """Violation of one limit, refused if it is not a number."""
+    limit = TERMS[name][1]
+    c = violation(name, limit, init_coils.with_dofs(jnp.asarray(x)))[0]
+    if not (math.isfinite(limit) and limit > 0 and bool(jnp.all(jnp.isfinite(c)))):
+        raise RuntimeError(f"The limit {name} has no valid value, refusing to write {OUTPUT_COILS_JSON}.")
+    return c
+
+
+def meet_limits(x_start, rounds=12, evaluations=100):
+    """Augmented Lagrangian: minimize, move each limit by the amount it is still broken, repeat."""
+    x = np.asarray(x_start, dtype=float)
+    weights = {name: weight for name, (weight, _) in TERMS.items()}
+    if "normalField" in LIMITS:
+        weights["normalField"] = 0.01
+    shifts = {name: 0.0 for name in LIMITS}
+    worst = {name: math.inf for name in LIMITS}
+    for round_number in range(rounds):
+        next_weights, next_shifts = dict(weights), dict(shifts)
+        for name in LIMITS:
+            c = limit_violation(name, x)
+            next_shifts[name] = jnp.maximum(0.0, c + shifts[name])
+            # Raise a weight only if the shift alone does not help
+            if float(jnp.max(c)) > 0.005 and float(jnp.max(c)) > 0.5 * worst[name]:
+                next_weights[name] *= 3.0
+                next_shifts[name] = next_shifts[name] / 3.0
+            worst[name] = float(jnp.max(c))
+        if round_number > 1 and max(worst.values()) < 0.005:
+            break
+        weights, shifts = next_weights, next_shifts
+        before = float(val_and_grad(x, weights, shifts)[0])
+        res = minimize(val_and_grad, x, args=(weights, shifts), jac=True, method="L-BFGS-B", options={"maxfun": evaluations})
+        x = verify_optimization_result(res, before, evaluations, OUTPUT_COILS_JSON, INITIAL_COILS_JSON, is_round=True)
+    # Weights and shifts change between rounds, so compare start and end with those of the last round
+    first, last = (float(val_and_grad(v, weights, shifts)[0]) for v in (np.asarray(x_start, dtype=float), x))
+    if not last < first:
+        raise RuntimeError(f"The coils did not improve ({first:.3e} -> {last:.3e}), refusing to write {OUTPUT_COILS_JSON}.")
+    print(f"Loss with the last weights and shifts: {first:.3e} -> {last:.3e}")
+    return x
+
+
 t0 = perf_counter()
 weights = {name: weight for name, (weight, _) in TERMS.items()}
 shifts = {name: 0.0 for name in LIMITS}
 val_and_grad = jax.jit(jax.value_and_grad(loss))
 print("Terms at the start:", {k: float(f"{float(v):.4g}") for k, v in term_values(init_coils, weights, shifts).items()})
-options = {"maxfun": MAX_EVALUATIONS}
-if METHOD == "weighted":
+if METHOD == "weighted" or not LIMITS:
     init_loss = float(loss(init_coils.dofs, weights, shifts))
-    res = minimize(val_and_grad, np.asarray(init_coils.dofs), args=(weights, shifts), jac=True, method="L-BFGS-B", options=options)
+    res = minimize(val_and_grad, np.asarray(init_coils.dofs), args=(weights, shifts), jac=True, method="L-BFGS-B", options={"maxfun": MAX_EVALUATIONS})
     print(f"Finished in {perf_counter() - t0:.2f} s ({res.nfev} evals, converged={bool(res.success)}: {res.message}), loss {init_loss:.3e} -> {float(res.fun):.3e}")
     x_opt = verify_optimization_result(res, init_loss, MAX_EVALUATIONS, OUTPUT_COILS_JSON, INITIAL_COILS_JSON)
 else:
-    options = {"maxfun": 100}
-    x_opt = np.asarray(init_coils.dofs)
-    worst = {name: math.inf for name in LIMITS}
-    if "normalField" in LIMITS:
-        weights["normalField"] = 0.01
-    for round_number in range(12):
-        # Move each limit by the amount it is still broken, and raise a weight only if that does not help
-        for name in LIMITS:
-            c, _ = violation(name, TERMS[name][1], init_coils.with_dofs(jnp.asarray(x_opt)))
-            shifts[name] = jnp.maximum(0.0, c + shifts[name])
-            if float(jnp.max(c)) > 0.005 and float(jnp.max(c)) > 0.5 * worst[name]:
-                weights[name] *= 3.0
-                shifts[name] = shifts[name] / 3.0
-            worst[name] = float(jnp.max(c))
-        if round_number > 1 and max(worst.values()) < 0.005:
-            break
-        res = minimize(val_and_grad, x_opt, args=(weights, shifts), jac=True, method="L-BFGS-B", options=options)
-        x_opt = np.asarray(res.x, dtype=float)
-        if not (math.isfinite(float(res.fun)) and bool(np.all(np.isfinite(x_opt)))):
-            raise RuntimeError(f"Coil optimization produced non-finite values, refusing to write {OUTPUT_COILS_JSON}.")
+    x_opt = meet_limits(init_coils.dofs)
     print(f"Finished in {perf_counter() - t0:.2f} s")
 opt_coils = init_coils.with_dofs(x_opt)
 for name in LIMITS:
-    most = float(jnp.max(violation(name, TERMS[name][1], opt_coils)[0]))
+    most = float(jnp.max(limit_violation(name, x_opt)))
     print(f"Limit {name}: {'met' if most < 0.01 else 'NOT met'} (limit {TERMS[name][1]:g}, broken by {100 * max(most, 0.0):.1f}%)")
 if surface is not None:
     print(f"<|B.n|>/B0 on the plasma surface: {100 * float(normal_field(opt_coils)[1]):.3f}%")

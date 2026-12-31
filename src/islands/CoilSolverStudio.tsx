@@ -239,7 +239,7 @@ function FilamentDiagnosticsPlots({ res }: { res: FieldJetCoilResult }) {
           </span>
           <span className="plot-legend-item">
             <span style={{ display: "inline-block", width: 12, height: 2.5, background: "#94a3b8" }} />
-            Circles at the start
+            {res.startedFrom === "circles" ? "Circles at the start" : "Coils at the start"}
           </span>
         </div>
       </div>
@@ -808,6 +808,7 @@ export default function CoilSolverStudio({ baseUrl }: CoilSolverStudioProps) {
         bnOverB: boundaryValid ? validFj.plasmaBnOverB : null,
         axisError: validFj.finalBRelError,
         gradientError: validFj.finalGradBRelError,
+        unchangedFrom: validFj.isStart ? validFj.startedFrom : null,
       })
     : null;
   const coilWarnings = spacing?.otherWarnings ?? [];

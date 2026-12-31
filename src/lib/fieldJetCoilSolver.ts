@@ -23,6 +23,7 @@ import {
   LimitPenalty,
   meanSquaredCurvatureTerm,
   normalFieldTerm,
+  limitRatio,
   plasmaDistanceTerm,
   smallestDistance,
   type CoilMethod,
@@ -168,6 +169,10 @@ export interface FieldJetCoilResult {
   keptOrder: number;
   /** Minimized value: field errors plus penalties. */
   minimizedValue: number;
+  /** What the search started from. */
+  startedFrom: "circles" | "coils";
+  /** The coils are still those of the start. */
+  isStart?: boolean;
   method: CoilMethod;
   objectives: CoilObjectives;
   /** Value of every quantity that can have a limit, in SI units (normalField: B.n/B). */
@@ -450,6 +455,7 @@ export function solveFieldJetCoils(
       status: "infeasible",
       reason: `Strict vacuum mode requires I2 = 0 and p2 = 0, but this design has ${parts.join(" and ")}.`,
       converged: false,
+      startedFrom: "circles",
       warnings: [`Non-vacuum equilibrium (${parts.join(", ")}): strict vacuum mode enabled.`],
       physicsNotes: [],
       excludedPlasmaCurrent: hasCurrent,
@@ -922,7 +928,8 @@ export function solveFieldJetCoils(
       const n = pGrid.unitNormal.subarray(3 * turned, 3 * turned + 3);
       const angle = Math.atan2(q[1], q[0]) - Math.atan2(g[1], g[0]);
       const normal = [Math.cos(angle) * n[0] - Math.sin(angle) * n[1], Math.sin(angle) * n[0] + Math.cos(angle) * n[1], n[2]];
-      plasmaDistance = Math.abs(normal.reduce((sum, v, k) => sum + v * (base[3 * near.from + k] - q[k]), 0.0));
+      // Negative inside the plasma
+      plasmaDistance = normal.reduce((sum, v, k) => sum + v * (base[3 * near.from + k] - q[k]), 0.0);
     }
     return { coilDistance: smallestDistance(base, keepOut(all, DISTANCE_POINTS), DISTANCE_POINTS).distance, plasmaDistance };
   };
@@ -1091,10 +1098,10 @@ export function solveFieldJetCoils(
       force: forceTerm(state, fieldPref, finalCurrentA, Number.POSITIVE_INFINITY, none).largest,
     };
     const limits = COIL_TERMS.filter(({ id }) => isCoilLimit(id, objectives[id], method) && objectives[id].weight > 0).map(
-      ({ id, isMinimum }) => {
+      ({ id }) => {
         const value = values[id] ?? Number.NaN;
         const limit = objectives[id].limit;
-        return { id, value, limit, met: (isMinimum ? limit / value : value / limit) <= 1.0 + LIMIT_TOLERANCE };
+        return { id, value, limit, met: limitRatio(id, value, limit) <= 1.0 + LIMIT_TOLERANCE };
       }
     );
 
@@ -1125,6 +1132,7 @@ export function solveFieldJetCoils(
       iterations: totalIterations,
       keptOrder: order,
       minimizedValue: run.value,
+      startedFrom: goesOn ? "coils" : "circles",
       method,
       objectives,
       reached: values,
@@ -1156,10 +1164,7 @@ export function solveFieldJetCoils(
       x[nDofs - 1] = 1.0;
     }
     /** Relative amount by which a value breaks its limit. */
-    const excess = (id: CoilTermId, value = Number.NaN): number =>
-      COIL_TERMS.find((term) => term.id === id)?.isMinimum
-        ? objectives[id].limit / value - 1.0
-        : value / objectives[id].limit - 1.0;
+    const excess = (id: CoilTermId, value = Number.NaN): number => limitRatio(id, value, objectives[id].limit) - 1.0;
     let present = describe(M, {
       value: valueAndGrad(x, g),
       iterations: 0,
@@ -1178,7 +1183,7 @@ export function solveFieldJetCoils(
     for (let round = 0; round < MAX_ROUNDS && settled < 2 && stalled < 4 && totalIterations < maxIter; round++) {
       for (const id of ["coilDistance", "plasmaDistance"] as const) {
         const ratio = (reached[id] ?? 1.0) / (present.reached[id] ?? 1.0);
-        if (excess(id, reached[id]) > -0.1) bulge[id] = Math.min(1.03, Math.max(1.0, ratio));
+        if (penalties.has(id) && excess(id, reached[id]) > -0.1) bulge[id] = Math.min(1.03, Math.max(1.0, ratio));
       }
       for (const penalty of penalties.values()) penalty.updateShifts(() => valueAndGrad(x, g));
       const before = { ...reached };
@@ -1189,7 +1194,7 @@ export function solveFieldJetCoils(
       if (missedBy(present) < missedBy(closest)) closest = present;
       for (const [id, penalty] of penalties) {
         const now = excess(id, reached[id]);
-        if (now > ROUND_TOLERANCE && now > 0.5 * excess(id, before[id])) penalty.raiseWeight(3.0);
+        if (now > ROUND_TOLERANCE && !(now <= 0.5 * excess(id, before[id]) && now < Number.POSITIVE_INFINITY)) penalty.raiseWeight(3.0);
       }
       stalled = worst < 0.9 * leastWorst ? 0 : stalled + 1;
       leastWorst = Math.min(leastWorst, worst);
@@ -1205,10 +1210,10 @@ export function solveFieldJetCoils(
     const limitUse: CoilRunPoint["limitUse"] = {};
     // The search looks only at distances near the limit, so measure them here
     const present = penalties.has("coilDistance") || penalties.has("plasmaDistance") ? { ...reached, ...measureDistances() } : reached;
-    for (const { id, isMinimum } of COIL_TERMS) {
+    for (const { id } of COIL_TERMS) {
       const value = present[id];
       if (value !== undefined && penalties.has(id)) {
-        limitUse[id] = isMinimum ? objectives[id].limit / value : value / objectives[id].limit;
+        limitUse[id] = limitRatio(id, value, objectives[id].limit);
       }
     }
     const bnOverB = surface && inUse("normalField") ? (reached.normalField ?? null) : null;
@@ -1245,6 +1250,7 @@ export function solveFieldJetCoils(
   // Raise the Fourier order one step at a time, each time starting from the coils of the order below.
   // The minimized value then never goes up with the order. Coils of a higher order are kept only if
   // they do not raise B.n/B and stay within the limits (isNoWorse).
+  const startDofs = x.slice(0, nDofs - 1);
   const atStart = method === "augmented" ? describe(M, { value: valueAndGrad(x, g), iterations: 0, stop: "converged" }) : null;
   let kept: FieldJetCoilResult | null = null;
   let first: FieldJetCoilResult | null = null;
@@ -1260,6 +1266,7 @@ export function solveFieldJetCoils(
   if (atStart) kept = meetLimits(atStart);
   const result = kept as FieldJetCoilResult;
   result.iterations = totalIterations;
+  result.isStart = startDofs.every((v, i) => v === result.dofs[i]);
   result.runtimeMs = performance.now() - t0;
   const missed = result.limits.filter((l) => !l.met);
   if (method === "augmented" && missed.length > 0) {

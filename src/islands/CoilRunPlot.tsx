@@ -35,7 +35,7 @@ function RunChart(props: {
 }) {
   const { title, note, steps, series, mark, format } = props;
   const [hover, setHover] = useState<number | null>(null);
-  const all = series.flatMap((s) => s.values).filter((v): v is number => v !== null && v > 0);
+  const all = series.flatMap((s) => s.values).filter((v): v is number => v !== null && v > 0 && Number.isFinite(v));
   if (steps.length < 2 || all.length === 0) return null;
   const low = Math.log10(Math.min(...all, mark?.value ?? Infinity) * 0.9);
   const high = Math.log10(Math.max(...all, mark?.value ?? 0) * 1.1);
@@ -89,7 +89,7 @@ function RunChart(props: {
             strokeWidth="2"
             strokeLinejoin="round"
             points={s.values
-              .flatMap((v, i) => (v !== null && v > 0 ? [`${x(steps[i]).toFixed(1)},${y(v).toFixed(1)}`] : []))
+              .flatMap((v, i) => (v !== null && v > 0 && Number.isFinite(v) ? [`${x(steps[i]).toFixed(1)},${y(v).toFixed(1)}`] : []))
               .join(" ")}
           />
         ))}

@@ -153,6 +153,8 @@ describe("boundary fit error", () => {
       good: false,
       text: "Limits not met: Coil length. B·n/B 0.16 %.",
     });
+    expect(coilVerdict({ ...base, limits: [length], unchangedFrom: "circles" }).text).toContain("still the circles at the start");
+    expect(coilVerdict({ ...base, limits: [length], unchangedFrom: "coils" }).text).toContain("still the coils you continued from");
     const bad = coilVerdict({ ...base, limits: [], failsSpacing: true, bnOverB: 0.5 });
     expect(bad.good).toBe(false);
     expect(bad.text).toBe(

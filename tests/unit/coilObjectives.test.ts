@@ -9,6 +9,7 @@ import {
   forceTerm,
   keepOut,
   lengthTerm,
+  limitRatio,
   LimitPenalty,
   meanSquaredCurvatureTerm,
   normalFieldTerm,
@@ -218,7 +219,42 @@ describe("augmented Lagrangian", () => {
   }, 60_000);
 });
 
+describe("distances that are not positive", () => {
+  it("never meet a limit and rank worst", () => {
+    for (const value of [0, -0.1, Number.NaN]) expect(limitRatio("plasmaDistance", value, 0.1)).toBe(Infinity);
+    expect(limitRatio("length", Number.NaN, 3)).toBe(Infinity);
+    expect(limitRatio("plasmaDistance", 0.2, 0.1)).toBe(0.5);
+    expect(limitRatio("length", 6, 3)).toBe(2);
+  });
+
+  it("are reported as a missed limit when coils lie inside the plasma", () => {
+    // Without a boundary the distance is that to the axis less the plasma radius, here far larger than the coils
+    const input = inputFor("precise-qa");
+    const target = { ...input.target, plasmaBoundary: undefined, plasmaRadius: 3 };
+    const objectives = defaultCoilObjectives({ ...input, target });
+    for (const id of ["length", "curvature", "coilDistance"] as const) objectives[id].on = false;
+    for (const method of ["weighted", "augmented"] as const) {
+      const r = solveFieldJetCoils({ ...input, target, objectives, method, maxIterations: 3 });
+      const gap = r.limits.find((l) => l.id === "plasmaDistance")!;
+      expect(gap.value).toBeLessThan(0);
+      expect(gap.met).toBe(false);
+    }
+  });
+});
+
 describe("continuing and exporting", () => {
+  it("says when the coils are still those of the start", () => {
+    const input = inputFor("precise-qa");
+    // Circles meet a wide length limit, so with nothing else to improve they stay
+    const objectives = defaultCoilObjectives(input);
+    for (const id of Object.keys(objectives) as (keyof typeof objectives)[]) objectives[id].on = id === "length";
+    const run = { ...input, method: "augmented" as const, maxIterations: 20 };
+    const circles = solveFieldJetCoils({ ...run, objectives });
+    expect([circles.isStart, circles.startedFrom]).toEqual([true, "circles"]);
+    const next = solveFieldJetCoils({ ...run, start: { dofs: circles.dofs, fourierOrder: circles.fourierOrder } });
+    expect([next.isStart, next.startedFrom]).toEqual([false, "coils"]);
+  });
+
   it("goes on from earlier coils and does not raise the minimized value", () => {
     const input = inputFor("precise-qa");
     const first = solveFieldJetCoils({ ...input, maxIterations: 40 });
