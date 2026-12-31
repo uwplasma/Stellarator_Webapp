@@ -57,8 +57,8 @@ const solveInput = (e: NearaxDatabaseEntry, fourierOrder: number) => {
 };
 
 const limitsMet = (r: FieldJetCoilResult) => ({
-  coilGap: r.minCoilCoilDistance >= MIN_COIL_GAP_M,
-  plasmaGap: r.minCoilPlasmaDistance >= MIN_COIL_GAP_M,
+  coilGap: r.reached.coilDistance! >= MIN_COIL_GAP_M,
+  plasmaGap: r.reached.plasmaDistance! >= MIN_COIL_GAP_M,
   curvature: r.maxCurvature <= 1.05 * r.maxCurvatureTarget,
 });
 
