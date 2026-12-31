@@ -39,13 +39,13 @@ const homeUrl = new URL(base, siteOrigin).href;
 
 const fullTitle =
   title === "UWPlasma Stellarators" || title === "UWPlasma Stellarator Portal"
-    ? "UWPlasma Stellarators: Database, Near-Axis Builder & Modular Coil Studio"
+    ? "Design a Stellarator and Its Coils in Your Browser | UWPlasma"
     : `${title} | UWPlasma Stellarators`;
 
 const navLinks = [
+  { href: `${base}explore/`, label: "Create a stellarator" },
+  { href: `${base}coils/`, label: "Design coils" },
   { href: `${base}catalog/`, label: "Database" },
-  { href: `${base}explore/`, label: "Builder" },
-  { href: `${base}coils/`, label: "Coils" },
   { href: `${base}codes/`, label: "Software" },
   { href: `${base}science/`, label: "Science" },
 ];
