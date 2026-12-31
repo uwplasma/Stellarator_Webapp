@@ -71,7 +71,16 @@ export interface VmexDesign {
     volume: number;
     field: number;
     symmetry_error: { kind: string; value: number; helicity_n?: number } | null;
-    effective_ripple: { s: number[]; values: number[]; mboz: number; nboz: number } | null;
+    effective_ripple: {
+      s: number[];
+      values: number[];
+      mboz: number;
+      nboz: number;
+      nodes_per_period: number;
+      n_pitch: number;
+      n_transits: number;
+      n_lines: number;
+    } | null;
   };
   iota: { s: number[]; values: number[] };
   boundary: { modes: number[][]; raxis_cc: number[]; zaxis_cs: number[] };

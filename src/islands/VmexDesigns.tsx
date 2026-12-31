@@ -408,7 +408,8 @@ export default function VmexDesigns({ baseUrl }: { baseUrl: string }) {
               </p>
               <p>
                 The effective ripple is shown to the power 3/2 (epsilon_eff^(3/2)) at half the magnetic flux, computed with
-                NEO_JAX. It is shown only when two Boozer resolutions agree to 10%, and "Not given" means they did not.
+                NEO_JAX. It is shown only when it no longer changes by more than 10% with resolution. "Not given" means that
+                was not reached.
               </p>
               <p>
                 Data licence: {index.license}.{" "}

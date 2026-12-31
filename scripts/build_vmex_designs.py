@@ -81,19 +81,56 @@ def boozer_edge(wout):
     return out
 
 
+# Settings of the effective ripple: name, first value, largest value tried.
+RIPPLE_SETTINGS = (
+    ("nodes_per_period", 16, 128),  # nodes along a field line in each field period
+    ("n_pitch", 4, 32),             # pitch nodes per interval
+    ("n_transits", 3, 24),          # length of each field line, in toroidal turns
+    ("mboz", 24, 96),               # Boozer modes, mboz = nboz
+    ("n_lines", 16, 64),            # field lines
+)
+
+
 def effective_ripple(wout):
-    """epsilon_eff^(3/2), published only where two Boozer resolutions agree to 10%."""
+    """epsilon_eff^(3/2), published only when no setting changes it by more than 10% when doubled.
+
+    Each setting is doubled in turn, then all of them together. A change above
+    10% at any radius keeps the finer value and starts again. The result is None if a setting passes its
+    largest value first. NEO_JAX's default sampling alone is too coarse for some
+    quasi-isodynamic fields.
+    """
     import numpy as np
+    from neo_jax import RippleBudget
     from vmex.core.neoclassical import epsilon_effective_3_2_from_wout
 
     surfaces = [0.25, 0.5, 0.75]
-    coarse = np.asarray(epsilon_effective_3_2_from_wout(wout, surfaces, mboz=16, nboz=16), float)
-    fine = np.asarray(epsilon_effective_3_2_from_wout(wout, surfaces, mboz=24, nboz=24), float)
-    change = np.abs(fine - coarse) / np.abs(fine)
-    print("  effective ripple^(3/2):", fine, "change with resolution:", change)
-    if not np.all(np.isfinite(fine)) or np.any(fine < 0) or np.any(change > 0.10):
-        return None
-    return {"s": surfaces, "values": [float(f"{v:.3e}") for v in fine], "mboz": 24, "nboz": 24}
+
+    def ripple(setting):
+        budget = RippleBudget(**{k: v for k, v in setting.items() if k != "mboz"})
+        out = np.asarray(epsilon_effective_3_2_from_wout(
+            wout, surfaces, mboz=setting["mboz"], nboz=setting["mboz"], budget=budget), float)
+        print(f"  ripple^(3/2) {[float(f'{v:.4e}') for v in out]} at {setting}", flush=True)
+        return out
+
+    setting = {name: first for name, first, _ in RIPPLE_SETTINGS}
+    value = ripple(setting)
+    changed = True
+    while changed:
+        changed = False
+        for names in [(name,) for name, _, _ in RIPPLE_SETTINGS] + [tuple(setting)]:
+            if not np.all(np.isfinite(value)) or np.any(value < 0):
+                return None
+            finer = setting | {name: 2 * setting[name] for name in names}
+            passed = [name for name, _, largest in RIPPLE_SETTINGS if finer[name] > largest]
+            if passed:
+                print(f"  ripple NOT GIVEN: {passed} would pass the largest value", flush=True)
+                return None
+            other = ripple(finer)
+            if not np.all(np.abs(other - value) <= 0.10 * np.abs(other)):
+                setting, value, changed = finer, other, True
+                break
+    return {"s": surfaces, "values": [float(f"{v:.3e}") for v in value],
+            **setting, "nboz": setting["mboz"]}
 
 
 def text_fields(entry):
