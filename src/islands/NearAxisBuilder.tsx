@@ -621,7 +621,7 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
       setCopyStatus("Could not save the design in this browser tab. Enable session storage or export VMEC/NEARAX files instead.");
       return;
     }
-    window.location.href = `${base}coils/?source=builder&handoff=${encodeURIComponent(handoffId)}`;
+    window.location.href = `${base}coils/axis/?source=builder&handoff=${encodeURIComponent(handoffId)}`;
   };
 
   // Full-fidelity JSON/CSV exports use currentScriptSpec() + exportSolution directly

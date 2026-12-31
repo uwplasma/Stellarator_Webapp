@@ -1,0 +1,61 @@
+---
+/** The parts of the coil model that both coil pages share. The slot holds what is made small. */
+---
+
+<section id="computed" class="models" aria-labelledby="models-title">
+  <h2 id="models-title">How the coils are found</h2>
+
+  <div class="model">
+    <div>
+      <h3>Each coil is a closed curve</h3>
+      <p>
+        A few waves along the wire give its shape. The highest number of waves is the Fourier order. The search starts
+        from circles with order 2 and adds one order at a time, each time from the best coils so far. The other coils
+        follow from the field periods and the symmetry of the stellarator.
+      </p>
+    </div>
+    <math display="block">
+      <mi mathvariant="bold">r</mi><mo>(</mo><mi>t</mi><mo>)</mo><mo>=</mo>
+      <msub><mi mathvariant="bold">a</mi><mn>0</mn></msub><mo>+</mo>
+      <munderover><mo>&sum;</mo><mrow><mi>k</mi><mo>=</mo><mn>1</mn></mrow><mi>M</mi></munderover>
+      <msub><mi mathvariant="bold">a</mi><mi>k</mi></msub><mi>cos</mi><mi>k</mi><mi>t</mi><mo>+</mo>
+      <msub><mi mathvariant="bold">b</mi><mi>k</mi></msub><mi>sin</mi><mi>k</mi><mi>t</mi>
+    </math>
+  </div>
+
+  <div class="model">
+    <div>
+      <h3>The current makes the field</h3>
+      <p>The Biot-Savart law gives the magnetic field of all coils at any point. All coils carry the same current.</p>
+    </div>
+    <math display="block">
+      <mi mathvariant="bold">B</mi><mo>(</mo><mi mathvariant="bold">x</mi><mo>)</mo><mo>=</mo>
+      <mfrac><mrow><msub><mi>&mu;</mi><mn>0</mn></msub><mi>I</mi></mrow><mrow><mn>4</mn><mi>&pi;</mi></mrow></mfrac>
+      <mo>&oint;</mo>
+      <mfrac>
+        <mrow><mi>d</mi><mi mathvariant="bold">r</mi><mo>&times;</mo><mo>(</mo><mi mathvariant="bold">x</mi><mo>&minus;</mo><mi mathvariant="bold">r</mi><mo>)</mo></mrow>
+        <msup><mrow><mo>|</mo><mi mathvariant="bold">x</mi><mo>&minus;</mo><mi mathvariant="bold">r</mi><mo>|</mo></mrow><mn>3</mn></msup>
+      </mfrac>
+    </math>
+  </div>
+
+  <slot />
+
+  <div class="model">
+    <div>
+      <h3>Limits keep the coils buildable</h3>
+      <p>
+        Length, curvature and distances have limits. Here <i>c</i> says by how much a limit is broken. In the weighted
+        sum <i>s</i> is zero. In the augmented Lagrangian <i>s</i> grows after each round until every limit holds within
+        1 percent, or the page says which one cannot be met. The force between coils leaves out the force of a coil on
+        itself.
+      </p>
+    </div>
+    <math display="block">
+      <mi>w</mi><mspace width="0.2em" />
+      <msup><mrow><mi>max</mi><mo>(</mo><mn>0</mn><mo>,</mo><mi>c</mi><mo>+</mo><mi>s</mi><mo>)</mo></mrow><mn>2</mn></msup>
+      <mo>,</mo><mspace width="0.8em" />
+      <mi>s</mi><mo>&larr;</mo><mi>max</mi><mo>(</mo><mn>0</mn><mo>,</mo><mi>c</mi><mo>+</mo><mi>s</mi><mo>)</mo>
+    </math>
+  </div>
+</section>

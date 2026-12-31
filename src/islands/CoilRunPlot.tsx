@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { COIL_TERMS, type CoilTermId } from "../lib/coilObjectives";
-import type { CoilRunPoint } from "../lib/fieldJetCoilSolver";
+import type { CoilPurpose, CoilRunPoint } from "../lib/fieldJetCoilSolver";
 
 interface Series {
   label: string;
@@ -112,17 +112,19 @@ function RunChart(props: {
   );
 }
 
-export default function CoilRunPlot({ history }: { history: CoilRunPoint[] }) {
+export default function CoilRunPlot({ history, purpose }: { history: CoilRunPoint[]; purpose: CoilPurpose }) {
   // A long run has far more points than the plot has pixels
   const every = Math.ceil(history.length / 300);
   const points = history.filter((_, i) => i % every === 0 || i === history.length - 1);
   const steps = points.map((p) => p.iteration);
   const limits = COIL_TERMS.filter(({ id }) => points.some((p) => p.limitUse[id] !== undefined));
-  const errors: Series[] = [
-    { label: "B·n/B on the surface", color: COLORS[0], values: points.map((p) => p.bnOverB) },
-    { label: "Field on the axis", color: COLORS[1], values: points.map((p) => p.axisField) },
-    { label: "Gradient on the axis", color: COLORS[2], values: points.map((p) => p.axisGradient) },
-  ].filter((s) => s.values.some((v) => v !== null));
+  const errors: Series[] =
+    purpose === "surface"
+      ? [{ label: "B·n/B on the surface", color: COLORS[0], values: points.map((p) => p.bnOverB) }]
+      : [
+          { label: "Field on the axis", color: COLORS[1], values: points.map((p) => p.axisField) },
+          { label: "Gradient on the axis", color: COLORS[2], values: points.map((p) => p.axisGradient) },
+        ];
 
   return (
     <div className="multiplot-grid" style={{ paddingTop: "1.25rem", borderTop: "1px solid var(--rule)" }}>

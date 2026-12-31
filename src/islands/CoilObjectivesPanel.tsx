@@ -1,3 +1,4 @@
+import type { CoilPurpose } from "../lib/fieldJetCoilSolver";
 import { useEffect, useState } from "react";
 import {
   COIL_TERMS,
@@ -111,20 +112,26 @@ function TermRow(props: {
   );
 }
 
+/** Whether an objective belongs to the page: the field on the axis or the normal field on a surface, not both. */
+export const isTermFor = (id: CoilTermId, purpose: CoilPurpose): boolean =>
+  purpose === "surface" ? id !== "axisField" && id !== "axisGradient" : id !== "normalField";
+
 /** Switches, weights and limits of the coil objectives, and the way the limits are used. */
 export default function CoilObjectivesPanel(props: {
   objectives: CoilObjectives;
   /** Changes when the defaults come back, to clear what was typed. */
   resets: number;
   method: CoilMethod;
+  purpose: CoilPurpose;
   hasSurface: boolean;
   onChange: (id: CoilTermId, change: Partial<CoilTermSetting>) => void;
   onMethod: (method: CoilMethod) => void;
 }) {
-  const { objectives, resets, method, hasSurface, onChange, onMethod } = props;
+  const { objectives, resets, method, purpose, hasSurface, onChange, onMethod } = props;
+  const terms = COIL_TERMS.filter(({ id }) => isTermFor(id, purpose));
   return (
-    <details id="coil-objectives" className="coil-objectives">
-      <summary>Objectives, weights and limits</summary>
+    <section id="coil-objectives" className="coil-objectives">
+      <h3>Objectives, weights and limits</h3>
       <p className="coil-term-help">
         Weight: how much an objective counts compared with the others. Limit: the largest value allowed, or the smallest for
         a distance.
@@ -133,7 +140,7 @@ export default function CoilObjectivesPanel(props: {
         <span />
         <span className="coil-terms-head">Weight</span>
         <span className="coil-terms-head">Limit</span>
-        {COIL_TERMS.map((term) => (
+        {terms.map((term) => (
           <TermRow
             key={`${term.id} ${resets}`}
             term={term}
@@ -155,6 +162,6 @@ export default function CoilObjectivesPanel(props: {
           <span>Augmented Lagrangian. Limits are met, or the page says that they cannot be met. Takes longer.</span>
         </label>
       </fieldset>
-    </details>
+    </section>
   );
 }

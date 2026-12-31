@@ -319,7 +319,7 @@ export default function ConfigDetail({ baseUrl }: ConfigDetailProps) {
       window.location.href = `${joinBase(baseUrl, "explore/")}?id=${row.id}`;
       return;
     }
-    window.location.href = `${joinBase(baseUrl, "coils/")}?source=builder&handoff=${encodeURIComponent(handoffId)}`;
+    window.location.href = `${joinBase(baseUrl, "coils/axis/")}?source=builder&handoff=${encodeURIComponent(handoffId)}`;
   };
 
   return (

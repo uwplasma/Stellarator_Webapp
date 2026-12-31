@@ -67,8 +67,13 @@ export interface NearAxisFieldJetTarget {
   plasmaBoundary?: VmecBoundaryData;
 }
 
+/** What the coils are for: the normal field on a given surface, or the field on the magnetic axis. */
+export type CoilPurpose = "surface" | "axis";
+
 export interface FieldJetCoilInput {
   target: NearAxisFieldJetTarget;
+  /** Default: "surface". Without a surface it is always "axis". */
+  purpose?: CoilPurpose;
   /** Base modular coils per half field period (2..8). */
   coilsPerHalfPeriod: number;
   /** Initial coil minor radius around the magnetic axis [m]. */
@@ -397,16 +402,18 @@ export function defaultCoilObjectives(
     | "clearanceWeight"
     | "gradBWeight"
     | "maxCoilLength"
+    | "purpose"
   >
 ): CoilObjectives {
+  const forSurface = Boolean(input.target.plasmaBoundary) && input.purpose !== "axis";
   const { target, coilRadius, maxCurvatureTarget: kappa } = input;
   const totalCoils = 2 * target.nfp * input.coilsPerHalfPeriod;
   const coilGap = Math.min(0.14, 0.55 * (target.axisLength / totalCoils));
   const coilCurrent = (target.B0 * target.axisLength) / (MU0 * totalCoils);
   return {
-    normalField: { on: Boolean(target.plasmaBoundary), weight: NORMAL_FIELD_WEIGHT, limit: 0.005 },
-    axisField: { on: true, weight: 1, limit: 0 },
-    axisGradient: { on: true, weight: input.gradBWeight ?? 0.35, limit: 0 },
+    normalField: { on: forSurface, weight: NORMAL_FIELD_WEIGHT, limit: 0.005 },
+    axisField: { on: !forSurface, weight: 1, limit: 0 },
+    axisGradient: { on: !forSurface, weight: input.gradBWeight ?? 0.35, limit: 0 },
     length: { on: true, weight: LENGTH_WEIGHT, limit: input.maxCoilLength ?? DEFAULT_LENGTH_FACTOR * TWO_PI * coilRadius },
     curvature: { on: true, weight: 0.25 * input.curvatureWeight * kappa * kappa, limit: kappa },
     meanSquaredCurvature: { on: false, weight: 1, limit: 8 },
@@ -1038,17 +1045,17 @@ export function solveFieldJetCoils(
     const minCcDist = Math.sqrt(minCcD2);
     const curves = measureDistances();
     const warnings: string[] = [];
-    if (bRelErr > 0.03) {
+    if (inUse("axisField") && bRelErr > 0.03) {
       warnings.push(
         `The field error on the axis is ${(100 * bRelErr).toFixed(2)}%, above 3%. Try more coils per half period or a higher Fourier order.`
       );
     }
-    if (gradBRelErr > 0.15) {
+    if (inUse("axisGradient") && gradBRelErr > 0.15) {
       warnings.push(
         `The error of the field gradient on the axis is ${(100 * gradBRelErr).toFixed(1)}%, above 15%.`
       );
     }
-    if (plasmaBnOverB !== null && plasmaBnOverB > 0.05) {
+    if (inUse("normalField") && plasmaBnOverB !== null && plasmaBnOverB > 0.05) {
       warnings.push(
         `B·n/B on the plasma surface is ${(100 * plasmaBnOverB).toFixed(2)}%, above 5%.`
       );
@@ -1252,6 +1259,10 @@ export function solveFieldJetCoils(
   // they do not raise B.n/B and stay within the limits (isNoWorse).
   const startDofs = x.slice(0, nDofs - 1);
   const atStart = method === "augmented" ? describe(M, { value: valueAndGrad(x, g), iterations: 0, stop: "converged" }) : null;
+  const fieldError = (r: FieldJetCoilResult) =>
+    inUse("axisField") || inUse("axisGradient")
+      ? Math.hypot(r.finalBRelError, Math.sqrt(0.35) * r.finalGradBRelError)
+      : (r.plasmaBnOverB ?? 0);
   let kept: FieldJetCoilResult | null = null;
   let first: FieldJetCoilResult | null = null;
   const firstOrder = goesOn ? M : 2;
@@ -1260,7 +1271,7 @@ export function solveFieldJetCoils(
     lastOrder = order;
     const next = search(order, maxIter);
     first ??= next;
-    if (!kept || isNoWorse(next, kept, first, inUse("curvature"), inUse("coilDistance") && inUse("plasmaDistance"))) kept = next;
+    if (!kept || isNoWorse(next, kept, first, fieldError, inUse("curvature"), inUse("coilDistance") && inUse("plasmaDistance"))) kept = next;
     onOrder?.(kept, order);
   }
   if (atStart) kept = meetLimits(atStart);
@@ -1289,8 +1300,8 @@ export function solveFieldJetCoils(
 const LIMIT_RISE = 1.03;
 
 /**
- * Whether coils of a higher order can replace the coils kept so far. B.n/B may not rise, with one percent
- * allowed for the difference between surface grids. Curvature and distances may be 3 percent worse than the
+ * Whether coils of a higher order can replace the coils kept so far. The field error (on the axis if that is an
+ * objective, or else B.n/B) may not rise, with one percent allowed for the difference between surface grids. Curvature and distances may be 3 percent worse than the
  * limit, or than the coils of the first order if those break it. The first order is the reference for all
  * orders, so small rises cannot add up.
  */
@@ -1298,12 +1309,13 @@ function isNoWorse(
   next: FieldJetCoilResult,
   kept: FieldJetCoilResult,
   first: FieldJetCoilResult,
+  fieldError: (r: FieldJetCoilResult) => number,
   limitCurvature: boolean,
   limitGaps: boolean
 ): boolean {
   const gapOk = (gap = 0, firstGap = 0) => !limitGaps || LIMIT_RISE * gap >= Math.min(MIN_COIL_GAP_M, firstGap);
   return (
-    (next.plasmaBnOverB ?? 0) <= 1.01 * (kept.plasmaBnOverB ?? 0) &&
+    fieldError(next) <= 1.01 * fieldError(kept) &&
     (!limitCurvature || next.maxCurvature <= LIMIT_RISE * Math.max(1.05 * next.maxCurvatureTarget, first.maxCurvature)) &&
     gapOk(next.reached.coilDistance, first.reached.coilDistance) &&
     gapOk(next.reached.plasmaDistance, first.reached.plasmaDistance)

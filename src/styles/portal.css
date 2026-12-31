@@ -737,7 +737,7 @@ table.data-table tr.selected td {
 
 /* Coil objectives */
 .coil-objectives { margin: 0.6rem 0; font-size: 0.8rem; }
-.coil-objectives summary { cursor: pointer; font-weight: 600; padding: 0.35rem 0; }
+.coil-objectives h3 { font-size: 0.86rem; margin: 0.9rem 0 0.35rem; }
 .coil-terms, .coil-term { display: grid; grid-template-columns: minmax(0, 1fr) 54px 84px; gap: 0.3rem 0.4rem; align-items: center; }
 .coil-term { grid-column: 1 / -1; }
 .coil-terms-head { color: var(--ink-muted); font-size: 0.74rem; }
@@ -747,9 +747,12 @@ table.data-table tr.selected td {
 .coil-term .coil-term-help, .coil-term-bad { padding-left: 1.2rem; }
 .coil-term-bad { color: var(--bad); }
 .coil-number[aria-invalid="true"] { border-color: var(--bad); }
-.coil-notes { margin-top: 0.35rem; font-size: 0.82rem; }
-.coil-notes summary { cursor: pointer; }
-.coil-notes ul { margin: 0.35rem 0 0; padding-left: 1.1rem; }
+.coil-notes { margin: 0.35rem 0 0; padding-left: 1.1rem; font-size: 0.82rem; }
+.coil-upload { margin: 0 0 0.85rem; font-size: 0.78rem; color: var(--ink-muted); }
+.coil-upload label { display: block; margin-bottom: 0.3rem; color: var(--ink); }
+.coil-upload input { max-width: 100%; }
+.coil-upload p { margin: 0.35rem 0 0; }
+.coil-upload [role="alert"] { color: var(--bad); }
 .coil-results { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
 /* In one column: verdict, picture, controls, then results, plots and downloads. */
 @media (max-width: 1020px) {
@@ -1061,4 +1064,37 @@ select:focus-visible {
     padding: 0.3rem 0.52rem;
     font-size: 0.83rem;
   }
+}
+
+/* Models and equations: plain words on the left, the equation or a sketch on the right */
+.page-switch { margin: 0.6rem 0 0; }
+.models { margin-top: 3.5rem; max-width: 68rem; }
+.models > h2 { font-size: 1.5rem; margin: 0 0 0.5rem; }
+.models > p { max-width: 42rem; line-height: 1.65; }
+.model {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 1rem 3rem;
+  align-items: center;
+  padding: 1.6rem 0;
+  border-top: 1px solid var(--rule);
+}
+.models > h2 + .model { border-top: 0; }
+.model.wide { grid-template-columns: minmax(0, 1fr); }
+.model h3 { font-size: 1.05rem; margin: 0 0 0.35rem; }
+.model p { margin: 0; max-width: 40rem; line-height: 1.65; }
+.model figure { margin: 0; }
+.model math { font-size: 1.15rem; overflow-x: auto; padding: 0.4rem 0; }
+.model svg { width: 100%; max-width: 300px; display: block; margin: 0 auto 0.6rem; }
+.model svg text { font: 11px var(--sans); fill: var(--ink-muted); }
+.model svg path { fill: none; stroke-width: 1.8; }
+.model svg .surface { stroke: var(--ink-muted); stroke-width: 2.4; }
+.model svg .normal { stroke: var(--ink); }
+.model svg .field, .model svg .part { stroke: var(--accent); }
+.model svg .guide { stroke: var(--rule-strong); stroke-dasharray: 3 3; }
+.model svg .normal-tip { fill: var(--ink); stroke: none; }
+.model svg .field-tip { fill: var(--accent); stroke: none; }
+@media (max-width: 720px) {
+  .models { margin-top: 2.5rem; }
+  .model { grid-template-columns: minmax(0, 1fr); padding: 1.25rem 0; }
 }

@@ -1,6 +1,7 @@
 ---
-import BaseLayout from "../layouts/BaseLayout.astro";
+import CoilEquations from "../components/CoilEquations.astro";
 import CoilSolverStudio from "../islands/CoilSolverStudio";
+import BaseLayout from "../layouts/BaseLayout.astro";
 
 const baseUrl = import.meta.env.BASE_URL;
 const base = baseUrl.endsWith("/") ? baseUrl : `${baseUrl}/`;
@@ -17,65 +18,86 @@ const appSchema = {
 ---
 
 <BaseLayout
-  title="Design coils"
-  description="Design stellarator coils in your browser. Choose the objectives, weights and limits, and download the coils for ESSOS and MAKEGRID."
+  title="Coils for a plasma surface"
+  description="Design stellarator coils for a plasma surface in your browser. Use a ready-made design or your own VMEC file, set objectives and limits, and download the coils."
   structuredData={appSchema}
 >
   <header class="page-header">
-    <p class="page-kicker">Filament coils and coils on a winding surface</p>
-    <h1 class="page-title">Design coils</h1>
+    <h1 class="page-title">Coils for a plasma surface</h1>
     <p class="page-lead">
-      Pick a design to get coils for it at once. Then change the objectives, weights and limits, watch the search, and download the coils for ESSOS and MAKEGRID.
-      <a href="#computed">What is computed</a>.
+      Start from the shape of a plasma, one of ours or your own VMEC file. The solver bends the coils until their
+      magnetic field runs along that surface.
+    </p>
+    <p class="page-switch">
+      Do you have a near-axis design and no exact surface? <a href={`${base}coils/axis/`}>Design coils from the magnetic axis</a>.
     </p>
   </header>
-  <CoilSolverStudio client:load baseUrl={baseUrl} />
+  <CoilSolverStudio client:load baseUrl={baseUrl} purpose="surface" />
 
-  <section id="computed" class="prose" style="margin-top: 2rem; max-width: 72ch;">
-    <h2>What is computed</h2>
+  <CoilEquations>
+    <div class="model">
+      <div>
+        <h3>The field must not cross the surface</h3>
+        <p>
+          Inside a stellarator the field lines stay on nested surfaces. So the solver makes the part of the field that
+          points through the plasma surface small, averaged over the surface. B<sub>0</sub> is the field on the axis.
+          The page shows the average of |B&middot;n| divided by the average of |B|.
+        </p>
+      </div>
+      <figure>
+        <svg viewBox="0 0 260 130" role="img" aria-label="Field line along a surface, and a small part of the field along the surface normal">
+          <path d="M10 95 C70 40 180 40 250 95" class="surface" />
+          <path d="M130 54 L130 14" class="normal" marker-end="url(#tip-normal)" />
+          <path d="M130 54 L215 44" class="field" marker-end="url(#tip-field)" />
+          <path d="M215 54 L215 47" class="part" />
+          <path d="M130 54 L215 54" class="guide" />
+          <text x="138" y="22">n</text><text x="222" y="42">B</text><text x="222" y="62">B&middot;n</text>
+          <text x="12" y="118">plasma surface</text>
+          <defs>
+            <marker id="tip-normal" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L8 4 L0 8 z" class="normal-tip" /></marker>
+            <marker id="tip-field" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L8 4 L0 8 z" class="field-tip" /></marker>
+          </defs>
+        </svg>
+        <math display="block">
+          <mfrac><mn>1</mn><mrow><mi>A</mi><msubsup><mi>B</mi><mn>0</mn><mn>2</mn></msubsup></mrow></mfrac>
+          <mo>&int;</mo>
+          <msup><mrow><mo>(</mo><mi mathvariant="bold">B</mi><mo>&middot;</mo><mi mathvariant="bold">n</mi><mo>)</mo></mrow><mn>2</mn></msup>
+          <mi>d</mi><mi>A</mi>
+        </math>
+      </figure>
+    </div>
+  </CoilEquations>
+
+  <section class="models" aria-labelledby="winding-title">
+    <h2 id="winding-title">Coils on a winding surface</h2>
+    <div class="model">
+      <div>
+        <h3>First a sheet of current, then coils</h3>
+        <p>
+          Here all coils lie on one surface around the plasma, at the distance you choose. The REGCOIL method finds a
+          smooth current <b>K</b> on that surface, given by a potential &Phi;. It makes B&middot;n on the plasma small and
+          keeps the current low. The smoothness &lambda; balances the two. Lines of constant &Phi; become the coils.
+        </p>
+      </div>
+      <math display="block">
+        <mtable columnalign="left" rowspacing="0.8em">
+          <mtr><mtd><mi mathvariant="bold">K</mi><mo>=</mo><mi mathvariant="bold">n</mi><mo>&times;</mo><mo>&nabla;</mo><mi>&Phi;</mi></mtd></mtr>
+          <mtr><mtd>
+            <mo>&int;</mo><msup><mrow><mo>(</mo><mi mathvariant="bold">B</mi><mo>&middot;</mo><mi mathvariant="bold">n</mi><mo>)</mo></mrow><mn>2</mn></msup><mi>d</mi><mi>A</mi>
+            <mo>+</mo><mi>&lambda;</mi><mo>&int;</mo><msup><mrow><mo>|</mo><mi mathvariant="bold">K</mi><mo>|</mo></mrow><mn>2</mn></msup><mi>d</mi><mi>A</mi>
+          </mtd></mtr>
+        </mtable>
+      </math>
+    </div>
+  </section>
+
+  <section class="models" aria-labelledby="left-out-title">
+    <h2 id="left-out-title">What is left out</h2>
     <p>
-      <strong>Near-axis filament coils</strong> are fitted to the magnetic field and its first derivatives on the
-      magnetic axis, taken from the first-order near-axis expansion, and to a small normal field on the plasma
-      surface, within limits on length, curvature and distances. You can switch each of these on or off. If the design
-      has no valid surface, only the axis is used.
+      Currents in the plasma make a magnetic field of their own. It is not part of the calculation, which is exact only
+      for a plasma without pressure and current. With pressure or current, use the result as a start and check it with a
+      free-boundary equilibrium. The surfaces of our near-axis designs are approximate. A VMEC file gives the exact one.
     </p>
-    <p>
-      <strong>Winding-surface coils</strong> follow the REGCOIL method. A current on a surface around the plasma is
-      chosen to make the normal field on the plasma surface small. That surface also comes from the near-axis
-      expansion.
-    </p>
-    <p>
-      <strong>Left out:</strong> the magnetic field made by currents in the plasma. With no pressure and no current
-      there are none. Otherwise the coils miss the design by that field, more so at higher pressure or current.
-      Check with a free-boundary equilibrium calculation.
-    </p>
-    <details>
-      <summary>Equations and models</summary>
-      <p>
-        Both methods use the Biot-Savart law, B(r) = (mu0 I / 4 pi) &int; dl &times; (r &minus; r') / |r &minus; r'|^3,
-        and repeat the coils by field periods and stellarator symmetry.
-      </p>
-      <p>
-        <strong>Filament coils.</strong> Each coil is a closed Fourier curve with harmonics up to the chosen Fourier order. All carry the
-        same current. With the default settings, an L-BFGS optimizer minimizes
-        |B &minus; B_t|^2 / |B_t|^2 + 0.35 |&nabla;B &minus; &nabla;B_t|^2 / |&nabla;B_t|^2,
-        summed over points on the axis, plus 15 times the surface average of (B&middot;n)^2 / B0^2, plus a penalty for each
-        limit that is broken. For a limit c &le; 0 the penalty is w max(0, c)^2, averaged over the points of the coils.
-        The augmented Lagrangian uses w max(0, c + s)^2 and moves the shift s after each round by the amount c, until
-        all limits hold within 1%. The force between coils leaves out the force of a coil on itself. The number of
-        harmonics grows from 2 to the chosen order, and each fit starts from the one before. B_t = B0 t, where t is the unit tangent of the axis. A plasma
-        current I2 changes the near-axis shaping, and its curl is removed from the target: &nabla;B_t is replaced by
-        (&nabla;B_t + &nabla;B_t^T) / 2. Pressure p2 does not appear in B_t or &nabla;B_t.
-      </p>
-      <p>
-        <strong>Winding-surface coils.</strong> The surface current is K = n &times; &nabla;Phi, with
-        Phi = G phi / (2 pi) plus a Fourier series. The net current is fixed by the field on the axis,
-        mu0 G = &int; B0 dl. The series minimizes &int; (B&middot;n)^2 dA over the plasma surface plus
-        lambda &int; |K|^2 dA over the winding surface, which is the plasma surface moved outward by the chosen
-        distance. Coils are contour lines of Phi. At second order the plasma surface depends on pressure, so
-        pressure changes its shape here, but not the field of the plasma currents, which stays left out.
-      </p>
-      <p><a href={`${base}science/`}>Physics background</a></p>
-    </details>
+    <p><a href={`${base}science/`}>Read the physics background</a></p>
   </section>
 </BaseLayout>

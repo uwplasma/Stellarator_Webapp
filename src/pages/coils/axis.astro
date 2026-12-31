@@ -1,0 +1,80 @@
+---
+import CoilEquations from "../../components/CoilEquations.astro";
+import CoilSolverStudio from "../../islands/CoilSolverStudio";
+import BaseLayout from "../../layouts/BaseLayout.astro";
+
+const baseUrl = import.meta.env.BASE_URL;
+const base = baseUrl.endsWith("/") ? baseUrl : `${baseUrl}/`;
+---
+
+<BaseLayout
+  title="Coils from the magnetic axis"
+  description="Design stellarator coils in your browser from the magnetic field and its gradient on the magnetic axis of a near-axis design, and download the coils."
+>
+  <header class="page-header">
+    <h1 class="page-title">Coils from the magnetic axis</h1>
+    <p class="page-lead">
+      A near-axis design says exactly what the magnetic field is on the axis, the line in the middle of the plasma. The
+      solver bends the coils until they make that field.
+    </p>
+    <p class="page-switch">
+      Do you have a plasma surface? <a href={`${base}coils/`}>Design coils for a plasma surface</a>.
+    </p>
+  </header>
+  <CoilSolverStudio client:load baseUrl={baseUrl} purpose="axis" />
+
+  <CoilEquations>
+    <div class="model">
+      <div>
+        <h3>The field on the axis must be right</h3>
+        <p>
+          The first term compares the field of the coils with the target, which follows the axis with the strength of the
+          design. The second compares how the field changes next to the axis. That sets how field lines turn around the
+          axis, so it carries the rotational transform. Both are summed over points on the axis, with the weights you
+          choose.
+        </p>
+      </div>
+      <figure>
+        <svg viewBox="0 0 260 130" role="img" aria-label="Magnetic axis with the target field along it and a field line that turns around it">
+          <path d="M10 85 C70 45 180 45 250 85" class="surface" />
+          <path d="M10 70 C45 95 60 20 100 45 S150 85 185 45 S230 60 250 95" class="part" />
+          <path d="M95 57 L165 56" class="field" marker-end="url(#tip-axis)" />
+          <text x="170" y="74">B</text><text x="12" y="112">magnetic axis</text><text x="150" y="28">field line</text>
+          <defs>
+            <marker id="tip-axis" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L8 4 L0 8 z" class="field-tip" /></marker>
+          </defs>
+        </svg>
+        <math display="block">
+          <mfrac>
+            <msup><mrow><mo>|</mo><mi mathvariant="bold">B</mi><mo>&minus;</mo><msub><mi mathvariant="bold">B</mi><mi>t</mi></msub><mo>|</mo></mrow><mn>2</mn></msup>
+            <msup><mrow><mo>|</mo><msub><mi mathvariant="bold">B</mi><mi>t</mi></msub><mo>|</mo></mrow><mn>2</mn></msup>
+          </mfrac>
+          <mo>+</mo><mi>w</mi>
+          <mfrac>
+            <msup><mrow><mo>|</mo><mo>&nabla;</mo><mi mathvariant="bold">B</mi><mo>&minus;</mo><mo>&nabla;</mo><msub><mi mathvariant="bold">B</mi><mi>t</mi></msub><mo>|</mo></mrow><mn>2</mn></msup>
+            <msup><mrow><mo>|</mo><mo>&nabla;</mo><msub><mi mathvariant="bold">B</mi><mi>t</mi></msub><mo>|</mo></mrow><mn>2</mn></msup>
+          </mfrac>
+        </math>
+      </figure>
+    </div>
+    <div class="model wide">
+      <div>
+        <h3>Why the plasma surface is not used</h3>
+        <p>
+          The near-axis expansion is exact on the axis. A surface at some distance from it always carries an error that
+          grows with the distance.
+        </p>
+      </div>
+    </div>
+  </CoilEquations>
+
+  <section class="models" aria-labelledby="left-out-title">
+    <h2 id="left-out-title">What is left out</h2>
+    <p>
+      Coils cannot make the field of a current in the plasma. If the design has one, its part of the gradient is taken
+      out of the target. Pressure does not change the field on the axis at this order. Second derivatives of the field
+      are not used.
+    </p>
+    <p><a href={`${base}science/`}>Read the physics background</a></p>
+  </section>
+</BaseLayout>
