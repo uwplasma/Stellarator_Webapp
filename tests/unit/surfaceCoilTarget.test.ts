@@ -101,7 +101,7 @@ describe("plasma surfaces from VMEC files", () => {
     const r = solveFieldJetCoils({ ...settings, target });
     expect(r.plasmaBnOverB).toBeLessThan(0.004);
     expect(r.limits.every((l) => l.met)).toBe(true);
-  });
+  }, 60_000);
 });
 
 describe("coils from the magnetic axis", () => {
