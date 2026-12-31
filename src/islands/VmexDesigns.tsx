@@ -398,23 +398,19 @@ export default function VmexDesigns({ baseUrl }: { baseUrl: string }) {
                 </div>
               </div>
 
-              <details style={{ fontSize: "0.84rem", color: "var(--ink-muted)" }}>
-                <summary>How these numbers are computed</summary>
+              <section className="vmex-method" style={{ fontSize: "0.84rem", color: "var(--ink-muted)" }}>
+                <h3 style={{ margin: "0 0 0.35rem", fontSize: "1rem", color: "var(--ink)" }}>How these numbers are computed</h3>
                 <p>
-                  All numbers come from the VMEX solve of the input file. Aspect ratio, beta, radii and rotational
-                  transform (iota) are VMEX outputs. The table gives its lowest and highest value between the axis and the edge. The magnetic well is (V'(0) - V'(1)) / V'(0), where V' is the volume per
-                  unit flux, so a positive value is a well.
+                  All come from the VMEX solve of the input file. The magnetic well is (V'(0) - V'(1)) / V'(0), with V' the
+                  volume per unit flux, so a positive value is a well.
                 </p>
                 <p>
-                  The symmetry error for QA and QH measures how far the field strength is from the symmetry. VMEX takes
-                  the average of the squared error on each of ten surfaces, and the number shown is the sum of the ten. The
-                  QI error is the constructed quasi-isodynamic residual of VMEX on six surfaces. The two measures are
-                  different and cannot be compared with each other.
+                  The QA and QH symmetry error is the mean squared error on each of ten surfaces, added up. The QI error is the
+                  constructed quasi-isodynamic residual of VMEX on six surfaces. The two cannot be compared.
                 </p>
                 <p>
-                  The effective ripple is shown to the power 3/2 (epsilon_eff^(3/2)) at half the magnetic flux, computed with
-                  NEO_JAX. It is shown only when it no longer changes by more than 10% with resolution. "Not given" means that
-                  was not reached.
+                  The effective ripple is epsilon_eff^(3/2) at half the magnetic flux, from NEO_JAX. It is shown only when it
+                  no longer changes by more than 10% with resolution.
                 </p>
                 <p>
                   Data licence: {index.license}.{" "}
@@ -423,7 +419,7 @@ export default function VmexDesigns({ baseUrl }: { baseUrl: string }) {
                     : "The input file of this design comes from VMEX."}
                   {shown.boundary_from && ` Its boundary comes from ${shown.boundary_from}.`}
                 </p>
-              </details>
+              </section>
             </div>
           </div>
         )}
