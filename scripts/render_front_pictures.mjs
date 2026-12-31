@@ -7,13 +7,9 @@
  * Writes public/images/front/*.webp. Run it again after a change to a coil solver or its defaults.
  */
 import * as THREE from "three";
+import { entryToFieldJetTarget } from "../src/lib/catalogCoilTarget";
 import { solveRegcoilCoils } from "../src/lib/coilSolver";
-import {
-  buildFieldJetTargetFromNearAxis,
-  getRecommendedCoilDefaults,
-  solveFieldJetCoils,
-} from "../src/lib/fieldJetCoilSolver";
-import { solveNearAxis } from "../src/lib/nearAxisMath";
+import { getRecommendedCoilDefaults, solveFieldJetCoils } from "../src/lib/fieldJetCoilSolver";
 import { buildVmecFluxSurfaceMesh } from "../src/lib/vmecSurface";
 
 const COPPER = 0xb4642d;
@@ -49,12 +45,7 @@ function geometry(mesh, keep) {
 
 function filamentCoils(e) {
   const d = getRecommendedCoilDefaults(e.nfp, e.metrics.min_R0, e.metrics.eval_radius, e.metrics.min_L_grad_B);
-  const { rc, zs, etabar = 1, B0 = 1, I2 = 0, p2 = 0 } = e.inputs;
-  const target = buildFieldJetTargetFromNearAxis(
-    solveNearAxis({ nfp: e.nfp, rc, zs, etabar, B0, I2, nphi: 51 }),
-    { name: e.name, slug: e.slug, B0, etabar, I2, p2, plasmaRadius: e.metrics.eval_radius, nEval: 18 }
-  );
-  return solveFieldJetCoils({ target, ...d, maxIterations: 180, allowVacuumApproximation: true });
+  return solveFieldJetCoils({ ...d, target: entryToFieldJetTarget(e), allowVacuumApproximation: true });
 }
 
 function windingCoils(e) {
