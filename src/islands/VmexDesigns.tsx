@@ -252,10 +252,14 @@ export default function VmexDesigns({ baseUrl }: { baseUrl: string }) {
                 <th>Periods</th>
                 <th>Aspect</th>
                 <th>Beta</th>
-                <th title="Rotational transform from the axis to the edge">Iota</th>
+                <th title="Rotational transform">
+                  Iota,<br />lowest to highest
+                </th>
                 <th>Magnetic well</th>
                 <th>Symmetry error</th>
-                <th>Effective ripple</th>
+                <th>
+                  Ripple to the power 3/2,<br />at half the magnetic flux
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -287,7 +291,7 @@ export default function VmexDesigns({ baseUrl }: { baseUrl: string }) {
                   <td className="mono">{d.nfp}</td>
                   <td className="mono">{d.aspect.toFixed(2)}</td>
                   <td className="mono">{percent(d.beta)}</td>
-                  <td className="mono">{d.iota_axis.toFixed(3)} to {d.iota_edge.toFixed(3)}</td>
+                  <td className="mono">{d.iota_min.toFixed(3)} to {d.iota_max.toFixed(3)}</td>
                   <td className="mono">{vmexWellText(d.magnetic_well)}</td>
                   <td className="mono">{errorText(d.family, d.symmetry_error)}</td>
                   <td className="mono">{rippleText(d.family, d.effective_ripple)}</td>
@@ -367,7 +371,7 @@ export default function VmexDesigns({ baseUrl }: { baseUrl: string }) {
                 value={errorText(design.family, m.symmetry_error?.value ?? null)}
               />
               <Stat
-                label="Effective ripple, half way out"
+                label="Effective ripple to the power 3/2, at half the magnetic flux"
                 value={rippleText(design.family, m.effective_ripple?.values[1] ?? null)}
               />
             </div>
@@ -393,20 +397,25 @@ export default function VmexDesigns({ baseUrl }: { baseUrl: string }) {
               <summary>How these numbers are computed</summary>
               <p>
                 All numbers come from the VMEX solve of the input file. Aspect ratio, beta, radii and rotational
-                transform (iota, shown from the axis to the edge) are VMEX outputs. The magnetic well is (V'(0) - V'(1)) / V'(0), where V' is the volume per
+                transform (iota) are VMEX outputs. The table gives its lowest and highest value between the axis and the edge. The magnetic well is (V'(0) - V'(1)) / V'(0), where V' is the volume per
                 unit flux, so a positive value is a well.
               </p>
               <p>
-                The symmetry error for QA and QH is the two-term quasisymmetry residual of VMEX on ten surfaces. The
+                The symmetry error for QA and QH measures how far the field strength is from the symmetry. VMEX takes
+                the average of the squared error on each of ten surfaces, and the number shown is the sum of the ten. The
                 QI error is the constructed quasi-isodynamic residual of VMEX on six surfaces. The two measures are
                 different and cannot be compared with each other.
               </p>
               <p>
-                The effective ripple is the value of epsilon_eff^(3/2) at normalized toroidal flux 0.5, computed with
+                The effective ripple is shown to the power 3/2 (epsilon_eff^(3/2)) at half the magnetic flux, computed with
                 NEO_JAX. It is shown only when two Boozer resolutions agree to 10%, and "Not given" means they did not.
               </p>
               <p>
-                Data licence: {index.license}. The input files come from VMEX, which has the MIT licence.
+                Data licence: {index.license}.{" "}
+                {design.input_licence
+                  ? `The input file of this design comes from VMEX, which has the ${design.input_licence} licence.`
+                  : "The input file of this design comes from VMEX."}
+                {design.boundary_from && ` Its boundary comes from ${design.boundary_from}.`}
               </p>
             </details>
           </div>

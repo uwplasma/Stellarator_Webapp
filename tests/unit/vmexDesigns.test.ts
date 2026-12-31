@@ -7,12 +7,12 @@ import { errorText, percent, toHeatmap, vmexWellText, type VmexDesign, type Vmex
 const DIR = path.resolve(process.cwd(), "public/data/vmex-db-v1");
 const read = <T>(name: string): T => JSON.parse(fs.readFileSync(path.join(DIR, name), "utf8")) as T;
 const index = read<VmexIndex>("index.json");
+const list = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), "scripts/vmex_designs.json"), "utf8")) as {
+  designs: { slug: string; summary: string; reference?: string; input_licence?: string | null }[];
+};
 
 describe("VMEX equilibria data", () => {
   it("lists only designs from the list file, with QA, QH, QI and tokamak cases", () => {
-    const list = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), "scripts/vmex_designs.json"), "utf8")) as {
-      designs: { slug: string }[];
-    };
     const known = new Set(list.designs.map((d) => d.slug));
     expect(index.count).toBe(index.designs.length);
     expect(index.designs.every((d) => known.has(d.slug))).toBe(true);
@@ -26,6 +26,12 @@ describe("VMEX equilibria data", () => {
     expect(row.aspect).toBe(d.metrics.aspect);
     expect(row.beta).toBe(d.metrics.beta);
     expect(row.iota_edge).toBe(d.metrics.iota_edge);
+    expect(row.iota_min).toBe(Math.min(...d.iota.values));
+    expect(row.iota_max).toBe(Math.max(...d.iota.values));
+    const entry = list.designs.find((e) => e.slug === slug)!;
+    expect(d.summary).toBe(entry.summary);
+    expect(d.reference).toBe(entry.reference ?? null);
+    expect(d.input_licence).toBe(entry.input_licence === undefined ? "MIT" : entry.input_licence);
     expect(fs.statSync(path.join(DIR, `${slug}.json`)).size).toBeLessThan(120_000);
 
     const input = fs.readFileSync(path.join(DIR, d.input_file), "utf8");

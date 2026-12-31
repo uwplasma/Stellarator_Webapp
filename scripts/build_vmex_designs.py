@@ -4,10 +4,13 @@
     pip install vmex neo-jax
     git clone --branch v<vmex version> https://github.com/uwplasma/VMEX
     JAX_PLATFORMS=cpu python3 scripts/build_vmex_designs.py --vmex-dir VMEX [--only SLUG ...]
+    python3 scripts/build_vmex_designs.py --text-only
 
 Every number on the page comes from the solve made here. A design that does not
 reach the force tolerance of its input file is left out, and any older data for
 it is removed. --only solves the named designs and keeps the data of the others.
+--text-only solves nothing: it copies the names and text of the list into the
+solved data and rewrites the index.
 
 One entry of scripts/vmex_designs.json:
 
@@ -17,6 +20,9 @@ One entry of scripts/vmex_designs.json:
     replace          optional [[old, new], ...] text changes to the input file
     change           one sentence describing those changes, shown to the visitor
     reference        optional paper
+    input_licence    licence of the input file, "MIT" (that of VMEX) unless given.
+                     null states no licence
+    boundary_from    optional source of the boundary named in the input file
     near_axis_input  optional file holding the near-axis inputs the boundary came
                      from (a path in this repository), offered for download
 """
@@ -88,6 +94,19 @@ def effective_ripple(wout):
     if not np.all(np.isfinite(fine)) or np.any(fine < 0) or np.any(change > 0.10):
         return None
     return {"s": surfaces, "values": [float(f"{v:.3e}") for v in fine], "mboz": 24, "nboz": 24}
+
+
+def text_fields(entry):
+    """The fields of a design that come from the list file, not from the solve."""
+    return {
+        "name": entry["name"],
+        "family": entry["family"],
+        "summary": entry["summary"],
+        "reference": entry.get("reference"),
+        "change": entry.get("change"),
+        "input_licence": entry.get("input_licence", "MIT" if entry["input"].startswith("examples/") else None),
+        "boundary_from": entry.get("boundary_from"),
+    }
 
 
 def build(entry, vmex_dir, commit):
@@ -170,12 +189,8 @@ def build(entry, vmex_dir, commit):
     return {
         "schema_version": 1,
         "slug": slug,
-        "name": entry["name"],
-        "family": family,
-        "summary": entry["summary"],
-        "reference": entry.get("reference"),
+        **text_fields(entry),
         "source": origin,
-        "change": entry.get("change"),
         "vmex_version": vj.__version__,
         "vmex_commit": commit,
         "input_file": f"inputs/input.{slug}",
@@ -216,7 +231,8 @@ def write_index(entries):
         m = d["metrics"]
         rows.append({k: d[k] for k in ("slug", "name", "family")} | {
             "nfp": m["nfp"], "aspect": m["aspect"], "beta": m["beta"], "iota_axis": m["iota_axis"],
-            "iota_edge": m["iota_edge"], "magnetic_well": m["magnetic_well"],
+            "iota_edge": m["iota_edge"], "iota_min": min(d["iota"]["values"]), "iota_max": max(d["iota"]["values"]),
+            "magnetic_well": m["magnetic_well"],
             "symmetry_error": m["symmetry_error"] and m["symmetry_error"]["value"],
             "effective_ripple": m["effective_ripple"] and m["effective_ripple"]["values"][1],
         })
@@ -228,9 +244,21 @@ def write_index(entries):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--vmex-dir", type=Path, required=True)
+    parser.add_argument("--vmex-dir", type=Path)
+    parser.add_argument("--text-only", action="store_true")
     parser.add_argument("--only", nargs="*")
     args = parser.parse_args()
+    entries = json.loads(LIST.read_text())["designs"]
+    if args.text_only:
+        for entry in entries:
+            path = OUT / f"{entry['slug']}.json"
+            if path.is_file():
+                data = json.loads(path.read_text()) | text_fields(entry)
+                path.write_text(json.dumps(data, separators=(",", ":")) + "\n")
+        write_index(entries)
+        return
+    if args.vmex_dir is None:
+        parser.error("--vmex-dir is needed to solve")
 
     import vmex as vj
 
@@ -242,7 +270,6 @@ def main():
                             capture_output=True, text=True, check=True).stdout.strip()
     print(f"vmex {vj.__version__} imported from {Path(vj.__file__).parent}, commit of --vmex-dir {commit}", flush=True)
 
-    entries = json.loads(LIST.read_text())["designs"]
     unknown = set(args.only or []) - {e["slug"] for e in entries}
     if unknown:
         raise SystemExit(f"not in the list: {sorted(unknown)}")

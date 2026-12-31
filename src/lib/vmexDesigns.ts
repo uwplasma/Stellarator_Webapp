@@ -11,6 +11,8 @@ export interface VmexRow {
   beta: number;
   iota_axis: number;
   iota_edge: number;
+  iota_min: number;
+  iota_max: number;
   magnetic_well: number;
   symmetry_error: number | null;
   effective_ripple: number | null;
@@ -41,6 +43,8 @@ export interface VmexDesign {
   reference: string | null;
   source: { label: string; url: string };
   change: string | null;
+  input_licence: string | null;
+  boundary_from: string | null;
   vmex_version: string;
   vmex_commit: string;
   input_file: string;
