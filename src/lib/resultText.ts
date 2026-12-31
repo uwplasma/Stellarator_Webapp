@@ -77,12 +77,21 @@ export function coilVerdict(r: {
 }
 
 /** What the field lines of the coils do, for the line with the result. */
-export function fieldLineVerdict(r: { closedRadius: number | null; plasmaRadius: number; onAxis: boolean }): { good: boolean; text: string } {
+export function fieldLineVerdict(r: {
+  closedRadius: number | null;
+  plasmaRadius: number;
+  /** The second derivatives on the axis are an objective. */
+  usesSecond: boolean;
+  /** The plasma has pressure or current, whose field is left out. */
+  plasmaField: boolean;
+}): { good: boolean; text: string } {
   const cm = (radius: number) => `${(100 * radius).toFixed(1)} cm`;
-  const advice = r.onAxis
-    ? "Try a lower weight for the second derivatives, more coils or longer coils."
-    : "Try more coils or longer coils.";
-  if (r.closedRadius === null) {
+  const advice = r.plasmaField
+    ? "This is without the field of the plasma, which can be needed to close them."
+    : r.usesSecond
+      ? "Try a lower weight for the second derivatives, more coils or longer coils."
+      : "Try more coils or longer coils.";
+  if (r.closedRadius === null || r.closedRadius < 0.02 * r.plasmaRadius) {
     return { good: false, text: `The field lines of these coils do not close, so they cannot hold this plasma. ${advice}` };
   }
   const good = r.closedRadius >= 0.95 * r.plasmaRadius;

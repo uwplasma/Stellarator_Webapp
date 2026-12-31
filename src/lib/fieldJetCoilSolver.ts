@@ -432,7 +432,7 @@ export function defaultCoilObjectives(
   const coilCurrent = (target.B0 * target.axisLength) / (MU0 * totalCoils);
   const useSecond = !forSurface && Boolean(target.second);
   // The second derivatives pull the coils towards the plasma, so the limits then need more weight to hold
-  const hold = useSecond ? 30 : 1;
+  const hold = useSecond ? 100 : 1;
   return {
     normalField: { on: forSurface, weight: NORMAL_FIELD_WEIGHT, limit: 0.005 },
     axisField: { on: !forSurface, weight: 1, limit: 0 },

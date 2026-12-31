@@ -741,7 +741,8 @@ table.data-table tr.selected td {
 .coil-terms, .coil-term { display: grid; grid-template-columns: minmax(0, 1fr) 62px 104px; gap: 0.3rem 0.5rem; align-items: center; }
 .coil-term { grid-column: 1 / -1; }
 .coil-terms { margin-top: 0.9rem; }
-.coil-terms h4 { font-size: 0.8rem; margin: 0; }
+.coil-terms h4 { grid-column: 1 / -1; font-size: 0.84rem; margin: 0; }
+.coil-terms h4 + .coil-terms-head { grid-column: 2; }
 .coil-terms-head { color: var(--ink-muted); font-size: 0.74rem; }
 .coil-term-name, .coil-term-extra, .coil-method label { display: flex; gap: 0.4rem; align-items: flex-start; }
 .coil-term-extra { grid-column: 1 / -1; padding-left: 1.2rem; }

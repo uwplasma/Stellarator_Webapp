@@ -164,7 +164,7 @@ describe("boundary fit error", () => {
   });
 
   it("does not call coils a success when their field lines leave", () => {
-    const plasma = { plasmaRadius: 0.07, onAxis: true };
+    const plasma = { plasmaRadius: 0.07, usesSecond: true, plasmaField: false };
     expect(fieldLineVerdict({ ...plasma, closedRadius: 0.079 })).toEqual({
       good: true,
       text: "Field lines close out to a mean radius of 7.9 cm. The design has 7.0 cm.",
@@ -173,5 +173,6 @@ describe("boundary fit error", () => {
     const none = fieldLineVerdict({ ...plasma, closedRadius: null });
     expect(none.good).toBe(false);
     expect(none.text).toContain("do not close");
+    expect(fieldLineVerdict({ ...plasma, closedRadius: 0.001, plasmaField: true }).text).toContain("without the field of the plasma");
   });
 });

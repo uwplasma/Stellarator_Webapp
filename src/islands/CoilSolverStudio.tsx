@@ -909,7 +909,12 @@ export default function CoilSolverStudio({ baseUrl, purpose }: CoilSolverStudioP
     fieldLines && setLineResult({ of: fieldLines, closed, plasmaRadius });
   const lineVerdict =
     lineResult && lineResult.of === fieldLines
-      ? fieldLineVerdict({ closedRadius: lineResult.closed, plasmaRadius: lineResult.plasmaRadius, onAxis: purpose === "axis" })
+      ? fieldLineVerdict({
+          closedRadius: lineResult.closed,
+          plasmaRadius: lineResult.plasmaRadius,
+          usesSecond: validFj?.finalSecondError != null,
+          plasmaField: Boolean(exact?.hasPlasmaField || I2 || p2),
+        })
       : null;
   const validReg =
     method === "regcoil" && !activeBlockedReason && regReconciled.canExport
