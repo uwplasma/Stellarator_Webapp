@@ -25,13 +25,53 @@ export function coilSpacing(coilGap: number, plasmaGap: number | null, warnings:
     stated.push("Minimum coil-to-coil gap");
   }
   if (plasmaGap !== null && plasmaGap < MIN_COIL_GAP_M) {
-    parts.push(`A coil centre line comes within ${(1000 * plasmaGap).toFixed(1)} mm of the plasma.`);
+    parts.push(
+      plasmaGap > 0
+        ? `A coil centre line comes within ${(1000 * plasmaGap).toFixed(1)} mm of the plasma.`
+        : "A coil passes through the plasma."
+    );
     stated.push("Minimum coil-to-plasma gap");
   }
   if (parts.length) parts.push("The rule takes no account of conductor size or supports.");
   return {
     problem: parts.length ? parts.join(" ") : null,
     otherWarnings: warnings.filter((w) => !stated.some((start) => w.startsWith(start))),
+  };
+}
+
+/** The one line that says how good the filament coils are. */
+export function coilVerdict(r: {
+  failsSpacing: boolean;
+  limits: { label: string; met: boolean }[];
+  /** B.n/B on the surface, or null without a valid surface. */
+  bnOverB: number | null;
+  axisError: number;
+  gradientError: number;
+  /** Set if the search found nothing better than what it started from. */
+  unchangedFrom?: "circles" | "coils" | null;
+}): { good: boolean; text: string } {
+  const missed = r.limits.filter((l) => !l.met).map((l) => l.label);
+  const far = (r.bnOverB ?? 0) > 0.05 || r.axisError > 0.03 || r.gradientError > 0.15;
+  const limits = missed.length
+    ? `Limits not met: ${missed.join(", ")}.`
+    : r.limits.length
+      ? "All limits met."
+      : "No limits are switched on.";
+  const field =
+    r.bnOverB === null
+      ? `Field error on the axis ${(100 * r.axisError).toFixed(2)} %.`
+      : `B·n/B ${(100 * r.bnOverB).toFixed(2)} %.`;
+  const start =
+    r.unchangedFrom === "circles"
+      ? "These are still the circles at the start."
+      : r.unchangedFrom === "coils"
+        ? "These are still the coils you continued from."
+        : "";
+  return {
+    good: !r.failsSpacing && missed.length === 0 && !far,
+    text: [r.failsSpacing ? SPACING_RULE_FAILED : "", limits, field, far ? "The field is not close to the target." : "", start]
+      .filter(Boolean)
+      .join(" "),
   };
 }
 

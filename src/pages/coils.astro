@@ -8,7 +8,7 @@ const siteOrigin = Astro.site?.origin ?? "https://uwplasma.github.io";
 
 const appSchema = {
   "@type": "SoftwareApplication",
-  name: "UWPlasma Modular Coil Studio",
+  name: "UWPlasma coil design",
   applicationCategory: "ScienceApplication",
   operatingSystem: "Web Browser",
   url: new URL(`${base}coils/`, siteOrigin).href,
@@ -17,15 +17,15 @@ const appSchema = {
 ---
 
 <BaseLayout
-  title="Modular Coil Studio"
-  description="Design smooth modular stellarator coils directly in your browser using Near-Axis Filament Coils or Winding-Surface Coils (REGCOIL), with Biot-Savart verification and ESSOS JSON, Python, and MAKEGRID exports."
+  title="Design coils"
+  description="Design stellarator coils in your browser. Choose the objectives, weights and limits, and download the coils for ESSOS and MAKEGRID."
   structuredData={appSchema}
 >
   <header class="page-header">
-    <p class="page-kicker">Near-Axis Filament &amp; Winding-Surface (REGCOIL) Coils</p>
-    <h1 class="page-title">Modular Coil Studio</h1>
+    <p class="page-kicker">Filament coils and coils on a winding surface</p>
+    <h1 class="page-title">Design coils</h1>
     <p class="page-lead">
-      Optimize smooth modular filament coils directly around the magnetic axis or cut winding-surface coils with REGCOIL, inspect Biot-Savart accuracy and curvature live, and export ready-to-run ESSOS JSON, Python scripts, and MAKEGRID files.
+      Pick a design to get coils for it at once. Then change the objectives, weights and limits, watch the search, and download the coils for ESSOS and MAKEGRID.
       <a href="#computed">What is computed</a>.
     </p>
   </header>
@@ -36,7 +36,8 @@ const appSchema = {
     <p>
       <strong>Near-axis filament coils</strong> are fitted to the magnetic field and its first derivatives on the
       magnetic axis, taken from the first-order near-axis expansion, and to a small normal field on the plasma
-      surface. If the design has no valid surface, only the axis is used.
+      surface, within limits on length, curvature and distances. You can switch each of these on or off. If the design
+      has no valid surface, only the axis is used.
     </p>
     <p>
       <strong>Winding-surface coils</strong> follow the REGCOIL method. A current on a surface around the plasma is
@@ -55,12 +56,14 @@ const appSchema = {
         and repeat the coils by field periods and stellarator symmetry.
       </p>
       <p>
-        <strong>Filament coils.</strong> Each coil is a closed Fourier curve with harmonics up to Fourier M. All carry the
-        same current. An L-BFGS optimizer minimizes
+        <strong>Filament coils.</strong> Each coil is a closed Fourier curve with harmonics up to the chosen Fourier order. All carry the
+        same current. With the default settings, an L-BFGS optimizer minimizes
         |B &minus; B_t|^2 / |B_t|^2 + 0.35 |&nabla;B &minus; &nabla;B_t|^2 / |&nabla;B_t|^2,
-        summed over points on the axis, plus 15 times the surface average of (B&middot;n)^2 / B0^2, plus penalties on
-        curvature above kappa_max, on length above the limit, and on coils that come close to each other or to the
-        axis. The number of harmonics grows from 2 to M, and each fit starts from the one before. B_t = B0 t, where t is the unit tangent of the axis. A plasma
+        summed over points on the axis, plus 15 times the surface average of (B&middot;n)^2 / B0^2, plus a penalty for each
+        limit that is broken. For a limit c &le; 0 the penalty is w max(0, c)^2, averaged over the points of the coils.
+        The augmented Lagrangian uses w max(0, c + s)^2 and moves the shift s after each round by the amount c, until
+        all limits hold within 1%. The force between coils leaves out the force of a coil on itself. The number of
+        harmonics grows from 2 to the chosen order, and each fit starts from the one before. B_t = B0 t, where t is the unit tangent of the axis. A plasma
         current I2 changes the near-axis shaping, and its curl is removed from the target: &nabla;B_t is replaced by
         (&nabla;B_t + &nabla;B_t^T) / 2. Pressure p2 does not appear in B_t or &nabla;B_t.
       </p>

@@ -15,7 +15,10 @@ const PROGRESS_FALL = 1e-2;
 export function minimizeLbfgs(
   valueAndGrad: (x: Float64Array, grad: Float64Array) => number,
   x: Float64Array,
-  maxIterations: number
+  maxIterations: number,
+  /** Called after each step, when x holds the new values. */
+  onStep?: (iteration: number, value: number) => void,
+  progressFall = PROGRESS_FALL
 ): MinimizeResult {
   const n = x.length;
   const memory = 7;
@@ -82,7 +85,8 @@ export function minimizeLbfgs(
     x.set(xTrial);
     g.set(gTrial);
     values.push(trial);
-    if (iter + 1 >= PROGRESS_STEPS && values[iter + 1 - PROGRESS_STEPS] - trial < PROGRESS_FALL * trial) {
+    onStep?.(iter + 1, trial);
+    if (iter + 1 >= PROGRESS_STEPS && values[iter + 1 - PROGRESS_STEPS] - trial < progressFall * trial) {
       return { value: trial, iterations: iter + 1, stop: "converged" };
     }
   }

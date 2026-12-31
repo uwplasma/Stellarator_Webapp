@@ -238,6 +238,8 @@ fs.writeFileSync(
   formatEssosCoilsJson(fjRes.coils, qa.nfp, fjRes.coilsPerHalfPeriod, fjRes.fourierOrder, 64)
 );
 fs.writeFileSync(path.join(outDir, "essos_fieldjet_qa.py"), buildNearaxEssosFieldJetScript(toSpec(qa), fjRes));
+const augmented = {{ ...fjRes, method: "augmented" as const }};
+fs.writeFileSync(path.join(outDir, "essos_augmented_qa.py"), buildNearaxEssosFieldJetScript(toSpec(qa), augmented));
 
 // 5b. Nonzero I2 target parity check (r2-section-5-3-beta, I2 = 0.9)
 const betaSol = solveNearAxis({{
@@ -712,6 +714,64 @@ class TestLivePythonExports(unittest.TestCase):
                     types.SimpleNamespace(x=np.array([1.0, float("nan")]), fun=0.5, success=True, status=0, nfev=10, message="ok"),
                     2.0,
                 )
+
+    def test_augmented_script_writes_only_checked_and_improved_coils(self) -> None:
+        """The minimizer is replaced, the rest is the code of the exported script.
+
+        The model loss is x^2 with one limit x <= limit.
+        """
+        import math
+        import types
+        from time import perf_counter
+        import numpy as np
+
+        src = (self.tmp_dir / "essos_augmented_qa.py").read_text(encoding="utf-8")
+        self.assertIn('METHOD = "augmented"', src)
+        code = src[src.index("def verify_optimization_result("):src.index("opt_coils = init_coils.with_dofs(x_opt)")]
+
+        def run(step, status=0, nfev=5, limit=1.0, limits=("length",)):
+            def loss(x, weights, shifts):
+                return float(np.sum(np.asarray(x) ** 2)) + sum(
+                    weights[k] * float(np.sum(np.maximum(0.0, violation(k, limit, coils(x))[0] + shifts[k]) ** 2)) for k in limits
+                )
+
+            def violation(name, most, c):
+                return np.asarray(c.dofs) / most - 1.0, 1.0
+
+            def coils(x):
+                return types.SimpleNamespace(dofs=np.asarray(x, dtype=float), with_dofs=coils)
+
+            def minimize(f, x, args, **_):
+                x = step(np.asarray(x))
+                message = "EVALUATIONS EXCEEDS LIMIT" if status == 1 else "ABNORMAL" if status else "CONVERGENCE"
+                return types.SimpleNamespace(x=x, fun=loss(x, *args), success=status == 0, status=status, nfev=nfev, message=message)
+
+            fake_jax = types.SimpleNamespace(jit=lambda f: f, value_and_grad=lambda f: lambda *a: (f(*a), None))
+            ns = dict(
+                math=math, np=np, jnp=np, jax=fake_jax, Path=Path, perf_counter=perf_counter, minimize=minimize, loss=loss,
+                violation=violation, init_coils=coils([2.0]), term_values=lambda *_: {}, METHOD="augmented", MAX_EVALUATIONS=100,
+                TERMS={k: (1.0, limit) for k in limits}, LIMITS=list(limits), OUTPUT_COILS_JSON=Path("out"), INITIAL_COILS_JSON=Path("in"),
+            )
+            exec(code, ns)
+            return float(ns["x_opt"][0])
+
+        def halve(x):
+            return x / 2
+
+        self.assertLess(run(halve), 1.01)
+        self.assertLess(run(halve, status=1, nfev=100), 1.01)
+        self.assertLess(run(halve, limits=()), 2.0)
+        with self.assertRaisesRegex(RuntimeError, "terminated abnormally"):
+            run(halve, status=2)
+        with self.assertRaisesRegex(RuntimeError, "terminated abnormally"):
+            run(halve, status=1, nfev=5)
+        with self.assertRaisesRegex(RuntimeError, "did not improve"):
+            run(lambda x: x)
+        with self.assertRaises(RuntimeError):
+            run(lambda x: x + 1)
+        for limit in (float("nan"), 0.0, -1.0):
+            with self.assertRaisesRegex(RuntimeError, "no valid value"):
+                run(halve, limit=limit)
 
 
 if __name__ == "__main__":

@@ -1,7 +1,7 @@
 /// <reference lib="webworker" />
 
 import { solveRegcoilCoils, type CoilSolveInput } from "../lib/coilSolver";
-import { solveFieldJetCoils, type FieldJetCoilInput } from "../lib/fieldJetCoilSolver";
+import { solveFieldJetCoils, type FieldJetCoilInput, type FieldJetCoilResult } from "../lib/fieldJetCoilSolver";
 
 type CoilWorkerRequest =
   | {
@@ -19,9 +19,9 @@ self.onmessage = (ev: MessageEvent<CoilWorkerRequest>) => {
   const msg = ev.data;
   try {
     if (msg.method === "field-jet") {
-      const result = solveFieldJetCoils(msg.fieldJetInput, (best, order) =>
-        self.postMessage({ requestId: msg.requestId, method: "field-jet", order, partial: best })
-      );
+      const send = (partial: FieldJetCoilResult) =>
+        self.postMessage({ requestId: msg.requestId, method: "field-jet", partial });
+      const result = solveFieldJetCoils(msg.fieldJetInput, undefined, send);
       self.postMessage({ requestId: msg.requestId, method: "field-jet", result });
       return;
     }
