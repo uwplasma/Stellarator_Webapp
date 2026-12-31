@@ -81,13 +81,17 @@ def boozer_edge(wout):
     return out
 
 
-# Settings of the effective ripple: name, first value, largest value tried.
+# Every resolution setting of the effective ripple: name, first value, largest value tried.
 RIPPLE_SETTINGS = (
-    ("nodes_per_period", 16, 128),  # nodes along a field line in each field period
-    ("n_pitch", 4, 32),             # pitch nodes per interval
-    ("n_transits", 3, 24),          # length of each field line, in toroidal turns
-    ("mboz", 24, 96),               # Boozer modes, mboz = nboz
-    ("n_lines", 16, 64),            # field lines
+    ("nodes_per_period", 16, 128),     # nodes along a field line in each field period
+    ("n_pitch", 4, 32),                # pitch nodes per interval
+    ("n_well", 64, 256),               # nodes across each magnetic well
+    ("n_transits", 3, 24),             # length of each field line, in toroidal turns
+    ("n_extension", 3, 24),            # extra turns that close the last wells
+    ("mboz", 24, 96),                  # Boozer modes, mboz = nboz
+    ("n_lines", 16, 64),               # field lines
+    ("n_surface", 64, 256),            # surface points per direction
+    ("criticals_per_period", 4, 16),   # room for the extrema of |B| along a line
 )
 
 
@@ -95,9 +99,10 @@ def effective_ripple(wout):
     """epsilon_eff^(3/2), published only when no setting changes it by more than 10% when doubled.
 
     Each setting is doubled in turn, then all of them together. A change above
-    10% at any radius keeps the finer value and starts again. The result is None if a setting passes its
-    largest value first. NEO_JAX's default sampling alone is too coarse for some
-    quasi-isodynamic fields.
+    10% at any radius keeps the finer value and starts again. The value returned
+    is the one with all settings doubled, the finest computed. The result is None
+    if a setting passes its largest value first. NEO_JAX's default sampling
+    alone is too coarse for some fields.
     """
     import numpy as np
     from neo_jax import RippleBudget
@@ -106,9 +111,11 @@ def effective_ripple(wout):
     surfaces = [0.25, 0.5, 0.75]
 
     def ripple(setting):
-        budget = RippleBudget(**{k: v for k, v in setting.items() if k != "mboz"})
+        budget = {k: v for k, v in setting.items() if k not in ("mboz", "criticals_per_period")}
+        budget["max_critical"] = (setting["criticals_per_period"] * int(wout.nfp)
+                                  * (setting["n_transits"] + setting["n_extension"]))
         out = np.asarray(epsilon_effective_3_2_from_wout(
-            wout, surfaces, mboz=setting["mboz"], nboz=setting["mboz"], budget=budget), float)
+            wout, surfaces, mboz=setting["mboz"], nboz=setting["mboz"], budget=RippleBudget(**budget)), float)
         print(f"  ripple^(3/2) {[float(f'{v:.4e}') for v in out]} at {setting}", flush=True)
         return out
 
@@ -117,7 +124,7 @@ def effective_ripple(wout):
     changed = True
     while changed:
         changed = False
-        for names in [(name,) for name, _, _ in RIPPLE_SETTINGS] + [tuple(setting)]:
+        for names in [(name,) for name in setting] + [tuple(setting)]:
             if not np.all(np.isfinite(value)) or np.any(value < 0):
                 return None
             finer = setting | {name: 2 * setting[name] for name in names}
@@ -129,8 +136,9 @@ def effective_ripple(wout):
             if not np.all(np.abs(other - value) <= 0.10 * np.abs(other)):
                 setting, value, changed = finer, other, True
                 break
-    return {"s": surfaces, "values": [float(f"{v:.3e}") for v in value],
-            **setting, "nboz": setting["mboz"]}
+    # The last check doubled every setting together: that is the finest value.
+    return {"s": surfaces, "values": [float(f"{v:.3e}") for v in other],
+            **finer, "nboz": finer["mboz"]}
 
 
 def text_fields(entry):

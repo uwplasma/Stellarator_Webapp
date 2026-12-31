@@ -79,7 +79,11 @@ export interface VmexDesign {
       nodes_per_period: number;
       n_pitch: number;
       n_transits: number;
+      n_extension: number;
+      n_well: number;
       n_lines: number;
+      n_surface: number;
+      criticals_per_period: number;
     } | null;
   };
   iota: { s: number[]; values: number[] };
