@@ -430,18 +430,21 @@ export function defaultCoilObjectives(
   const totalCoils = 2 * target.nfp * input.coilsPerHalfPeriod;
   const coilGap = Math.min(0.14, 0.55 * (target.axisLength / totalCoils));
   const coilCurrent = (target.B0 * target.axisLength) / (MU0 * totalCoils);
+  const useSecond = !forSurface && Boolean(target.second);
+  // The second derivatives pull the coils towards the plasma, so the limits then need more weight to hold
+  const hold = useSecond ? 30 : 1;
   return {
     normalField: { on: forSurface, weight: NORMAL_FIELD_WEIGHT, limit: 0.005 },
     axisField: { on: !forSurface, weight: 1, limit: 0 },
     axisGradient: { on: !forSurface, weight: input.gradBWeight ?? 0.35, limit: 0 },
-    axisSecond: { on: !forSurface && Boolean(target.second), weight: 0.015, limit: 0 },
+    axisSecond: { on: useSecond, weight: 0.015, limit: 0 },
     length: { on: true, weight: LENGTH_WEIGHT, limit: input.maxCoilLength ?? DEFAULT_LENGTH_FACTOR * TWO_PI * coilRadius },
-    curvature: { on: true, weight: 0.25 * input.curvatureWeight * kappa * kappa, limit: kappa },
+    curvature: { on: true, weight: hold * 0.25 * input.curvatureWeight * kappa * kappa, limit: kappa },
     meanSquaredCurvature: { on: false, weight: 1, limit: 8 },
-    coilDistance: { on: true, weight: input.clearanceWeight * COIL_SPACING_WEIGHT * coilGap * coilGap, limit: coilGap },
+    coilDistance: { on: true, weight: hold * input.clearanceWeight * COIL_SPACING_WEIGHT * coilGap * coilGap, limit: coilGap },
     plasmaDistance: {
       on: true,
-      weight: input.clearanceWeight * PLASMA_DISTANCE_WEIGHT,
+      weight: hold * input.clearanceWeight * PLASMA_DISTANCE_WEIGHT,
       limit: Math.max(0.08, 0.65 * coilRadius - target.plasmaRadius),
     },
     force: { on: false, weight: 1, limit: 0.5 * target.B0 * coilCurrent },
