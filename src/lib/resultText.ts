@@ -79,9 +79,9 @@ export function coilVerdict(r: {
 /** Only changes that gave closed lines further out for designs of ours. */
 const FIELD_LINE_ADVICE = {
   "axis with second derivatives":
-    "Try one more coil per half period, or a third of the weight of the second derivatives. Both helped for our designs.",
+    "Try one more coil per half period, or a third of the weight of the second derivatives. Both helped for two of our designs.",
   axis: "Try a larger length limit, which helped a little for our designs of first order.",
-  surface: "Try one more coil per half period or a larger length limit. Both helped for our designs.",
+  surface: "Try a larger coil radius or one more coil per half period. Both helped for two of our designs.",
 };
 
 /** What the field lines of the coils do, for the line with the result. */
