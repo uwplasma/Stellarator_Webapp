@@ -8,6 +8,7 @@
  * to smooth max-curvature, length, and coil-coil / coil-plasma clearance penalties.
  */
 
+import { MIN_COIL_GAP_M, coilCurrentNote, coilPressureNote } from "./resultText";
 import type { CoilFilament } from "./coilSolver";
 import type { NearAxisResult } from "./nearAxisMath";
 import type { NearAxisQiResult } from "./nearAxisQi";
@@ -311,16 +312,8 @@ export function solveFieldJetCoils(input: FieldJetCoilInput): FieldJetCoilResult
     };
   }
 
-  if (hasCurrent) {
-    physicsNotes.push(
-      `This configuration has finite on-axis plasma current (I2 = ${(target.I2 ?? 0).toPrecision(4)} T/m). External modular coils generate a curl-free vacuum magnetic field, so target grad B is symmetrized as a curl-free local vacuum approximation (not a full subtraction of 3D plasma fields).`
-    );
-  }
-  if (hasPressure) {
-    physicsNotes.push(
-      `Building external vacuum modular coils for this finite-pressure equilibrium (p2 = ${(target.p2 ?? 0).toExponential(2)} Pa/m^2). Plasma pressure currents enter at higher radial order and are excluded from the vacuum coil field.`
-    );
-  }
+  if (hasCurrent) physicsNotes.push(coilCurrentNote(target.I2 ?? 0));
+  if (hasPressure) physicsNotes.push(coilPressureNote(target.p2 ?? 0));
 
   // Symmetrize target grad B when I2 != 0 to obtain the exact curl-free vacuum projection
   const effGradBTarget = new Float64Array(target.gradBTarget.length);
@@ -1222,7 +1215,7 @@ export function solveFieldJetCoils(input: FieldJetCoilInput): FieldJetCoilResult
   const warnings: string[] = [];
   if (curBRel > 0.03) {
     warnings.push(
-      `On-axis |B| error ${(100 * curBRel).toFixed(2)}% exceeds 3% target. Try more coils/hp or higher Fourier order.`
+      `On-axis |B| error ${(100 * curBRel).toFixed(2)}% exceeds 3% target. Try more coils per half period or a higher Fourier order.`
     );
   }
   if (curGradBRel > 0.15) {
@@ -1235,12 +1228,12 @@ export function solveFieldJetCoils(input: FieldJetCoilInput): FieldJetCoilResult
       `Plasma surface <|B.n|>/<|B|> = ${(100 * plasmaBnOverB).toFixed(2)}% exceeds 5% target.`
     );
   }
-  if (minCcDist < 0.05) {
+  if (minCcDist < MIN_COIL_GAP_M) {
     warnings.push(
-      `Minimum coil-to-coil gap ${(1000 * minCcDist).toFixed(1)} mm is below 50 mm. Increase clearance weight or reduce coils/hp.`
+      `Minimum coil-to-coil gap ${(1000 * minCcDist).toFixed(1)} mm is below 50 mm. Increase the spacing weight or use fewer coils per half period.`
     );
   }
-  if (minCpDist < 0.05) {
+  if (minCpDist < MIN_COIL_GAP_M) {
     warnings.push(
       `Minimum coil-to-plasma gap ${(1000 * minCpDist).toFixed(1)} mm is below 50 mm. Increase coil radius.`
     );

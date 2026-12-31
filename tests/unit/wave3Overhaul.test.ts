@@ -146,7 +146,7 @@ describe("Wave 3 overhaul: coil eligibility, finite I2/p2 REGCOIL & filaments, g
     });
     expect(qh5Fj.status).toBe("ok");
     expect(qh5Fj.excludedPlasmaPressure).toBe(true);
-    expect(qh5Fj.physicsNotes.some((n) => n.includes("finite-pressure"))).toBe(true);
+    expect(qh5Fj.physicsNotes.some((n) => n.includes("This design has pressure"))).toBe(true);
     expect(Number.isFinite(qh5Fj.finalBRelError)).toBe(true);
   });
 

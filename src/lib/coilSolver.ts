@@ -10,6 +10,7 @@
  * and discrete Biot-Savart verification.
  */
 
+import { MIN_COIL_GAP_M } from "./resultText";
 import { evaluateVmecSurface, type VmecBoundaryData } from "./vmecSurface";
 
 export interface CoilSolveInput {
@@ -1365,12 +1366,12 @@ export function solveRegcoilCoils(input: CoilSolveInput): CoilSolveResult {
       `Discrete normal-field error ${(100 * bs.meanAbsBnOverB).toFixed(2)}% exceeds 5% target.`
     );
   }
-  if (minCoilCoilDistance < 0.05) {
+  if (minCoilCoilDistance < MIN_COIL_GAP_M) {
     warnings.push(
       `Minimum coil-to-coil gap ${(1000 * minCoilCoilDistance).toFixed(1)} mm is below 50 mm.`
     );
   }
-  if (bs.minCoilPlasmaDist < 0.05) {
+  if (bs.minCoilPlasmaDist < MIN_COIL_GAP_M) {
     warnings.push(
       `Minimum coil-to-plasma gap ${(1000 * bs.minCoilPlasmaDist).toFixed(1)} mm is below 50 mm.`
     );

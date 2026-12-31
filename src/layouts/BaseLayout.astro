@@ -44,7 +44,6 @@ const fullTitle =
 
 const navLinks = [
   { href: `${base}catalog/`, label: "Database" },
-  { href: `${base}nearax/`, label: "Benchmarks" },
   { href: `${base}explore/`, label: "Builder" },
   { href: `${base}coils/`, label: "Coils" },
   { href: `${base}codes/`, label: "Software" },
@@ -54,7 +53,10 @@ const navLinks = [
 function isCurrent(href: string): boolean {
   if (href === base) return pathname === base || pathname === base.slice(0, -1);
   if (href === `${base}explore/` && pathname.startsWith(`${base}builder`)) return true;
-  if (href === `${base}catalog/` && pathname.startsWith(`${base}config`)) return true;
+  if (
+    href === `${base}catalog/` &&
+    (pathname.startsWith(`${base}config`) || pathname.startsWith(`${base}nearax`))
+  ) return true;
   return pathname.startsWith(href) || pathname.startsWith(href.slice(0, -1));
 }
 

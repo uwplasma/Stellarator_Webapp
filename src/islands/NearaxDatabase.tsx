@@ -1,3 +1,4 @@
+import { boundaryFitProblem, mercierText, plainName, plasmaNotes, wellText } from "../lib/resultText";
 import { useEffect, useMemo, useState } from "react";
 import type { BoozerHeatmap } from "../lib/nearAxisMath";
 import { buildVmecFluxSurfaceMesh, validateVmecBoundary } from "../lib/vmecSurface";
@@ -179,6 +180,14 @@ export default function NearaxDatabase({ baseUrl }: NearaxDatabaseProps) {
     });
   }, [selected]);
 
+  // On narrow screens the plot sits above the table, so bring it into view.
+  const showEntry = (slug: string) => {
+    setSelectedSlug(slug);
+    if (window.matchMedia("(max-width: 640px)").matches) {
+      document.querySelector(".bench-layout .panel-split")?.scrollIntoView({ block: "start" });
+    }
+  };
+
   const notifyCopy = (label: string, ok: boolean) => {
     setCopyStatus(ok ? `Copied ${label} to clipboard.` : `Clipboard copy unavailable for ${label}.`);
     setTimeout(() => setCopyStatus(null), 2600);
@@ -234,8 +243,8 @@ export default function NearaxDatabase({ baseUrl }: NearaxDatabaseProps) {
   };
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
-      <div className="card">
+    <div className="bench-layout" style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
+      <div className="card bench-table">
         <div
           style={{
             display: "flex",
@@ -312,7 +321,7 @@ export default function NearaxDatabase({ baseUrl }: NearaxDatabaseProps) {
                 <th>nfp</th>
                 <th>iota</th>
                 <th>Max Elong.</th>
-                <th>min L_grad_B (m)</th>
+                <th>Min. gradient length (m)</th>
                 <th>d2V/dpsi2 (Well)</th>
                 <th>r_sing (m)</th>
               </tr>
@@ -326,7 +335,7 @@ export default function NearaxDatabase({ baseUrl }: NearaxDatabaseProps) {
                     key={e.slug}
                     className={isSel ? "selected" : ""}
                     style={{ cursor: "pointer" }}
-                    onClick={() => setSelectedSlug(e.slug)}
+                    onClick={() => showEntry(e.slug)}
                   >
                     <td>
                       <button
@@ -334,7 +343,7 @@ export default function NearaxDatabase({ baseUrl }: NearaxDatabaseProps) {
                         aria-pressed={isSel}
                         onClick={(ev) => {
                           ev.stopPropagation();
-                          setSelectedSlug(e.slug);
+                          showEntry(e.slug);
                         }}
                         style={{
                           background: "transparent",
@@ -418,6 +427,11 @@ export default function NearaxDatabase({ baseUrl }: NearaxDatabaseProps) {
                 <strong style={{ fontSize: "0.82rem", display: "block", marginBottom: "0.4rem" }}>
                   1-Click Code and Boundary Exports
                 </strong>
+                {boundaryFitProblem(selected.vmec_boundary) && (
+                  <p style={{ margin: "0 0 0.45rem", fontSize: "0.78rem", color: "var(--warn)" }}>
+                    {boundaryFitProblem(selected.vmec_boundary)} VMEC and VMEX export is off.
+                  </p>
+                )}
                 <div className="btn-row" style={{ marginBottom: "0.4rem" }}>
                   <button
                     type="button"
@@ -501,6 +515,12 @@ export default function NearaxDatabase({ baseUrl }: NearaxDatabaseProps) {
           </aside>
 
           <div style={{ display: "flex", flexDirection: "column", gap: "1rem", minWidth: 0 }}>
+            {plasmaNotes(selected.inputs.I2, selected.order === "r1" ? null : selected.inputs.p2).length > 0 && (
+              <p className="msg-first" style={{ margin: 0, fontSize: "0.86rem" }}>
+                {plasmaNotes(selected.inputs.I2, selected.order === "r1" ? null : selected.inputs.p2).join(" ")}
+              </p>
+            )}
+
             <div className="grid-4">
               <div className="stat-card">
                 <div className="stat-label">Rotational Transform iota</div>
@@ -511,14 +531,14 @@ export default function NearaxDatabase({ baseUrl }: NearaxDatabaseProps) {
                 <div className="stat-value">{selected.metrics.max_elongation.toFixed(3)}</div>
               </div>
               <div className="stat-card">
-                <div className="stat-label">min L_grad_B (m)</div>
+                <div className="stat-label">{plainName("min_L_grad_B")}</div>
                 <div className="stat-value">{selected.metrics.min_L_grad_B.toFixed(4)}</div>
               </div>
               <div className="stat-card">
-                <div className="stat-label">Magnetic Well (d2V/dpsi2)</div>
+                <div className="stat-label">Magnetic well or hill (d2V/dpsi2)</div>
                 <div className="stat-value" style={{ fontSize: "1.05rem" }}>
                   {selected.metrics.d2_volume_d_psi2 !== null
-                    ? selected.metrics.d2_volume_d_psi2.toExponential(2)
+                    ? wellText(selected.metrics.d2_volume_d_psi2)
                     : "n/a (r1)"}
                 </div>
               </div>
@@ -535,7 +555,7 @@ export default function NearaxDatabase({ baseUrl }: NearaxDatabaseProps) {
                   </div>
                 </div>
                 <div className="stat-card">
-                  <div className="stat-label">B20 Variation (T/m^2)</div>
+                  <div className="stat-label">{plainName("B20_variation")}</div>
                   <div className="stat-value">
                     {selected.metrics.B20_variation !== null
                       ? selected.metrics.B20_variation.toFixed(4)
@@ -546,7 +566,7 @@ export default function NearaxDatabase({ baseUrl }: NearaxDatabaseProps) {
                   <div className="stat-label">DMerc * r^2</div>
                   <div className="stat-value">
                     {selected.metrics.DMerc_times_r2 !== null
-                      ? selected.metrics.DMerc_times_r2.toExponential(2)
+                      ? mercierText(selected.inputs.p2, selected.metrics.DMerc_times_r2)
                       : "n/a"}
                   </div>
                 </div>
@@ -569,19 +589,16 @@ export default function NearaxDatabase({ baseUrl }: NearaxDatabaseProps) {
                 <>
                   {highErr && (
                     <div
-                      className="alert-banner"
+                      className="alert-banner msg-first"
                       style={{
                         borderLeftColor: "var(--warn)",
                         background: "#fdf7ee",
                         color: "#6b3b09",
                       }}
                     >
-                      <strong>VMEC / VMEX export blocked (fit error &gt; 2%):</strong> max pointwise
-                      surface error is{" "}
-                      <span className="mono">
-                        {(100 * relErr).toFixed(1)}% of r ({(1000 * maxErr).toFixed(2)} mm)
-                      </span>{" "}
-                      at r = {b.r.toFixed(3)} m with ({b.mpol}, {b.ntor}) modes.{" "}
+                      <strong>Inaccurate plasma boundary.</strong> {boundaryFitProblem(b)} The 3D
+                      surface and cross-sections below show this boundary, so do not rely on their
+                      shape. VMEC and VMEX export is off.{" "}
                       {selected.slug === "qh-nfp5-r2"
                         ? "The exported NEARAX .py script writes the VMEC boundary at r = 0.04 m with MPOL = 12, NTOR = 30 for < 2% surface error."
                         : selected.slug === "qi-nfp1-jorge-sf" || selected.slug === "qi-nfp1-jorge-nzs"
@@ -589,7 +606,7 @@ export default function NearaxDatabase({ baseUrl }: NearaxDatabaseProps) {
                           : "The exported NEARAX .py script uses MPOL = 12, NTOR = 30 to regenerate this boundary with < 2% surface error."}
                     </div>
                   )}
-                  <div className="card">
+                  <div className="card plot-first">
                     <FluxSurface3D
                       mesh={mesh}
                       height={500}

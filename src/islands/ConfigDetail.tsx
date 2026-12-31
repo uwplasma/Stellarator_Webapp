@@ -1,3 +1,4 @@
+import { plainName } from "../lib/resultText";
 import { useEffect, useRef, useState } from "react";
 import {
   fetchCatalogMeta,
@@ -572,22 +573,22 @@ export default function ConfigDetail({ baseUrl }: ConfigDetailProps) {
                   <td className="mono">{solution ? solution.iota.toFixed(6) : "..."}</td>
                 </tr>
                 <tr>
-                  <td>axis_length (m)</td>
+                  <td>{plainName("axis_length")}</td>
                   <td className="mono">{(row.axis_length ?? 0).toFixed(6)}</td>
                   <td className="mono">{solution ? solution.axis_length.toFixed(6) : "..."}</td>
                 </tr>
                 <tr>
-                  <td>max_elongation</td>
+                  <td>{plainName("max_elongation")}</td>
                   <td className="mono">{row.max_elongation.toFixed(5)}</td>
                   <td className="mono">{solution ? solution.max_elongation.toFixed(5) : "..."}</td>
                 </tr>
                 <tr>
-                  <td>min_L_grad_B (m)</td>
+                  <td>{plainName("min_L_grad_B")}</td>
                   <td className="mono">{row.min_L_grad_B.toFixed(5)}</td>
                   <td className="mono">{solution ? solution.min_L_grad_B.toFixed(5) : "..."}</td>
                 </tr>
                 <tr>
-                  <td>min_R0 (m)</td>
+                  <td>{plainName("min_R0")}</td>
                   <td className="mono">{(row.min_R0 ?? 0).toFixed(5)}</td>
                   <td className="mono">{solution ? solution.min_R0.toFixed(5) : "..."}</td>
                 </tr>
@@ -609,11 +610,11 @@ export default function ConfigDetail({ baseUrl }: ConfigDetailProps) {
               </thead>
               <tbody>
                 <tr>
-                  <td>r_singularity (m)</td>
+                  <td>{plainName("r_singularity")}</td>
                   <td className="mono">{row.r_singularity.toFixed(5)}</td>
                 </tr>
                 <tr>
-                  <td>B20_variation (T/m^2)</td>
+                  <td>{plainName("B20_variation")}</td>
                   <td className="mono">{row.B20_variation.toFixed(5)}</td>
                 </tr>
                 <tr>
@@ -621,11 +622,11 @@ export default function ConfigDetail({ baseUrl }: ConfigDetailProps) {
                   <td className="mono">{row.beta.toExponential(4)}</td>
                 </tr>
                 <tr>
-                  <td>DMerc_times_r2</td>
+                  <td>{plainName("DMerc_times_r2")}</td>
                   <td className="mono">{row.DMerc_times_r2.toExponential(4)}</td>
                 </tr>
                 <tr>
-                  <td>L_grad_grad_B (m)</td>
+                  <td>{plainName("L_grad_grad_B")}</td>
                   <td className="mono">{(row.L_grad_grad_B ?? 0).toFixed(5)}</td>
                 </tr>
               </tbody>
@@ -647,21 +648,21 @@ export default function ConfigDetail({ baseUrl }: ConfigDetailProps) {
               </thead>
               <tbody>
                 <tr>
-                  <td>rc1</td>
+                  <td>{plainName("rc1")}</td>
                   <td className="mono">{(row.rc1 ?? 0).toPrecision(7)}</td>
-                  <td>zs1</td>
+                  <td>{plainName("zs1")}</td>
                   <td className="mono">{(row.zs1 ?? 0).toPrecision(7)}</td>
                 </tr>
                 <tr>
-                  <td>rc2</td>
+                  <td>{plainName("rc2")}</td>
                   <td className="mono">{(row.rc2 ?? 0).toPrecision(7)}</td>
-                  <td>zs2</td>
+                  <td>{plainName("zs2")}</td>
                   <td className="mono">{(row.zs2 ?? 0).toPrecision(7)}</td>
                 </tr>
                 <tr>
-                  <td>rc3</td>
+                  <td>{plainName("rc3")}</td>
                   <td className="mono">{(row.rc3 ?? 0).toPrecision(7)}</td>
-                  <td>zs3</td>
+                  <td>{plainName("zs3")}</td>
                   <td className="mono">{(row.zs3 ?? 0).toPrecision(7)}</td>
                 </tr>
                 <tr>
