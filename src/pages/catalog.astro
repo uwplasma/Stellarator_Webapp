@@ -11,7 +11,7 @@ const datasetSchema = {
   "@type": "Dataset",
   name: "UWPlasma Stellarator Database",
   description:
-    "One database of stellarator designs from UW-Madison: 245,028 near-axis quasisymmetric equilibria (1 to 6 field periods), QA/QH/QI reference designs, and downloads for VMEC, VMEX, and ESSOS.",
+    "One database of stellarator designs from UW-Madison: 245,028 near-axis quasisymmetric equilibria (1 to 6 field periods), QA/QH/QI reference designs, VMEX equilibria, and downloads for VMEC, VMEX, and ESSOS.",
   url: datasetUrl,
   license: "https://creativecommons.org/licenses/by/4.0/",
   creator: {
@@ -39,14 +39,8 @@ const datasetSchema = {
     <p class="page-kicker">One database · CC-BY-4.0</p>
     <h1 class="page-title">UWPlasma Stellarator Database</h1>
     <p class="page-lead">
-      Search 245,028 near-axis quasisymmetric stellarator designs across 1 to 6 field periods with best trade-off curves and live 3D views, or go straight to the QA, QH, and smooth QI reference designs.
+      Search 245,028 near-axis quasisymmetric stellarator designs across 1 to 6 field periods with best trade-off curves and live 3D views, or look at the QA, QH, and smooth QI reference designs and the full 3D equilibria solved with VMEX.
     </p>
-    <div class="subdb-strip" role="navigation" aria-label="Database sections">
-      <a class="btn btn-sm btn-active" href={`${base}catalog/`}>Near-Axis QS Designs (245,028)</a>
-      <a class="btn btn-sm" href={`${base}nearax/`}>QA / QH / QI Designs (20) &rarr;</a>
-      <a class="btn btn-sm" href={`${base}explore/`}>Live Builder &rarr;</a>
-      <a class="btn btn-sm" href={`${base}coils/`}>Design coils &rarr;</a>
-    </div>
   </header>
   <CatalogExplorer client:load baseUrl={baseUrl} />
 </BaseLayout>

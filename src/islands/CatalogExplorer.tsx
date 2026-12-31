@@ -19,6 +19,7 @@ import {
 } from "../lib/exportFormats";
 import type { FluxSurfaceMesh } from "../lib/nearAxisMath";
 import FluxSurface3D from "./FluxSurface3D";
+import VmexDesigns from "./VmexDesigns";
 import MagneticTwistCompare from "./MagneticTwistCompare";
 import ParetoScatter, { type ScatterBuffers } from "./ParetoScatter";
 
@@ -60,7 +61,12 @@ const DEFAULT_PARETO_MAX: Record<string, boolean> = Object.fromEntries(
 const SHAPE_FILTERS = ["rc1", "rc2", "zs1", "zs2", "etabar", "B2c"] as const;
 
 export default function CatalogExplorer({ baseUrl }: CatalogExplorerProps) {
-  const [activeTab, setActiveTab] = useState<"xgstels" | "examples">("xgstels");
+  const [activeTab, setActiveTab] = useState<"xgstels" | "examples" | "vmex">("xgstels");
+
+  // ?show=vmex opens the VMEX equilibria directly, so they can be linked to.
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("show") === "vmex") setActiveTab("vmex");
+  }, []);
   const [meta, setMeta] = useState<CatalogMeta | null>(null);
   const [loadPhase, setLoadPhase] = useState<"loading" | "preview" | "full" | "error">("loading");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -384,7 +390,7 @@ export default function CatalogExplorer({ baseUrl }: CatalogExplorerProps) {
 
   return (
     <div className="explorer-root">
-      <MagneticTwistCompare />
+      <div>{activeTab !== "vmex" && <MagneticTwistCompare />}</div>
 
       <div className="tabs-bar">
         <button
@@ -403,10 +409,22 @@ export default function CatalogExplorer({ baseUrl }: CatalogExplorerProps) {
         >
           Starter Examples ({examples.length})
         </button>
+        <button
+          type="button"
+          className={`btn btn-sm ${activeTab === "vmex" ? "btn-active" : ""}`}
+          aria-pressed={activeTab === "vmex"}
+          onClick={() => setActiveTab("vmex")}
+        >
+          VMEX equilibria
+        </button>
+        <a className="btn btn-sm" href={joinBase(baseUrl, "nearax/")}>
+          QA / QH / QI designs (20) &rarr;
+        </a>
 
         <div
           aria-live="polite"
-          style={{ marginLeft: "auto", display: "flex", gap: "0.45rem", alignItems: "center", flexWrap: "wrap" }}
+          hidden={activeTab === "vmex"}
+          style={{ marginLeft: "auto", display: activeTab === "vmex" ? "none" : "flex", gap: "0.45rem", alignItems: "center", flexWrap: "wrap" }}
         >
           {loadPhase === "loading" && <span className="badge">Loading a first set...</span>}
           {loadPhase === "preview" && (
@@ -423,7 +441,9 @@ export default function CatalogExplorer({ baseUrl }: CatalogExplorerProps) {
         </div>
       </div>
 
-      {activeTab === "examples" ? (
+      {activeTab === "vmex" ? (
+        <VmexDesigns baseUrl={baseUrl} />
+      ) : activeTab === "examples" ? (
         <div>
           <p style={{ color: "var(--ink-muted)", fontSize: "0.9rem", marginTop: 0 }}>
             {examplesPolicy}
