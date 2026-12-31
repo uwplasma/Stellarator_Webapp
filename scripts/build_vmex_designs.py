@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -95,6 +96,11 @@ RIPPLE_SETTINGS = (
 )
 
 
+def within(values, limit):
+    """True if every value is a finite number from 0 to limit."""
+    return all(math.isfinite(v) and 0 <= v <= limit for v in values)
+
+
 def effective_ripple(wout):
     """epsilon_eff^(3/2), published only when no setting changes it by more than 10% when doubled.
 
@@ -121,18 +127,20 @@ def effective_ripple(wout):
 
     setting = {name: first for name, first, _ in RIPPLE_SETTINGS}
     value = ripple(setting)
+    if not within(value, math.inf):
+        return None
     changed = True
     while changed:
         changed = False
         for names in [(name,) for name in setting] + [tuple(setting)]:
-            if not np.all(np.isfinite(value)) or np.any(value < 0):
-                return None
             finer = setting | {name: 2 * setting[name] for name in names}
             passed = [name for name, _, largest in RIPPLE_SETTINGS if finer[name] > largest]
             if passed:
                 print(f"  ripple NOT GIVEN: {passed} would pass the largest value", flush=True)
                 return None
             other = ripple(finer)
+            if not within(other, math.inf):  # before comparing: inf <= inf would pass
+                return None
             if not np.all(np.abs(other - value) <= 0.10 * np.abs(other)):
                 setting, value, changed = finer, other, True
                 break
@@ -179,7 +187,7 @@ def build(entry, vmex_dir, commit):
     result, wout = eq.result, eq.wout
     ftol = float(np.atleast_1d(inp.ftol_array)[-1])
     residuals = {k: float(getattr(result, k)) for k in ("fsqr", "fsqz", "fsql")}
-    if not result.converged or max(residuals.values()) > ftol * (1 + 1e-9):
+    if not result.converged or not within(residuals.values(), ftol * (1 + 1e-9)):
         print(f"  LEFT OUT: {slug} did not converge: {residuals}, tolerance {ftol}")
         return None
 
@@ -283,7 +291,7 @@ def write_index(entries):
         })
     index = {"schema_version": 1, "license": "CC-BY-4.0", "vmex_versions": sorted(versions),
              "count": len(rows), "designs": rows}
-    (OUT / "index.json").write_text(json.dumps(index, separators=(",", ":")) + "\n")
+    (OUT / "index.json").write_text(json.dumps(index, separators=(",", ":"), allow_nan=False) + "\n")
     print(f"index: {len(rows)} designs")
 
 
@@ -299,7 +307,7 @@ def main():
             path = OUT / f"{entry['slug']}.json"
             if path.is_file():
                 data = json.loads(path.read_text()) | text_fields(entry)
-                path.write_text(json.dumps(data, separators=(",", ":")) + "\n")
+                path.write_text(json.dumps(data, separators=(",", ":"), allow_nan=False) + "\n")
         write_index(entries)
         return
     if args.vmex_dir is None:
@@ -329,7 +337,7 @@ def main():
             path.unlink(missing_ok=True)
             (OUT / "inputs" / f"input.{entry['slug']}").unlink(missing_ok=True)
         else:
-            path.write_text(json.dumps(data, separators=(",", ":")) + "\n")
+            path.write_text(json.dumps(data, separators=(",", ":"), allow_nan=False) + "\n")
             print("  " + json.dumps(data["metrics"]) + " " + json.dumps(data["solve"]), flush=True)
         write_index(entries)
 

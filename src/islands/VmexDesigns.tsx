@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { buildVmecFluxSurfaceMesh, type VmecBoundaryData } from "../lib/vmecSurface";
 import {
+  designToShow,
   errorText,
+  loadDesign,
   percent,
   rippleText,
   toHeatmap,
@@ -135,6 +137,7 @@ export default function VmexDesigns({ baseUrl }: { baseUrl: string }) {
   const [family, setFamily] = useState<VmexFamily | "ALL">("ALL");
   const [periods, setPeriods] = useState<number | "ALL">("ALL");
   const [error, setError] = useState<string | null>(null);
+  const [failed, setFailed] = useState<string | null>(null); // the design whose file did not load
 
   useEffect(() => {
     let active = true;
@@ -159,31 +162,25 @@ export default function VmexDesigns({ baseUrl }: { baseUrl: string }) {
   useEffect(() => {
     if (!slug) return;
     let active = true;
-    setError(null);
-    fetch(`${root}${slug}.json`)
-      .then((r) => {
-        if (!r.ok) throw new Error(`HTTP ${r.status}`);
-        return r.json() as Promise<VmexDesign>;
-      })
+    setFailed(null);
+    loadDesign(`${root}${slug}.json`, slug)
       .then((data) => active && setDesign(data))
-      .catch((e: Error) => active && setError(e.message));
+      .catch(() => active && setFailed(slug));
     return () => {
       active = false;
     };
   }, [root, slug]);
 
+  const shown = designToShow(design, slug);
   const mesh = useMemo(
     () =>
-      design
-        ? buildVmecFluxSurfaceMesh(toViewBoundary(design), design.metrics.nfp, toHeatmap(design.surface_b), 44, 36)
+      shown
+        ? buildVmecFluxSurfaceMesh(toViewBoundary(shown), shown.metrics.nfp, toHeatmap(shown.surface_b), 44, 36)
         : null,
-    [design]
+    [shown]
   );
-  const sections = useMemo(() => (design ? crossSections(design) : []), [design]);
-  const contour = useMemo(
-    () => (design ? toHeatmap(design.boozer_b) : null),
-    [design]
-  );
+  const sections = useMemo(() => (shown ? crossSections(shown) : []), [shown]);
+  const contour = useMemo(() => (shown ? toHeatmap(shown.boozer_b) : null), [shown]);
 
   if (!index) {
     return error ? (
@@ -205,7 +202,8 @@ export default function VmexDesigns({ baseUrl }: { baseUrl: string }) {
     }
   };
 
-  const m = design?.metrics;
+  const m = shown?.metrics;
+  const wantedName = index.designs.find((d) => d.slug === slug)?.name;
 
   return (
     <div className="bench-layout" style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
@@ -309,119 +307,127 @@ export default function VmexDesigns({ baseUrl }: { baseUrl: string }) {
         </div>
       </div>
 
-      {error && <div className="alert-banner">Could not load this design: {error}</div>}
-
-      {design && m && (
-        <div className="panel-split" id="vmex-design">
-          <aside className="studio-rail">
-            <div className="card" style={{ paddingTop: 0 }}>
-              <h2 style={{ margin: "0 0 0.25rem", fontSize: "1.12rem" }}>{design.name}</h2>
-              <p style={{ margin: "0 0 0.55rem", fontSize: "0.86rem", color: "var(--ink-muted)" }}>{design.summary}</p>
-              {design.reference && (
-                <p style={{ margin: "0 0 0.55rem", fontSize: "0.78rem", color: "var(--ink-muted)" }}>
-                  <strong>Paper:</strong> {design.reference}
-                </p>
-              )}
-              <p style={{ margin: "0 0 0.75rem", fontSize: "0.78rem", color: "var(--ink-muted)", overflowWrap: "anywhere" }}>
-                <strong>From:</strong>{" "}
-                <a href={design.source.url} target="_blank" rel="noopener noreferrer">{design.source.label}</a>
-                {design.change && ` ${design.change}`}
-              </p>
-              <div className="btn-row" style={{ marginBottom: "0.6rem" }}>
-                <a className="btn btn-sm btn-primary" href={`${root}${design.input_file}`} download={`input.${design.slug}`}>
-                  Input file
-                </a>
-                {design.near_axis_file && (
-                  <a className="btn btn-sm" href={`${root}${design.near_axis_file}`} download>
-                    Near-axis inputs
-                  </a>
+      <div id="vmex-design">
+        {!shown &&
+          (failed === slug ? (
+            <div className="alert-banner" role="alert">
+              Could not load {wantedName}. Choose another design, or reload the page.
+            </div>
+          ) : (
+            <div className="card">Loading {wantedName}...</div>
+          ))}
+        {shown && m && (
+          <div className="panel-split">
+            <aside className="studio-rail">
+              <div className="card" style={{ paddingTop: 0 }}>
+                <h2 style={{ margin: "0 0 0.25rem", fontSize: "1.12rem" }}>{shown.name}</h2>
+                <p style={{ margin: "0 0 0.55rem", fontSize: "0.86rem", color: "var(--ink-muted)" }}>{shown.summary}</p>
+                {shown.reference && (
+                  <p style={{ margin: "0 0 0.55rem", fontSize: "0.78rem", color: "var(--ink-muted)" }}>
+                    <strong>Paper:</strong> {shown.reference}
+                  </p>
                 )}
-                <a className="btn btn-sm" href={`${root}${design.slug}.json`} download={`${design.slug}.json`}>
-                  All numbers (JSON)
-                </a>
-              </div>
-              <pre className="mono" style={{ fontSize: "0.76rem", margin: 0, overflowX: "auto" }}>
-                {`pip install vmex==${design.vmex_version}\nvmex input.${design.slug}`}
-              </pre>
-              <p style={{ margin: "0.75rem 0 0", fontSize: "0.78rem", color: "var(--ink-muted)" }}>
-                Solved with VMEX {design.vmex_version}: {design.solve.ns} flux surfaces, mpol {design.solve.mpol}, ntor{" "}
-                {design.solve.ntor}. Force residuals {design.solve.fsqr.toExponential(1)},{" "}
-                {design.solve.fsqz.toExponential(1)} and {design.solve.fsql.toExponential(1)} (tolerance{" "}
-                {design.solve.ftol.toExponential(0)}).
-              </p>
-            </div>
-          </aside>
-
-          <div style={{ display: "flex", flexDirection: "column", gap: "1rem", minWidth: 0 }}>
-            <div className="card plot-first">
-              <FluxSurface3D mesh={mesh} height={440} title={`${design.name}: plasma surface coloured by |B|`} />
-            </div>
-
-            <div className="grid-4">
-              <Stat label="Aspect ratio" value={m.aspect.toFixed(2)} />
-              <Stat label="Volume-averaged beta" value={percent(m.beta)} />
-              <Stat label="Magnetic well or hill" value={vmexWellText(m.magnetic_well)} />
-              <Stat label="Field periods" value={String(m.nfp)} />
-            </div>
-            <div className="grid-4">
-              <Stat label="Major radius (m)" value={m.major_radius.toFixed(3)} />
-              <Stat label="Minor radius (m)" value={m.minor_radius.toFixed(3)} />
-              <Stat
-                label={design.family === "QI" ? "QI error" : "Symmetry error"}
-                value={errorText(design.family, m.symmetry_error?.value ?? null)}
-              />
-              <Stat
-                label="Effective ripple to the power 3/2, at half the magnetic flux"
-                value={rippleText(design.family, m.effective_ripple?.values[1] ?? null)}
-              />
-            </div>
-
-            <div className="multiplot-grid">
-              <PoloidalCrossSectionsCard crossSections={sections} />
-              <div className="plot-card">
-                <div className="plot-card-header">
-                  <span className="plot-card-title">|B| contours near the edge</span>
-                  <span className="plot-card-sub">Boozer angles, one field period</span>
+                <p style={{ margin: "0 0 0.75rem", fontSize: "0.78rem", color: "var(--ink-muted)", overflowWrap: "anywhere" }}>
+                  <strong>From:</strong>{" "}
+                  <a href={shown.source.url} target="_blank" rel="noopener noreferrer">{shown.source.label}</a>
+                  {shown.change && ` ${shown.change}`}
+                </p>
+                <div className="btn-row" style={{ marginBottom: "0.6rem" }}>
+                  <a className="btn btn-sm btn-primary" href={`${root}${shown.input_file}`} download={`input.${shown.slug}`}>
+                    Input file
+                  </a>
+                  {shown.near_axis_file && (
+                    <a className="btn btn-sm" href={`${root}${shown.near_axis_file}`} download>
+                      Near-axis inputs
+                    </a>
+                  )}
+                  <a className="btn btn-sm" href={`${root}${shown.slug}.json`} download={`${shown.slug}.json`}>
+                    All numbers (JSON)
+                  </a>
                 </div>
-                <BoozerContourCanvas heatmap={contour} nfp={m.nfp} height={186} />
+                <pre className="mono" style={{ fontSize: "0.76rem", margin: 0, overflowX: "auto" }}>
+                  {`pip install vmex==${shown.vmex_version}\nvmex input.${shown.slug}`}
+                </pre>
+                <p style={{ margin: "0.75rem 0 0", fontSize: "0.78rem", color: "var(--ink-muted)" }}>
+                  Solved with VMEX {shown.vmex_version}: {shown.solve.ns} flux surfaces, mpol {shown.solve.mpol}, ntor{" "}
+                  {shown.solve.ntor}. Force residuals {shown.solve.fsqr.toExponential(1)},{" "}
+                  {shown.solve.fsqz.toExponential(1)} and {shown.solve.fsql.toExponential(1)} (tolerance{" "}
+                  {shown.solve.ftol.toExponential(0)}).
+                </p>
               </div>
-              <div className="plot-card">
-                <div className="plot-card-header">
-                  <span className="plot-card-title">Rotational transform</span>
-                </div>
-                <TransformPlot iota={design.iota} />
-              </div>
-            </div>
+            </aside>
 
-            <details style={{ fontSize: "0.84rem", color: "var(--ink-muted)" }}>
-              <summary>How these numbers are computed</summary>
-              <p>
-                All numbers come from the VMEX solve of the input file. Aspect ratio, beta, radii and rotational
-                transform (iota) are VMEX outputs. The table gives its lowest and highest value between the axis and the edge. The magnetic well is (V'(0) - V'(1)) / V'(0), where V' is the volume per
-                unit flux, so a positive value is a well.
-              </p>
-              <p>
-                The symmetry error for QA and QH measures how far the field strength is from the symmetry. VMEX takes
-                the average of the squared error on each of ten surfaces, and the number shown is the sum of the ten. The
-                QI error is the constructed quasi-isodynamic residual of VMEX on six surfaces. The two measures are
-                different and cannot be compared with each other.
-              </p>
-              <p>
-                The effective ripple is shown to the power 3/2 (epsilon_eff^(3/2)) at half the magnetic flux, computed with
-                NEO_JAX. It is shown only when it no longer changes by more than 10% with resolution. "Not given" means that
-                was not reached.
-              </p>
-              <p>
-                Data licence: {index.license}.{" "}
-                {design.input_licence
-                  ? `The input file of this design comes from VMEX, which has the ${design.input_licence} licence.`
-                  : "The input file of this design comes from VMEX."}
-                {design.boundary_from && ` Its boundary comes from ${design.boundary_from}.`}
-              </p>
-            </details>
+            <div style={{ display: "flex", flexDirection: "column", gap: "1rem", minWidth: 0 }}>
+              <div className="card plot-first">
+                <FluxSurface3D mesh={mesh} height={440} title={`${shown.name}: plasma surface coloured by |B|`} />
+              </div>
+
+              <div className="grid-4">
+                <Stat label="Aspect ratio" value={m.aspect.toFixed(2)} />
+                <Stat label="Volume-averaged beta" value={percent(m.beta)} />
+                <Stat label="Magnetic well or hill" value={vmexWellText(m.magnetic_well)} />
+                <Stat label="Field periods" value={String(m.nfp)} />
+              </div>
+              <div className="grid-4">
+                <Stat label="Major radius (m)" value={m.major_radius.toFixed(3)} />
+                <Stat label="Minor radius (m)" value={m.minor_radius.toFixed(3)} />
+                <Stat
+                  label={shown.family === "QI" ? "QI error" : "Symmetry error"}
+                  value={errorText(shown.family, m.symmetry_error?.value ?? null)}
+                />
+                <Stat
+                  label="Effective ripple to the power 3/2, at half the magnetic flux"
+                  value={rippleText(shown.family, m.effective_ripple?.values[1] ?? null)}
+                />
+              </div>
+
+              <div className="multiplot-grid">
+                <PoloidalCrossSectionsCard crossSections={sections} />
+                <div className="plot-card">
+                  <div className="plot-card-header">
+                    <span className="plot-card-title">|B| contours near the edge</span>
+                    <span className="plot-card-sub">Boozer angles, one field period</span>
+                  </div>
+                  <BoozerContourCanvas heatmap={contour} nfp={m.nfp} height={186} />
+                </div>
+                <div className="plot-card">
+                  <div className="plot-card-header">
+                    <span className="plot-card-title">Rotational transform</span>
+                  </div>
+                  <TransformPlot iota={shown.iota} />
+                </div>
+              </div>
+
+              <details style={{ fontSize: "0.84rem", color: "var(--ink-muted)" }}>
+                <summary>How these numbers are computed</summary>
+                <p>
+                  All numbers come from the VMEX solve of the input file. Aspect ratio, beta, radii and rotational
+                  transform (iota) are VMEX outputs. The table gives its lowest and highest value between the axis and the edge. The magnetic well is (V'(0) - V'(1)) / V'(0), where V' is the volume per
+                  unit flux, so a positive value is a well.
+                </p>
+                <p>
+                  The symmetry error for QA and QH measures how far the field strength is from the symmetry. VMEX takes
+                  the average of the squared error on each of ten surfaces, and the number shown is the sum of the ten. The
+                  QI error is the constructed quasi-isodynamic residual of VMEX on six surfaces. The two measures are
+                  different and cannot be compared with each other.
+                </p>
+                <p>
+                  The effective ripple is shown to the power 3/2 (epsilon_eff^(3/2)) at half the magnetic flux, computed with
+                  NEO_JAX. It is shown only when it no longer changes by more than 10% with resolution. "Not given" means that
+                  was not reached.
+                </p>
+                <p>
+                  Data licence: {index.license}.{" "}
+                  {shown.input_licence
+                    ? `The input file of this design comes from VMEX, which has the ${shown.input_licence} licence.`
+                    : "The input file of this design comes from VMEX."}
+                  {shown.boundary_from && ` Its boundary comes from ${shown.boundary_from}.`}
+                </p>
+              </details>
+            </div>
           </div>
-        </div>
-      )}
+        )}
+      </div>
     </div>
   );
 }

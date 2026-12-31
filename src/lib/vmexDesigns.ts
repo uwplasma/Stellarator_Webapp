@@ -92,6 +92,20 @@ export interface VmexDesign {
   boozer_b: VmexGrid & { s: number };
 }
 
+/** One design file. A file that holds another design is refused. */
+export async function loadDesign(url: string, slug: string, get: typeof fetch = fetch): Promise<VmexDesign> {
+  const response = await get(url);
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  const design = (await response.json()) as VmexDesign;
+  if (design.slug !== slug) throw new Error(`the file holds ${design.slug}, not ${slug}`);
+  return design;
+}
+
+/** The design to draw: only the one asked for, never the one shown before. */
+export function designToShow(design: VmexDesign | null, slug: string | null): VmexDesign | null {
+  return design?.slug === slug ? design : null;
+}
+
 /** The plots take |B| as a typed array. */
 export function toHeatmap(grid: VmexGrid) {
   return { ...grid, values: Float32Array.from(grid.values) };

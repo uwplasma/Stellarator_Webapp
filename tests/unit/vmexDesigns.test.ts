@@ -2,7 +2,16 @@ import { describe, expect, it } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 import { buildVmecFluxSurfaceMesh } from "../../src/lib/vmecSurface";
-import { errorText, percent, toHeatmap, vmexWellText, type VmexDesign, type VmexIndex } from "../../src/lib/vmexDesigns";
+import {
+  designToShow,
+  errorText,
+  loadDesign,
+  percent,
+  toHeatmap,
+  vmexWellText,
+  type VmexDesign,
+  type VmexIndex,
+} from "../../src/lib/vmexDesigns";
 
 const DIR = path.resolve(process.cwd(), "public/data/vmex-db-v1");
 const read = <T>(name: string): T => JSON.parse(fs.readFileSync(path.join(DIR, name), "utf8")) as T;
@@ -48,6 +57,27 @@ describe("VMEX equilibria data", () => {
       toHeatmap(d.surface_b),
     );
     expect(mesh.positions.every(Number.isFinite)).toBe(true);
+  });
+
+  it("shows nothing of the design before while the next one is on its way", async () => {
+    const before = read<VmexDesign>("qa-precise.json");
+    let answer!: (r: Response) => void;
+    const slow = (() => new Promise<Response>((resolve) => (answer = resolve))) as typeof fetch;
+    const pending = loadDesign("x", "qi-nfp3", slow);
+    expect(designToShow(before, "qi-nfp3")).toBeNull();
+    answer(new Response(JSON.stringify(read("qi-nfp3.json"))));
+    expect(designToShow(await pending, "qi-nfp3")?.slug).toBe("qi-nfp3");
+  });
+
+  it("refuses a failed request and a file that holds another design", async () => {
+    const answers = (body: string, status = 200) => (async () => new Response(body, { status })) as typeof fetch;
+    await expect(loadDesign("x", "qi-nfp3", answers("", 404))).rejects.toThrow("HTTP 404");
+    const offline = (async () => {
+      throw new TypeError("network");
+    }) as typeof fetch;
+    await expect(loadDesign("x", "qi-nfp3", offline)).rejects.toThrow("network");
+    const other = JSON.stringify(read("qa-precise.json"));
+    await expect(loadDesign("x", "qi-nfp3", answers(other))).rejects.toThrow("qa-precise");
   });
 
   it("words the numbers plainly", () => {
