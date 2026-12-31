@@ -98,11 +98,7 @@ describe("a higher coil Fourier order never gives worse coils", () => {
         const text = `${e.slug} order ${k + 1} to ${k + 2}`;
         expect(perOrder[k].minimizedValue, text).toBeLessThanOrEqual(perOrder[k - 1].minimizedValue);
         expect(bn[k], text).toBeLessThanOrEqual(1.02 * bn[k - 1]);
-        const before = limitsMet(perOrder[k - 1]);
-        const after = limitsMet(perOrder[k]);
-        for (const key of ["coilGap", "plasmaGap", "curvature"] as const) {
-          expect(after[key] || !before[key], `${text}: ${key}`).toBe(true);
-        }
+        expect(limitsMet(perOrder[k], perOrder[0]), text).toEqual({ coilGap: true, plasmaGap: true, curvature: true });
       }
     },
     60_000
@@ -133,6 +129,16 @@ describe("a higher coil Fourier order never gives worse coils", () => {
       expect(Math.abs(r.plasmaBnOverB! / fine - 1)).toBeLessThan(0.03);
     }
   }, 60_000);
+
+  it("keeps the same order and nearly the same B.n/B when rounding errors change the start", () => {
+    const e = entries.find((item) => item.slug === "qi-nfp2-smooth")!;
+    const input = { ...solveInput(e, 6), coilsPerHalfPeriod: 8 };
+    const runs = [0, 1, -1, 2].map((k) => solveFieldJetCoils({ ...input, coilRadius: input.coilRadius * (1 + k * 1e-13) }));
+    for (const r of runs) {
+      expect(r.keptOrder).toBe(runs[0].keptOrder);
+      expect(Math.abs(r.plasmaBnOverB! / runs[0].plasmaBnOverB! - 1)).toBeLessThan(0.05);
+    }
+  }, 120_000);
 
   it("says so when the step limit ends the solve before the chosen order", () => {
     const e = entries.find((item) => item.slug === "precise-qa")!;

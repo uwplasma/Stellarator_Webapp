@@ -1257,9 +1257,14 @@ export function solveFieldJetCoils(
   return result;
 }
 
+/** Rise over a limit that is still accepted when the Fourier order goes up. */
+const LIMIT_RISE = 1.03;
+
 /**
- * Whether coils a meet every limit in use that coils b meet, and have no higher B.n/B. One percent is
- * allowed for the difference between surface grids.
+ * Whether coils of a higher order can replace the coils kept so far. B.n/B may not rise, with one percent
+ * allowed for the difference between surface grids. Curvature and distances may be 3 percent worse than the
+ * limit, or than the coils of the first order if those break it. The first order is the reference for all
+ * orders, so small rises cannot add up.
  */
 function isNoWorse(a: FieldJetCoilResult, b: FieldJetCoilResult, limitCurvature: boolean, limitGaps: boolean): boolean {
   const limits = (r: FieldJetCoilResult) => [
