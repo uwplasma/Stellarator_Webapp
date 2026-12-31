@@ -74,8 +74,8 @@ const designs = [
       <p class="step">Step 2</p>
       <h2>Get the coils</h2>
       <p class="intro">
-        Coils carry the current that makes the magnetic field. Press Build Coils in the builder to use your own
-        shape, or start with the one shown here. There are two ways to design them.
+        Coils carry the current that makes the magnetic field. There are two ways to design them. For your own
+        shape, press Build Coils in the builder. It opens the filament method.
       </p>
       <div class="pair">
         <div class="feature">
@@ -91,6 +91,7 @@ const designs = [
           <a class="editorial-cta" href={`${base}coils/?method=winding-surface`}>Design winding-surface coils</a>
         </div>
       </div>
+      <p class="note">The coils shown are computed starting points, not coils ready to build.</p>
     </div>
   </section>
 
@@ -111,16 +112,37 @@ const designs = [
   </section>
 
   <section class="band band-white">
+    <div class="band-inner split feature">
+      <figure>
+        <img {...large("database")} loading="lazy" alt="Scatter plot of designs from the database, elongation against rotational transform" />
+        <figcaption><span>0</span><span>Rotational transform, without its sign</span><span>5</span></figcaption>
+      </figure>
+      <div>
+        <h2>Browse the database</h2>
+        <p>
+          Over 245,000 stellarator designs to search. Filter by rotational transform, beta and elongation, and open a
+          design in 3D.
+        </p>
+        <a class="editorial-cta" href={`${base}catalog/`}>Browse the database</a>
+        <p class="note">
+          Each dot is one design, from a sample of the database. The higher the dot, the more elongated the plasma
+          cross-section, from 2 at the bottom to 10 at the top.
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <section class="band band-stone">
     <div class="band-inner">
       <div class="head">
         <div>
-          <h2>Or start from the database</h2>
+          <h2>Reference designs</h2>
           <p class="intro">
-            Over 245,000 stellarator designs to search. Filter by rotational transform, beta and elongation, and open a
-            design in 3D.
+            A separate, smaller set with plots and downloads for each design. Pick one to open it. QA, QH and QI are
+            three ways to shape the magnetic field that help confine particles.
           </p>
         </div>
-        <a class="editorial-cta" href={`${base}catalog/`}>Browse the database</a>
+        <a class="editorial-cta" href={`${base}nearax/`}>See all reference designs</a>
       </div>
       <ul class="gallery">
         {designs.map((d) => (
@@ -133,11 +155,10 @@ const designs = [
           </li>
         ))}
       </ul>
-      <p class="note">QA, QH and QI are three ways to shape the magnetic field that help confine particles.</p>
     </div>
   </section>
 
-  <section class="band band-stone">
+  <section class="band band-white">
     <div class="band-inner">
       <div class="head">
         <div>
@@ -157,7 +178,7 @@ const designs = [
     </div>
   </section>
 
-  <section class="band band-white">
+  <section class="band band-stone">
     <div class="band-inner-narrow about">
       <Content />
       <a class="editorial-link" href={`${base}science/`}>How stellarators work &rarr;</a>
@@ -267,6 +288,18 @@ const designs = [
     margin: 0.8rem 0 1.5rem;
     font-size: 1.1rem;
     max-width: 40ch;
+  }
+
+  figure {
+    margin: 0;
+  }
+  figcaption {
+    display: flex;
+    justify-content: space-between;
+    padding-top: 0.4rem;
+    border-top: 1px solid var(--rule-strong);
+    font-size: 0.85rem;
+    color: var(--ink-muted);
   }
 
   .pair {

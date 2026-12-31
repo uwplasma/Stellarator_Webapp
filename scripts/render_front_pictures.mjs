@@ -163,6 +163,25 @@ function draw(e, { kind, width, height, widths = [width], theta = 0.72, phi = 0.
   return urls;
 }
 
+/** Draws rotational transform (0 to 5) against elongation (2 to 10) for a sample of the database. */
+function drawDatabase({ iota, max_elongation }, { width, height, widths }) {
+  return widths.map((w) => {
+    const out = document.createElement("canvas");
+    out.width = w;
+    out.height = Math.round((w * height) / width);
+    const ctx = out.getContext("2d");
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, out.width, out.height);
+    ctx.fillStyle = "rgba(46, 92, 138, 0.5)";
+    iota.forEach((x, i) => {
+      ctx.beginPath();
+      ctx.arc((Math.abs(x) / 5) * w, (1 - (max_elongation[i] - 2) / 8) * out.height, 0.0028 * w, 0, 7);
+      ctx.fill();
+    });
+    return out.toDataURL("image/webp", 0.4);
+  });
+}
+
 const LARGE = { width: 1280, height: 880, widths: [1280, 720] };
 const SMALL = { width: 480, height: 330 };
 const PICTURES = [
@@ -176,6 +195,7 @@ const PICTURES = [
 
 if (typeof window !== "undefined") {
   window.drawPicture = draw;
+  window.drawDatabase = drawDatabase;
 } else {
   const { build } = await import("esbuild");
   const { chromium } = await import("playwright-core");
@@ -195,9 +215,12 @@ if (typeof window !== "undefined") {
   await page.waitForFunction(() => window.drawPicture);
   await mkdir(outDir, { recursive: true });
   const only = process.argv.slice(2);
-  for (const [name, slug, options] of PICTURES) {
+  const sample = JSON.parse(await readFile(`${here}../public/data/xgstels-v1/scatter_preview.json`, "utf8")).columns;
+  for (const [name, slug, options] of [...PICTURES, ["database", null, LARGE]]) {
     if (only.length && !only.includes(name)) continue;
-    const urls = await page.evaluate(([e, o]) => window.drawPicture(e, o), [entries.find((e) => e.slug === slug), options]);
+    const urls = slug
+      ? await page.evaluate(([e, o]) => window.drawPicture(e, o), [entries.find((e) => e.slug === slug), options])
+      : await page.evaluate(([s, o]) => window.drawDatabase(s, o), [sample, options]);
     for (const [i, url] of urls.entries()) {
       const bytes = Buffer.from(url.split(",")[1], "base64");
       const file = `${name}${i ? "-small" : ""}.webp`;
