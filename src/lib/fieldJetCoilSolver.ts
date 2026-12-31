@@ -998,16 +998,18 @@ export function solveFieldJetCoils(
     if (pGrid) {
       const nP = pGrid.areaElement.length;
       plasmaBnGrid = new Float32Array(nP);
+      // All coil points here, more than in the objective, so that a fit to its points shows
+      const pref = fieldPref / fieldEvery;
       let sumArea = 0.0, sumB = 0.0;
       const bnTmp = new Float64Array(nP);
       for (let p = 0; p < nP; p++) {
         const px = pGrid.gamma[p * 3], py = pGrid.gamma[p * 3 + 1], pz = pGrid.gamma[p * 3 + 2];
         const nx = pGrid.unitNormal[p * 3], ny = pGrid.unitNormal[p * 3 + 1], nz = pGrid.unitNormal[p * 3 + 2];
         let bx = 0.0, by = 0.0, bz = 0.0;
-        for (let i = 0; i < allPts.length; i += 3 * fieldEvery) {
+        for (let i = 0; i < allPts.length; i += 3) {
           const dx = px - allPts[i], dy = py - allPts[i + 1], dz = pz - allPts[i + 2];
           const r2 = dx * dx + dy * dy + dz * dz;
-          const f = fieldPref / (r2 * Math.sqrt(r2));
+          const f = pref / (r2 * Math.sqrt(r2));
           bx += f * (allD1[i + 1] * dz - allD1[i + 2] * dy);
           by += f * (allD1[i + 2] * dx - allD1[i] * dz);
           bz += f * (allD1[i] * dy - allD1[i + 1] * dx);
@@ -1226,7 +1228,10 @@ export function solveFieldJetCoils(
   // The minimized value then never goes up with the order. Coils of a higher order are kept only if
   // they do not raise B.n/B or break a limit that the coils kept so far meet.
   let kept: FieldJetCoilResult | null = null;
-  for (let order = goesOn ? M : 2; order <= M; order++) {
+  const firstOrder = goesOn ? M : 2;
+  let lastOrder = firstOrder;
+  for (let order = firstOrder; order <= M && (order === firstOrder || totalIterations < maxIter); order++) {
+    lastOrder = order;
     const next = search(order, maxIter);
     if (!kept || isNoWorse(next, kept, inUse("curvature"), inUse("coilDistance") && inUse("plasmaDistance"))) kept = next;
     onOrder?.(kept, order);
@@ -1240,7 +1245,11 @@ export function solveFieldJetCoils(
     const names = missed.map((l) => COIL_TERMS.find((term) => term.id === l.id)?.label.toLowerCase());
     result.physicsNotes.push(`No coils were found that meet all limits. Not met: ${names.join(", ")}.`);
   }
-  if (result.keptOrder < M) {
+  if (lastOrder < M) {
+    result.physicsNotes.push(
+      `The solve stopped at its limit of ${maxIter} steps at Fourier order ${lastOrder} of ${M}. The coils shown use order ${result.keptOrder}.`
+    );
+  } else if (result.keptOrder < M) {
     result.physicsNotes.push(
       `Fourier order ${M} gave no better coils within the limits. The coils shown use order ${result.keptOrder}.`
     );
