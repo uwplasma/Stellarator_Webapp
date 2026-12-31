@@ -285,40 +285,6 @@ pre,
   line-height: 1.6;
 }
 
-/* --- Editorial Home Hero --- */
-
-.editorial-hero {
-  display: grid;
-  grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.18fr);
-  gap: 3rem;
-  align-items: center;
-  padding: 2.5rem 0 3.5rem;
-}
-
-@media (max-width: 960px) {
-  .editorial-hero {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 2rem;
-    padding: 1.5rem 0 2.5rem;
-  }
-}
-
-.editorial-hero h1 {
-  margin: 0 0 1rem;
-  font-size: clamp(2.25rem, 4.1vw, 3.35rem);
-  font-weight: 500;
-  line-height: 1.1;
-  letter-spacing: -0.025em;
-}
-
-.editorial-hero-lead {
-  margin: 0 0 1.75rem;
-  font-size: 1.08rem;
-  color: var(--ink-secondary);
-  max-width: 48ch;
-  line-height: 1.68;
-}
-
 .hero-actions {
   display: flex;
   flex-wrap: wrap;
@@ -364,35 +330,6 @@ pre,
   text-decoration: none;
 }
 
-.hero-ledger {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 1.25rem;
-  padding-top: 1.5rem;
-  border-top: 1px solid var(--rule);
-}
-
-@media (max-width: 520px) {
-  .hero-ledger {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 0.85rem;
-  }
-}
-
-.ledger-value {
-  font-family: var(--serif);
-  font-size: 1.5rem;
-  font-weight: 500;
-  color: var(--ink);
-  line-height: 1.15;
-}
-
-.ledger-label {
-  font-size: 0.8rem;
-  color: var(--ink-muted);
-  margin-top: 0.2rem;
-}
-
 /* --- Editorial Feature Rows (No Cards, Hairline Separated) --- */
 
 .feature-list {
@@ -432,43 +369,6 @@ pre,
     gap: 0.65rem;
     padding: 1.5rem 0;
   }
-}
-
-/* --- Editorial Software Index Table --- */
-
-.index-list {
-  width: 100%;
-  border-collapse: collapse;
-}
-
-.index-list th {
-  text-align: left;
-  font-size: 0.74rem;
-  font-weight: 500;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: var(--ink-muted);
-  padding: 0 0 0.75rem;
-  border-bottom: 1px solid var(--rule-strong);
-}
-
-.index-list td {
-  padding: 1rem 1rem 1rem 0;
-  border-bottom: 1px solid var(--rule);
-  vertical-align: baseline;
-  font-size: 0.94rem;
-}
-
-.index-list tr:hover td {
-  background: rgba(246, 245, 240, 0.55);
-}
-
-.index-name {
-  font-family: var(--serif);
-  font-size: 1.15rem;
-  font-weight: 500;
-  color: var(--ink);
-  white-space: nowrap;
 }
 
 .index-cat {
