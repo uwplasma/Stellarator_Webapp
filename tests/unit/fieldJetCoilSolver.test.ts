@@ -49,6 +49,7 @@ describe("Near-axis plasma-coil field-jet filament optimizer", () => {
         plasmaRadius: e0.metrics.eval_radius,
       });
       solveFieldJetCoils({
+        purpose: "axis",
         target: t0,
         coilsPerHalfPeriod: 3,
         coilRadius: 0.34,
@@ -83,6 +84,7 @@ describe("Near-axis plasma-coil field-jet filament optimizer", () => {
       });
 
       const res = solveFieldJetCoils({
+        purpose: "axis",
         target,
         coilsPerHalfPeriod: c.nHp,
         coilRadius: c.radius,
@@ -123,6 +125,7 @@ describe("Near-axis plasma-coil field-jet filament optimizer", () => {
     });
 
     const loose = solveFieldJetCoils({
+        purpose: "axis",
       target,
       coilsPerHalfPeriod: 4,
       coilRadius: 0.34,
@@ -133,6 +136,7 @@ describe("Near-axis plasma-coil field-jet filament optimizer", () => {
       maxIterations: 30,
     });
     const tight = solveFieldJetCoils({
+        purpose: "axis",
       target,
       coilsPerHalfPeriod: 4,
       coilRadius: 0.34,
@@ -214,6 +218,7 @@ describe("Near-axis plasma-coil field-jet filament optimizer", () => {
     });
 
     const betaGraceful = solveFieldJetCoils({
+        purpose: "axis",
       target: betaTarget,
       coilsPerHalfPeriod: 4,
       coilRadius: 0.34,
@@ -233,6 +238,7 @@ describe("Near-axis plasma-coil field-jet filament optimizer", () => {
     expect(Number.isFinite(betaGraceful.finalBRelError)).toBe(true);
 
     const betaStrict = solveFieldJetCoils({
+        purpose: "axis",
       target: betaTarget,
       coilsPerHalfPeriod: 4,
       coilRadius: 0.34,
@@ -268,6 +274,7 @@ describe("Near-axis plasma-coil field-jet filament optimizer", () => {
     });
 
     const p2Graceful = solveFieldJetCoils({
+        purpose: "axis",
       target: p2Target,
       coilsPerHalfPeriod: 4,
       coilRadius: 0.30,
@@ -284,6 +291,7 @@ describe("Near-axis plasma-coil field-jet filament optimizer", () => {
     expect(p2Graceful.physicsNotes[0]).toContain("This design has pressure");
 
     const p2Strict = solveFieldJetCoils({
+        purpose: "axis",
       target: p2Target,
       coilsPerHalfPeriod: 4,
       coilRadius: 0.30,
@@ -302,6 +310,7 @@ describe("Near-axis plasma-coil field-jet filament optimizer", () => {
     expect(tinyCheck.hasPressure).toBe(true);
     const tinyTarget = { ...p2Target, I2: 0.0, p2: 1e-8 };
     const tinyStrict = solveFieldJetCoils({
+        purpose: "axis",
       target: tinyTarget,
       coilsPerHalfPeriod: 4,
       coilRadius: 0.30,
@@ -339,6 +348,7 @@ describe("Near-axis plasma-coil field-jet filament optimizer", () => {
 
     // Hitting a tight iteration cap must NOT report converged: true
     const capped = solveFieldJetCoils({
+        purpose: "axis",
       target: qhTarget,
       coilsPerHalfPeriod: 3,
       coilRadius: 0.30,
@@ -357,6 +367,7 @@ describe("Near-axis plasma-coil field-jet filament optimizer", () => {
 
     // Full optimization drives precise-qh |B| error well below 1%
     const qhRes = solveFieldJetCoils({
+        purpose: "axis",
       target: qhTarget,
       coilsPerHalfPeriod: 3,
       coilRadius: 0.30,

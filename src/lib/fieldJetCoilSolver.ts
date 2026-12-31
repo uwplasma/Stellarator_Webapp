@@ -11,12 +11,35 @@
 
 import { MIN_COIL_GAP_M, coilCurrentNote, coilPressureNote } from "./resultText";
 import type { CoilFilament } from "./coilSolver";
+import {
+  axisFieldTerm,
+  axisSecondTerm,
+  COIL_TERMS,
+  coilDistanceTerm,
+  curvatureTerm,
+  forceTerm,
+  isCoilLimit,
+  keepOut,
+  lengthTerm,
+  LimitPenalty,
+  meanSquaredCurvatureTerm,
+  normalFieldTerm,
+  limitRatio,
+  plasmaDistanceTerm,
+  smallestDistance,
+  type CoilMethod,
+  type CoilObjectives,
+  type CoilState,
+  type CoilTermId,
+  type AxisSecondDerivatives,
+  type KeepOut,
+} from "./coilObjectives";
 import { minimizeLbfgs, type MinimizeResult } from "./lbfgs";
 import type { NearAxisResult } from "./nearAxisMath";
 import type { NearAxisQiResult } from "./nearAxisQi";
-import { computeAxisFieldJetQs } from "./nearAxisSecondOrder";
+import { axisSecondDerivativesQs, computeAxisFieldJetQs, type NearAxisSecondOrderResult } from "./nearAxisSecondOrder";
 import type { VmecBoundaryData } from "./vmecSurface";
-import { evaluateVmecSurface, type EvaluatedSurfaceGrid } from "./vmecSurface";
+import { evaluateVmecSurface } from "./vmecSurface";
 
 export interface NearAxisFieldJetTarget {
   name: string;
@@ -40,14 +63,21 @@ export interface NearAxisFieldJetTarget {
   I2?: number;
   /** Pressure profile coefficient p2 [Pa/m^2]; vacuum filament optimization requires p2 = 0. */
   p2?: number;
+  /** Second derivatives, for designs of second order. */
+  second?: AxisSecondDerivatives;
   /** Plasma minor radius [m]. */
   plasmaRadius: number;
   /** Optional plasma VMEC boundary for discrete B.n/|B| and coil-plasma clearance checks. */
   plasmaBoundary?: VmecBoundaryData;
 }
 
+/** What the coils are for: the normal field on a given surface, or the field on the magnetic axis. */
+export type CoilPurpose = "surface" | "axis";
+
 export interface FieldJetCoilInput {
   target: NearAxisFieldJetTarget;
+  /** Default: "surface". Without a surface it is always "axis". */
+  purpose?: CoilPurpose;
   /** Base modular coils per half field period (2..8). */
   coilsPerHalfPeriod: number;
   /** Initial coil minor radius around the magnetic axis [m]. */
@@ -66,8 +96,13 @@ export interface FieldJetCoilInput {
   maxCoilLength?: number;
   /** L-BFGS iteration cap, over all Fourier orders. */
   maxIterations?: number;
-  /** Points per coil (even, default 64). */
+  /** Points per coil, a multiple of 32. Default 64. */
   pointsPerCoil?: number;
+  /** Terms, weights and limits. Default: defaultCoilObjectives(input). */
+  objectives?: CoilObjectives;
+  method?: CoilMethod;
+  /** Unknowns of earlier coils to go on from, for the same design and number of coils. */
+  start?: { dofs: Float64Array; fourierOrder: number };
   /**
    * When true (default), configurations with finite I2 or p2 still produce external
    * vacuum modular coils by projecting out any on-axis plasma-current curl component
@@ -75,6 +110,26 @@ export interface FieldJetCoilInput {
    * Set false to strictly reject non-vacuum equilibria.
    */
   allowVacuumApproximation?: boolean;
+}
+
+/** State of the search after some steps, for the plot of the run. */
+export interface CoilRunPoint {
+  iteration: number;
+  /** <|B.n|>/<|B|> on the points used by the solver, or null without a plasma surface. */
+  bnOverB: number | null;
+  axisField: number;
+  axisGradient: number;
+  axisSecond: number | null;
+  /** For each limit in use, how far it is used: 1 at the limit, above 1 if broken. */
+  limitUse: Partial<Record<CoilTermId, number>>;
+}
+
+export interface CoilLimitStatus {
+  id: CoilTermId;
+  value: number;
+  limit: number;
+  /** Within one percent of the limit. */
+  met: boolean;
 }
 
 export interface FieldJetCoilResult {
@@ -106,15 +161,17 @@ export interface FieldJetCoilResult {
   finalGradBRelError: number;
   /** Combined field-jet relative error after optimization. */
   finalJetError: number;
+  /** Relative error of the second derivatives on the axis, or null if they are not an objective. */
+  finalSecondError: number | null;
   /** Discrete plasma <|B.n|>/<|B|> if plasmaBoundary was provided. */
   plasmaBnOverB: number | null;
   /** Maximum coil curvature across all base coils [1/m]. */
   maxCurvature: number;
   /** Mean single coil perimeter [m]. */
   meanCoilLength: number;
-  /** Minimum coil-to-plasma surface (or axis) clearance [m]. */
+  /** Minimum distance from the coils to the plasma surface, or to the axis less the plasma radius [m]. */
   minCoilPlasmaDistance: number;
-  /** Minimum coil-to-coil distance [m]. */
+  /** Minimum coil-to-coil distance between points [m]. reached.coilDistance is finer. */
   minCoilCoilDistance: number;
   /** Coil current per filament [A]. */
   coilCurrentA: number;
@@ -124,6 +181,19 @@ export interface FieldJetCoilResult {
   keptOrder: number;
   /** Minimized value: field errors plus penalties. */
   minimizedValue: number;
+  /** What the search started from. */
+  startedFrom: "circles" | "coils";
+  /** The coils are still those of the start. */
+  isStart?: boolean;
+  method: CoilMethod;
+  objectives: CoilObjectives;
+  /** Value of every quantity that can have a limit, in SI units (normalField: B.n/B). */
+  reached: Partial<Record<CoilTermId, number>>;
+  /** The limits in use. */
+  limits: CoilLimitStatus[];
+  /** Fourier coefficients of the base coils and the current, to go on from these coils. */
+  dofs: Float64Array;
+  history: CoilRunPoint[];
   /** Wall-clock runtime [ms]. */
   runtimeMs: number;
   /** On-axis 1D verification profiles along 1 period. */
@@ -150,7 +220,23 @@ const CHECK_N_PHI_PER_COIL = 8;
 /** Weight of <(B.n)^2>/B0^2 against the squared field error on the axis. Chosen by a scan over the database. */
 const NORMAL_FIELD_WEIGHT = 15;
 const COIL_SPACING_WEIGHT = 3072;
+const PLASMA_DISTANCE_WEIGHT = 15;
 const LENGTH_WEIGHT = 10;
+/** Augmented Lagrangian: most rounds, steps per round, and the violation at which it stops. */
+const MAX_ROUNDS = 30;
+const ROUND_STEPS = 150;
+const ROUND_TOLERANCE = 0.005;
+const ROUND_FALL = 1e-3;
+const NORMAL_LIMIT_WEIGHT = 0.01;
+/** Points per coil for the Biot-Savart sums, which converge fast. */
+const FIELD_POINTS = 32;
+/** Points per given axis point, and per coil, where a distance is measured. */
+const AXIS_REFINEMENT = 8;
+const DISTANCE_POINTS = 256;
+/** A limit counts as met within this relative distance. */
+const LIMIT_TOLERANCE = 0.01;
+/** Time between intermediate results [ms]. */
+const PROGRESS_INTERVAL = 250;
 /** Default length limit, as a multiple of the length of the first circles. */
 export const DEFAULT_LENGTH_FACTOR = 1.6;
 const TWO_PI = 2.0 * Math.PI;
@@ -167,6 +253,8 @@ export function buildFieldJetTargetFromNearAxis(
     etabar?: number;
     I2?: number;
     p2?: number;
+    /** Second-order solution on the same grid. Used in vacuum only, where coils make the whole field. */
+    r2?: NearAxisSecondOrderResult | null;
     plasmaRadius: number;
     plasmaBoundary?: VmecBoundaryData;
     nEval?: number;
@@ -206,6 +294,11 @@ export function buildFieldJetTargetFromNearAxis(
   const axisBinormals = new Float64Array(nEval * 3);
   const BTarget = new Float64Array(nEval * 3);
   const gradBTarget = new Float64Array(nEval * 9);
+  const full =
+    options.r2?.status === "ok" && !qiSol && I2Val === 0 && p2Val === 0
+      ? axisSecondDerivativesQs(sol as NearAxisResult, options.r2, B0Ref)
+      : null;
+  const second = { normals: axisNormals, binormals: axisBinormals, nnn: new Float64Array(nEval), nnb: new Float64Array(nEval), norm2: 0.0 };
 
   for (let k = 0; k < nEval; k++) {
     const idx = Math.floor((k * nSrc) / nEval) % nSrc;
@@ -230,6 +323,11 @@ export function buildFieldJetTargetFromNearAxis(
     BTarget[k * 3 + 1] = BFull[idx * 3 + 1];
     BTarget[k * 3 + 2] = BFull[idx * 3 + 2];
 
+    if (full) {
+      second.nnn[k] = full.nnn[idx];
+      second.nnb[k] = full.nnb[idx];
+      second.norm2 += 4.0 * (second.nnn[k] ** 2 + second.nnb[k] ** 2);
+    }
     for (let j = 0; j < 9; j++) {
       gradBTarget[k * 9 + j] = gradBFull[idx * 9 + j];
     }
@@ -247,6 +345,7 @@ export function buildFieldJetTargetFromNearAxis(
     axisBinormals,
     BTarget,
     gradBTarget,
+    second: full ? second : undefined,
     I2: I2Val,
     p2: p2Val,
     plasmaRadius: options.plasmaRadius,
@@ -255,220 +354,45 @@ export function buildFieldJetTargetFromNearAxis(
 }
 
 /**
- * Squared differences between the coil field and the target field and field gradient on the axis, with
- * coil field B = pref * sum of r' x d / |d|^3 over every second coil point. Writes the field, both sums and
- * the derivative along the current to fit, and adds the gradient of
- * weights[0] * bDiff2 + weights[1] * gradBDiff2 with respect to the coil points and tangents r'.
- */
-function axisFieldTerm(
-  axisPoints: Float64Array,
-  target: { B: Float64Array; gradB: Float64Array },
-  weights: [number, number],
-  pref: number,
-  pts: Float64Array,
-  tangents: Float64Array,
-  gradPts: Float64Array,
-  gradTangents: Float64Array,
-  fit: { B: Float64Array; bDiff2: number; gradBDiff2: number; dScale: number }
-): void {
-  fit.bDiff2 = fit.gradBDiff2 = fit.dScale = 0.0;
-  const invR2All = new Float64Array(pts.length / 6);
-  const gradB = new Float64Array(9);
-  const adj = new Float64Array(9);
-  for (let p = 0; p < axisPoints.length; p += 3) {
-    const px = axisPoints[p], py = axisPoints[p + 1], pz = axisPoints[p + 2];
-    let bx = 0.0, by = 0.0, bz = 0.0;
-    let g00 = 0.0, g01 = 0.0, g02 = 0.0;
-    let g10 = 0.0, g11 = 0.0, g12 = 0.0;
-    let g20 = 0.0, g21 = 0.0, g22 = 0.0;
-    for (let s = 0, i = 0; i < pts.length; s++, i += 6) {
-      const lx = tangents[i], ly = tangents[i + 1], lz = tangents[i + 2];
-      const dx = px - pts[i], dy = py - pts[i + 1], dz = pz - pts[i + 2];
-      const invR2 = 1.0 / (dx * dx + dy * dy + dz * dz);
-      const invR3 = invR2 * Math.sqrt(invR2);
-      invR2All[s] = invR2;
-      // w = L x d, B += w / r^3, dB_i/dx_j += (L x e_j)_i / r^3 - 3 w_i d_j / r^5
-      const wx = invR3 * (ly * dz - lz * dy);
-      const wy = invR3 * (lz * dx - lx * dz);
-      const wz = invR3 * (lx * dy - ly * dx);
-      bx += wx;
-      by += wy;
-      bz += wz;
-      const f = -3.0 * invR2;
-      g00 += f * wx * dx;
-      g01 += f * wx * dy - lz * invR3;
-      g02 += f * wx * dz + ly * invR3;
-      g10 += f * wy * dx + lz * invR3;
-      g11 += f * wy * dy;
-      g12 += f * wy * dz - lx * invR3;
-      g20 += f * wz * dx - ly * invR3;
-      g21 += f * wz * dy + lx * invR3;
-      g22 += f * wz * dz;
-    }
-
-    // Differences from the target, and derivatives of the sum with respect to B and grad B
-    fit.B[p] = pref * bx;
-    fit.B[p + 1] = pref * by;
-    fit.B[p + 2] = pref * bz;
-    const ab = [0.0, 0.0, 0.0];
-    for (let k = 0; k < 3; k++) {
-      const diff = fit.B[p + k] - target.B[p + k];
-      fit.bDiff2 += diff * diff;
-      ab[k] = 2.0 * weights[0] * diff;
-      fit.dScale += ab[k] * fit.B[p + k];
-    }
-    gradB[0] = g00; gradB[1] = g01; gradB[2] = g02;
-    gradB[3] = g10; gradB[4] = g11; gradB[5] = g12;
-    gradB[6] = g20; gradB[7] = g21; gradB[8] = g22;
-    for (let k = 0; k < 9; k++) {
-      const diff = pref * gradB[k] - target.gradB[p * 3 + k];
-      fit.gradBDiff2 += diff * diff;
-      adj[k] = 2.0 * weights[1] * diff;
-      fit.dScale += adj[k] * pref * gradB[k];
-    }
-
-    const abx = pref * ab[0], aby = pref * ab[1], abz = pref * ab[2];
-    const a00 = pref * adj[0], a01 = pref * adj[1], a02 = pref * adj[2];
-    const a10 = pref * adj[3], a11 = pref * adj[4], a12 = pref * adj[5];
-    const a20 = pref * adj[6], a21 = pref * adj[7], a22 = pref * adj[8];
-    // Antisymmetric part, from the direct term L x e_j
-    const cx = a21 - a12, cy = a02 - a20, cz = a10 - a01;
-    for (let s = 0, i = 0; i < pts.length; s++, i += 6) {
-      const lx = tangents[i], ly = tangents[i + 1], lz = tangents[i + 2];
-      const dx = px - pts[i], dy = py - pts[i + 1], dz = pz - pts[i + 2];
-      const invR2 = invR2All[s];
-      const invR3 = invR2 * Math.sqrt(invR2);
-      const f = -3.0 * invR2;
-      const wx = ly * dz - lz * dy, wy = lz * dx - lx * dz, wz = lx * dy - ly * dx;
-      const adx = a00 * dx + a01 * dy + a02 * dz;
-      const ady = a10 * dx + a11 * dy + a12 * dz;
-      const adz = a20 * dx + a21 * dy + a22 * dz;
-      // Derivative with respect to w
-      const awx = abx + f * adx, awy = aby + f * ady, awz = abz + f * adz;
-      gradTangents[i] += invR3 * (dy * awz - dz * awy + cx);
-      gradTangents[i + 1] += invR3 * (dz * awx - dx * awz + cy);
-      gradTangents[i + 2] += invR3 * (dx * awy - dy * awx + cz);
-      // Derivative with respect to d: from w, from w_i d_j, and from the powers of 1/r
-      const radial =
-        f * (abx * wx + aby * wy + abz * wz + lx * cx + ly * cy + lz * cz) +
-        15.0 * invR2 * invR2 * (wx * adx + wy * ady + wz * adz);
-      gradPts[i] -= invR3 * (awy * lz - awz * ly + f * (a00 * wx + a10 * wy + a20 * wz) + radial * dx);
-      gradPts[i + 1] -= invR3 * (awz * lx - awx * lz + f * (a01 * wx + a11 * wy + a21 * wz) + radial * dy);
-      gradPts[i + 2] -= invR3 * (awx * ly - awy * lx + f * (a02 * wx + a12 * wy + a22 * wz) + radial * dz);
-    }
-  }
-}
-
-/**
- * Sum over surface points of weight * (B.n)^2, with B.n = pref * sum of r' . (d x n) / |d|^3 over every
- * second coil point. Adds the gradient with respect to the coil points and tangents r'.
- */
-function normalFieldTerm(
-  surface: EvaluatedSurfaceGrid,
-  weight: Float64Array,
-  pref: number,
-  pts: Float64Array,
-  tangents: Float64Array,
-  gradPts: Float64Array,
-  gradTangents: Float64Array
-): number {
-  const { gamma, unitNormal } = surface;
-  const invR3 = new Float64Array(pts.length / 6);
-  const radial = new Float64Array(pts.length / 6);
-  let total = 0.0;
-  for (let p = 0; p < weight.length; p++) {
-    const px = gamma[p * 3], py = gamma[p * 3 + 1], pz = gamma[p * 3 + 2];
-    const nx = unitNormal[p * 3], ny = unitNormal[p * 3 + 1], nz = unitNormal[p * 3 + 2];
-    let bn = 0.0;
-    for (let s = 0, i = 0; i < pts.length; s++, i += 6) {
-      const dx = px - pts[i], dy = py - pts[i + 1], dz = pz - pts[i + 2];
-      const r2 = 1.0 / (dx * dx + dy * dy + dz * dz);
-      const r3 = r2 * Math.sqrt(r2);
-      const kernel =
-        r3 * (tangents[i] * (dy * nz - dz * ny) + tangents[i + 1] * (dz * nx - dx * nz) + tangents[i + 2] * (dx * ny - dy * nx));
-      invR3[s] = r3;
-      radial[s] = 3.0 * kernel * r2;
-      bn += kernel;
-    }
-    bn *= pref;
-    total += weight[p] * bn * bn;
-    const a = 2.0 * weight[p] * bn * pref;
-    for (let s = 0, i = 0; i < pts.length; s++, i += 6) {
-      const dx = px - pts[i], dy = py - pts[i + 1], dz = pz - pts[i + 2];
-      const tx = tangents[i], ty = tangents[i + 1], tz = tangents[i + 2];
-      const f = a * invR3[s];
-      const r = a * radial[s];
-      gradTangents[i] += f * (dy * nz - dz * ny);
-      gradTangents[i + 1] += f * (dz * nx - dx * nz);
-      gradTangents[i + 2] += f * (dx * ny - dy * nx);
-      gradPts[i] += r * dx - f * (ny * tz - nz * ty);
-      gradPts[i + 1] += r * dy - f * (nz * tx - nx * tz);
-      gradPts[i + 2] += r * dz - f * (nx * ty - ny * tx);
-    }
-  }
-  return total;
-}
-
-/**
- * Penalty on pairs of coil points closer than minDistance, for the coils of the first field period against
- * all others. Divided by the number of point pairs, so it does not depend on the number of points.
- */
-function coilSpacingTerm(
-  nPeriodCoils: number,
-  nSeg: number,
-  minDistance: number,
-  weight: number,
-  pts: Float64Array,
-  gradPts: Float64Array
-): number {
-  const size = nSeg * 3;
-  const nCoils = pts.length / size;
-  const scale = weight / (nSeg * nSeg);
-  // Centre and radius of a ball around each coil, to skip coils that are far apart
-  const center = new Float64Array(nCoils * 3);
-  const radius = new Float64Array(nCoils);
-  for (let c = 0; c < nCoils; c++) {
-    for (let i = 0; i < size; i++) center[c * 3 + (i % 3)] += pts[c * size + i] / nSeg;
-    for (let i = c * size; i < (c + 1) * size; i += 3) {
-      radius[c] = Math.max(
-        radius[c],
-        Math.hypot(pts[i] - center[c * 3], pts[i + 1] - center[c * 3 + 1], pts[i + 2] - center[c * 3 + 2])
-      );
-    }
-  }
-  let total = 0.0;
-  for (let a = 0; a < nPeriodCoils; a++) {
-    for (let b = a + 1; b < nCoils; b++) {
-      const cx = center[b * 3], cy = center[b * 3 + 1], cz = center[b * 3 + 2];
-      const reach2 = (radius[b] + minDistance) ** 2;
-      for (let i = a * size; i < (a + 1) * size; i += 3) {
-        const px = pts[i], py = pts[i + 1], pz = pts[i + 2];
-        if ((px - cx) ** 2 + (py - cy) ** 2 + (pz - cz) ** 2 > reach2) continue;
-        for (let j = b * size; j < (b + 1) * size; j += 3) {
-          const dx = px - pts[j], dy = py - pts[j + 1], dz = pz - pts[j + 2];
-          const d2 = dx * dx + dy * dy + dz * dz;
-          if (d2 >= minDistance * minDistance || d2 < 1e-18) continue;
-          const d = Math.sqrt(d2);
-          const gap = minDistance - d;
-          total += scale * gap * gap;
-          const g = (-2.0 * scale * gap) / d;
-          gradPts[i] += g * dx;
-          gradPts[i + 1] += g * dy;
-          gradPts[i + 2] += g * dz;
-          gradPts[j] -= g * dx;
-          gradPts[j + 1] -= g * dy;
-          gradPts[j + 2] -= g * dz;
-        }
-      }
-    }
-  }
-  return total;
-}
-
-/**
  * Run fast in-browser L-BFGS optimization of modular filament coils matching the near-axis
  * field jet (B, grad B) on the magnetic axis with exact analytic reverse-mode gradients.
  */
+/** Points of one field period together with those of the periods next to it. */
+function withNeighbourPeriods(points: ArrayLike<number>, nfp: number): Float64Array {
+  const turns = nfp === 1 ? [0] : nfp === 2 ? [0, 1] : [-1, 0, 1];
+  const out = new Float64Array(turns.length * points.length);
+  turns.forEach((turn, copy) => {
+    const c = Math.cos((turn * TWO_PI) / nfp);
+    const s = Math.sin((turn * TWO_PI) / nfp);
+    for (let i = 0; i < points.length; i += 3) {
+      const k = copy * points.length + i;
+      out[k] = c * points[i] - s * points[i + 1];
+      out[k + 1] = s * points[i] + c * points[i + 1];
+      out[k + 2] = points[i + 2];
+    }
+  });
+  return out;
+}
+
+/** The axis around the whole torus, with AXIS_REFINEMENT points for each given point. */
+function finerAxis(points: Float64Array, nfp: number): Float64Array {
+  const n = points.length / 3;
+  const at = (k: number): [number, number, number] => {
+    const i = 3 * (k % n);
+    const c = Math.cos((Math.floor(k / n) * TWO_PI) / nfp);
+    const s = Math.sin((Math.floor(k / n) * TWO_PI) / nfp);
+    return [c * points[i] - s * points[i + 1], s * points[i] + c * points[i + 1], points[i + 2]];
+  };
+  const out = new Float64Array(n * nfp * AXIS_REFINEMENT * 3);
+  for (let k = 0; k < n * nfp * AXIS_REFINEMENT; k++) {
+    const w = (k % AXIS_REFINEMENT) / AXIS_REFINEMENT;
+    const a = at(Math.floor(k / AXIS_REFINEMENT));
+    const b = at(Math.floor(k / AXIS_REFINEMENT) + 1);
+    for (let i = 0; i < 3; i++) out[3 * k + i] = (1.0 - w) * a[i] + w * b[i];
+  }
+  return out;
+}
+
 /** Shared tolerance for vacuum equilibrium checks (I2 = 0 and p2 = 0). */
 export const VACUUM_ZERO_TOL = 1e-10;
 
@@ -482,10 +406,57 @@ export function isVacuumZeroCurrentZeroPressure(
   return { ok: !hasCurrent && !hasPressure, hasCurrent, hasPressure };
 }
 
+/**
+ * Terms, weights and limits that give good coils on the designs of the database. The distances and the
+ * curvature enter relative to their limits, so the weights have no units.
+ */
+export function defaultCoilObjectives(
+  input: {
+    target: Pick<NearAxisFieldJetTarget, "nfp" | "B0" | "axisLength" | "plasmaRadius" | "plasmaBoundary" | "second">;
+  } & Pick<
+    FieldJetCoilInput,
+    | "coilsPerHalfPeriod"
+    | "coilRadius"
+    | "maxCurvatureTarget"
+    | "curvatureWeight"
+    | "clearanceWeight"
+    | "gradBWeight"
+    | "maxCoilLength"
+    | "purpose"
+  >
+): CoilObjectives {
+  const forSurface = Boolean(input.target.plasmaBoundary) && input.purpose !== "axis";
+  const { target, coilRadius, maxCurvatureTarget: kappa } = input;
+  const totalCoils = 2 * target.nfp * input.coilsPerHalfPeriod;
+  const coilGap = Math.min(0.14, 0.55 * (target.axisLength / totalCoils));
+  const coilCurrent = (target.B0 * target.axisLength) / (MU0 * totalCoils);
+  const useSecond = !forSurface && Boolean(target.second);
+  // The second derivatives pull the coils towards the plasma, so the limits then need more weight to hold
+  const hold = useSecond ? 100 : 1;
+  return {
+    normalField: { on: forSurface, weight: NORMAL_FIELD_WEIGHT, limit: 0.005 },
+    axisField: { on: !forSurface, weight: 1, limit: 0 },
+    axisGradient: { on: !forSurface, weight: input.gradBWeight ?? 0.35, limit: 0 },
+    axisSecond: { on: useSecond, weight: 0.015, limit: 0 },
+    length: { on: true, weight: LENGTH_WEIGHT, limit: input.maxCoilLength ?? DEFAULT_LENGTH_FACTOR * TWO_PI * coilRadius },
+    curvature: { on: true, weight: hold * 0.25 * input.curvatureWeight * kappa * kappa, limit: kappa },
+    meanSquaredCurvature: { on: false, weight: 1, limit: 8 },
+    coilDistance: { on: true, weight: hold * input.clearanceWeight * COIL_SPACING_WEIGHT * coilGap * coilGap, limit: coilGap },
+    plasmaDistance: {
+      on: true,
+      weight: hold * input.clearanceWeight * PLASMA_DISTANCE_WEIGHT,
+      limit: Math.max(0.08, 0.65 * coilRadius - target.plasmaRadius),
+    },
+    force: { on: false, weight: 1, limit: 0.5 * target.B0 * coilCurrent },
+  };
+}
+
 export function solveFieldJetCoils(
   input: FieldJetCoilInput,
   /** Called after each Fourier order with the best coils so far. */
-  onOrder?: (best: FieldJetCoilResult, order: number) => void
+  onOrder?: (best: FieldJetCoilResult, order: number) => void,
+  /** Called about four times per second with the present coils. */
+  onProgress?: (present: FieldJetCoilResult) => void
 ): FieldJetCoilResult {
   const t0 = performance.now();
   const target = input.target;
@@ -493,10 +464,11 @@ export function solveFieldJetCoils(
   const nBase = Math.max(2, Math.min(8, Math.round(input.coilsPerHalfPeriod)));
   const M = Math.max(2, Math.min(6, Math.round(input.fourierOrder)));
   const coilRadius = Math.max(0.12, Math.min(0.85, input.coilRadius));
-  const kappaMax = Math.max(1.0, input.maxCurvatureTarget);
-  const wCurv = Math.max(0.0, input.curvatureWeight);
-  const wClear = Math.max(0.0, input.clearanceWeight);
-  const wGradB = input.gradBWeight ?? 0.35;
+  const method = input.method ?? "weighted";
+  const objectives = structuredClone(input.objectives ?? defaultCoilObjectives({ ...input, coilsPerHalfPeriod: nBase, coilRadius }));
+  if (!target.plasmaBoundary) objectives.normalField.on = false;
+  const inUse = (id: CoilTermId) => objectives[id].on && objectives[id].weight > 0;
+  const kappaMax = objectives.curvature.limit;
   const maxIter = Math.max(20, Math.min(3000, input.maxIterations ?? 3000));
 
   // Finite I2 / finite p2 handling: modular external coils always generate a curl-free vacuum field.
@@ -514,6 +486,7 @@ export function solveFieldJetCoils(
       status: "infeasible",
       reason: `Strict vacuum mode requires I2 = 0 and p2 = 0, but this design has ${parts.join(" and ")}.`,
       converged: false,
+      startedFrom: "circles",
       warnings: [`Non-vacuum equilibrium (${parts.join(", ")}): strict vacuum mode enabled.`],
       physicsNotes: [],
       excludedPlasmaCurrent: hasCurrent,
@@ -528,6 +501,7 @@ export function solveFieldJetCoils(
       finalBRelError: Number.NaN,
       initialGradBRelError: Number.NaN,
       finalGradBRelError: Number.NaN,
+      finalSecondError: null,
       finalJetError: Number.NaN,
       plasmaBnOverB: null,
       maxCurvature: Number.NaN,
@@ -538,6 +512,12 @@ export function solveFieldJetCoils(
       iterations: 0,
       keptOrder: 0,
       minimizedValue: Number.NaN,
+      method,
+      objectives,
+      reached: {},
+      limits: [],
+      dofs: new Float64Array(0),
+      history: [],
       runtimeMs: performance.now() - t0,
       phiAxis: new Float64Array(0),
       bTargetMag: new Float64Array(0),
@@ -572,8 +552,8 @@ export function solveFieldJetCoils(
   }
 
   const nEval = target.phi.length;
-  // Points per coil. The Biot-Savart sums converge fast and use every second point.
   const nSeg = input.pointsPerCoil ?? 64;
+  const fieldEvery = nSeg / FIELD_POINTS;
   const nModesPerCoord = 2 * M + 1;
   const dofsPerCoil = 3 * nModesPerCoord;
   const nDofs = nBase * dofsPerCoil + 1; // +1 for global current scale
@@ -672,10 +652,6 @@ export function solveFieldJetCoils(
   const invBNorm2 = 1.0 / Math.max(bTargetNorm2, 1e-12);
   const invGradBNorm2 = 1.0 / Math.max(gradBTargetNorm2, 1e-12);
 
-  const lengthTarget = input.maxCoilLength ?? DEFAULT_LENGTH_FACTOR * TWO_PI * coilRadius;
-  const minCoilCoilTarget = Math.min(0.14, 0.55 * (target.axisLength / totalCoils));
-  const minAxisClearTarget = Math.max(target.plasmaRadius + 0.08, 0.65 * coilRadius);
-
   // Reusable scratch buffers for zero-GC inner evaluations
   const basePts = new Float64Array(nBase * nSeg * 3);
   const baseD1 = new Float64Array(nBase * nSeg * 3);
@@ -688,9 +664,20 @@ export function solveFieldJetCoils(
   const allD1 = new Float64Array(totalCoils * nSeg * 3);
   const gradAllPts = new Float64Array(totalCoils * nSeg * 3);
   const gradAllD1 = new Float64Array(totalCoils * nSeg * 3);
+  const state: CoilState = {
+    nBase, nSeg, fieldEvery, basePts, baseD1, baseD2, gradBasePts, gradBaseD1, gradBaseD2, allPts, allD1, gradAllPts, gradAllD1,
+  };
   const axisTarget = { B: target.BTarget, gradB: effGradBTarget };
-  const axisWeights: [number, number] = [invBNorm2, wGradB * invGradBNorm2];
+  const axisWeights: [number, number] = [
+    inUse("axisField") ? objectives.axisField.weight * invBNorm2 : 0.0,
+    inUse("axisGradient") ? objectives.axisGradient.weight * invGradBNorm2 : 0.0,
+  ];
+  // The current is free only while the field on the axis is a target. Otherwise, or with a limit on B.n, a
+  // small current would do well, so it keeps the value that Ampere's law gives for the field on the axis.
+  let freeCurrent = inUse("axisField") || inUse("axisGradient");
   const axisFit = { B: new Float64Array(nEval * 3), bDiff2: 0.0, gradBDiff2: 0.0, dScale: 0.0 };
+
+  let secondErr = 0.0;
 
   let currentSign = 1.0; // set below so that the first coils give a field along +BTarget
 
@@ -710,8 +697,36 @@ export function solveFieldJetCoils(
       surfWeight[p] = surface.areaElement[p] * (isEnd ? 0.5 : 1.0);
       area += surfWeight[p];
     }
-    for (let p = 0; p < nSurf; p++) surfWeight[p] *= NORMAL_FIELD_WEIGHT / (area * target.B0 * target.B0);
+    for (let p = 0; p < nSurf; p++) surfWeight[p] /= area * target.B0 * target.B0;
   }
+
+  const pNTheta = target.plasmaBoundary ? CHECK_N_THETA : 0;
+  const pNPhi = target.plasmaBoundary ? 2 * nBase * CHECK_N_PHI_PER_COIL : 0;
+  const pGrid = target.plasmaBoundary && evaluateVmecSurface(target.plasmaBoundary, nfp, pNTheta, pNPhi, false);
+  const plasma: KeepOut = pGrid
+    ? keepOut(withNeighbourPeriods(pGrid.gamma, nfp), pNTheta)
+    : keepOut(finerAxis(target.axisPoints, nfp), AXIS_REFINEMENT, target.plasmaRadius);
+
+  const limitSizes: Partial<Record<CoilTermId, number>> = {
+    normalField: 1,
+    length: nBase,
+    curvature: nBase * nSeg,
+    meanSquaredCurvature: nBase,
+    coilDistance: nBase * nSeg * totalCoils * nSeg,
+    plasmaDistance: (nBase * nSeg * plasma.points.length) / 3,
+    force: nBase * nSeg,
+  };
+  const penalties = new Map<CoilTermId, LimitPenalty>();
+  for (const { id, kind } of COIL_TERMS) {
+    if (kind === "limit" && inUse(id)) penalties.set(id, new LimitPenalty(objectives[id].weight, limitSizes[id] ?? 1));
+  }
+  // B.n/B as a limit: root mean square on the solver points, scaled so that the mean on the check grid is right
+  const scratchPts = new Float64Array(allPts.length);
+  const scratchD1 = new Float64Array(allPts.length);
+  let bnMeanToRms = 1.25;
+  // The curves bulge a little beyond the segments between the points. The augmented Lagrangian corrects for it
+  const bulge = { coilDistance: 1.0, plasmaDistance: 1.0 };
+  const reached: Partial<Record<CoilTermId, number>> = {};
 
   const evalCurves = (dofs: Float64Array) => {
     for (let c = 0; c < nBase; c++) {
@@ -785,52 +800,63 @@ export function solveFieldJetCoils(
     gradBaseD2.fill(0.0);
 
     const iScale = dofs[nDofs - 1];
-    const pref = MU0_OVER_4PI * currentSign * I0 * iScale * (TWO_PI / (nSeg / 2));
+    const pref = MU0_OVER_4PI * currentSign * I0 * iScale * (TWO_PI / FIELD_POINTS);
 
     // 1. Field and field gradient on the axis
-    axisFieldTerm(target.axisPoints, axisTarget, axisWeights, pref, allPts, allD1, gradAllPts, gradAllD1, axisFit);
-    bRelErr = Math.sqrt(axisFit.bDiff2 * axisWeights[0]);
+    axisFieldTerm(target.axisPoints, axisTarget, axisWeights, pref, allPts, allD1, 3 * fieldEvery, gradAllPts, gradAllD1, axisFit);
+    bRelErr = Math.sqrt(axisFit.bDiff2 * invBNorm2);
     gradBRelErr = Math.sqrt(axisFit.gradBDiff2 * invGradBNorm2);
     let loss = axisFit.bDiff2 * axisWeights[0] + axisFit.gradBDiff2 * axisWeights[1];
     let dIScale = axisFit.dScale / iScale;
 
+    if (target.second && inUse("axisSecond")) {
+      const { weight } = objectives.axisSecond;
+      const { error2, dScale } = axisSecondTerm(
+        target.axisPoints, target.second, weight, pref, allPts, allD1, 3 * fieldEvery, gradAllPts, gradAllD1
+      );
+      secondErr = Math.sqrt(error2);
+      loss += weight * error2;
+      dIScale += dScale / iScale;
+    }
+
     // 2. Normal field on the plasma surface
-    if (surface) {
-      const bn = normalFieldTerm(surface, surfWeight, pref, allPts, allD1, gradAllPts, gradAllD1);
-      loss += bn;
-      dIScale += (2.0 * bn) / iScale;
-    }
-    gradOut[nDofs - 1] += dIScale;
-
-    // 3. Engineering penalties: distance between coils across the whole torus, and from coils to the axis.
-    // Both are averages over the points, so they do not depend on the number of points per coil.
-    if (wClear > 0) {
-      loss += coilSpacingTerm(2 * nBase, nSeg, minCoilCoilTarget, wClear * COIL_SPACING_WEIGHT, allPts, gradAllPts);
-
-      // Coil-axis clearance for base coils (prevents coils collapsing into plasma)
-      const axScale = (wClear * 10.0 * 32 * 18) / (nSeg * nEval);
-      for (let c = 0; c < nBase; c++) {
-        const offC = c * nSeg * 3;
-        for (let s = 0; s < nSeg; s++) {
-          const idx = offC + s * 3;
-          const cx = basePts[idx], cy = basePts[idx + 1], cz = basePts[idx + 2];
-          for (let p = 0; p < nEval; p++) {
-            const dx = cx - target.axisPoints[p * 3];
-            const dy = cy - target.axisPoints[p * 3 + 1];
-            const dz = cz - target.axisPoints[p * 3 + 2];
-            const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
-            if (d < minAxisClearTarget && d > 1e-9) {
-              const gap = minAxisClearTarget - d;
-              loss += axScale * gap * gap;
-              const g = (-2.0 * axScale * gap) / d;
-              gradBasePts[idx] += g * dx;
-              gradBasePts[idx + 1] += g * dy;
-              gradBasePts[idx + 2] += g * dz;
-            }
-          }
-        }
+    if (surface && inUse("normalField")) {
+      const bnLimit = penalties.get("normalField");
+      scratchPts.fill(0.0);
+      scratchD1.fill(0.0);
+      const bn2 = normalFieldTerm(surface, surfWeight, pref, allPts, allD1, 3 * fieldEvery, scratchPts, scratchD1);
+      reached.normalField = Math.sqrt(bn2) / bnMeanToRms;
+      let factor = objectives.normalField.weight;
+      if (bnLimit) {
+        const limit2 = (objectives.normalField.limit * bnMeanToRms) ** 2;
+        factor = bnLimit.add(0, bn2 / limit2 - 1.0, 1.0) / limit2;
+      } else {
+        loss += factor * bn2;
       }
+      for (let i = 0; i < scratchPts.length; i++) {
+        gradAllPts[i] += factor * scratchPts[i];
+        gradAllD1[i] += factor * scratchD1[i];
+      }
+      dIScale += (2.0 * factor * bn2) / iScale;
     }
+
+    // 3. Limits
+    for (const [id, penalty] of penalties) {
+      const limit = objectives[id].limit;
+      if (id === "length") reached[id] = lengthTerm(state, limit, penalty);
+      else if (id === "curvature") reached[id] = curvatureTerm(state, limit, penalty);
+      else if (id === "meanSquaredCurvature") reached[id] = meanSquaredCurvatureTerm(state, limit, penalty);
+      else if (id === "coilDistance") reached[id] = coilDistanceTerm(state, limit * bulge.coilDistance, penalty);
+      else if (id === "plasmaDistance") reached[id] = plasmaDistanceTerm(state, plasma, limit * bulge.plasmaDistance, penalty);
+      else if (id === "force") {
+        const { largest, dScale } = forceTerm(state, pref, currentSign * I0 * iScale, limit, penalty);
+        reached[id] = largest;
+        dIScale += dScale / iScale;
+      }
+      loss += penalty.value;
+      penalty.value = 0.0;
+    }
+    if (freeCurrent) gradOut[nDofs - 1] = dIScale;
 
     // Pull back gradAllPts through symmetry copies into gradBasePts
     let coilIdx = 0;
@@ -864,68 +890,7 @@ export function solveFieldJetCoils(
       }
     }
 
-    // 4. Max-curvature and length penalties on base coils via analytic r'(t), r''(t)
-    const dt = TWO_PI / nSeg;
-    const lenWeight = LENGTH_WEIGHT;
-    for (let c = 0; c < nBase; c++) {
-      const off = c * nSeg * 3;
-      let lengthC = 0.0;
-      for (let s = 0; s < nSeg; s++) {
-        const idx = off + s * 3;
-        const r1x = baseD1[idx], r1y = baseD1[idx + 1], r1z = baseD1[idx + 2];
-        const r2x = baseD2[idx], r2y = baseD2[idx + 1], r2z = baseD2[idx + 2];
-        const speed2 = r1x * r1x + r1y * r1y + r1z * r1z;
-        const speed = Math.sqrt(Math.max(speed2, 1e-14));
-        lengthC += speed * dt;
-
-        if (wCurv > 0) {
-          // kappa = |r' x r''| / |r'|^3
-          const cx = r1y * r2z - r1z * r2y;
-          const cy = r1z * r2x - r1x * r2z;
-          const cz = r1x * r2y - r1y * r2x;
-          const cNorm = Math.sqrt(Math.max(cx * cx + cy * cy + cz * cz, 1e-18));
-          const kappa = cNorm / (speed2 * speed);
-          if (kappa > kappaMax) {
-            const excess = kappa - kappaMax;
-            const wt = (wCurv * 0.25) / (nBase * nSeg);
-            loss += wt * excess * excess;
-            const dKappa = 2.0 * wt * excess;
-            // d(kappa)/d(c) = c / (cNorm * speed^3)
-            const invCNSp3 = dKappa / (cNorm * speed2 * speed);
-            const acx = cx * invCNSp3;
-            const acy = cy * invCNSp3;
-            const acz = cz * invCNSp3;
-            // c = r1 x r2 => dr1 += r2 x ac, dr2 += ac x r1
-            const spCoeff = (-3.0 * dKappa * kappa) / speed2;
-            gradBaseD1[idx] += (r2y * acz - r2z * acy) + spCoeff * r1x;
-            gradBaseD1[idx + 1] += (r2z * acx - r2x * acz) + spCoeff * r1y;
-            gradBaseD1[idx + 2] += (r2x * acy - r2y * acx) + spCoeff * r1z;
-
-            gradBaseD2[idx] += acy * r1z - acz * r1y;
-            gradBaseD2[idx + 1] += acz * r1x - acx * r1z;
-            gradBaseD2[idx + 2] += acx * r1y - acy * r1x;
-          }
-        }
-      }
-
-      if (lengthC > lengthTarget) {
-        const ratioEx = lengthC / lengthTarget - 1.0;
-        const wt = lenWeight / nBase;
-        loss += wt * ratioEx * ratioEx;
-        const dLen = (2.0 * wt * ratioEx) / lengthTarget;
-        for (let s = 0; s < nSeg; s++) {
-          const idx = off + s * 3;
-          const r1x = baseD1[idx], r1y = baseD1[idx + 1], r1z = baseD1[idx + 2];
-          const sp = Math.hypot(r1x, r1y, r1z) || 1e-7;
-          const fac = (dLen * dt) / sp;
-          gradBaseD1[idx] += fac * r1x;
-          gradBaseD1[idx + 1] += fac * r1y;
-          gradBaseD1[idx + 2] += fac * r1z;
-        }
-      }
-    }
-
-    // 5. Project vertex/derivative adjoints back onto Fourier DOFs
+    // Project vertex/derivative adjoints back onto Fourier DOFs
     for (let c = 0; c < nBase; c++) {
       const cDofOff = c * dofsPerCoil;
       const cPtOff = c * nSeg * 3;
@@ -947,7 +912,6 @@ export function solveFieldJetCoils(
     return loss;
   };
 
-  // Evaluate initial state
   const x = new Float64Array(xInit);
   const g = new Float64Array(nDofs);
   valueAndGrad(x, g);
@@ -955,6 +919,17 @@ export function solveFieldJetCoils(
   for (let i = 0; i < nEval * 3; i++) alongTarget += axisFit.B[i] * target.BTarget[i];
   if (alongTarget < 0) {
     currentSign = -1.0;
+    valueAndGrad(x, g);
+  }
+  const history: CoilRunPoint[] = [];
+  const old = input.start?.dofs;
+  const oldModes = 2 * (input.start?.fourierOrder ?? 0) + 1;
+  const goesOn = old !== undefined && old.length === nBase * 3 * oldModes + 1;
+  if (old && goesOn) {
+    for (let c = 0; c < 3 * nBase; c++) {
+      for (let k = 0; k < nModesPerCoord; k++) x[c * nModesPerCoord + k] = k < oldModes ? old[c * oldModes + k] : 0.0;
+    }
+    x[nDofs - 1] = freeCurrent ? old[old.length - 1] : 1.0;
     valueAndGrad(x, g);
   }
   const initialBRelError = bRelErr;
@@ -966,9 +941,42 @@ export function solveFieldJetCoils(
     bTargetMag[p] = Math.hypot(target.BTarget[p * 3], target.BTarget[p * 3 + 1], target.BTarget[p * 3 + 2]);
   }
 
-  const pNTheta = target.plasmaBoundary ? CHECK_N_THETA : 0;
-  const pNPhi = target.plasmaBoundary ? 2 * nBase * CHECK_N_PHI_PER_COIL : 0;
-  const pGrid = target.plasmaBoundary && evaluateVmecSurface(target.plasmaBoundary, nfp, pNTheta, pNPhi, false);
+  /** Smallest distances of the present curves, from finer points on the coils. */
+  const measureDistances = (): { coilDistance: number; plasmaDistance: number } => {
+    const base = new Float64Array(nBase * DISTANCE_POINTS * 3);
+    for (let i = 0; i < base.length; i++) {
+      const comp = i % 3;
+      const point = (i - comp) / 3;
+      const off = (Math.floor(point / DISTANCE_POINTS) * 3 + comp) * nModesPerCoord;
+      const t = (TWO_PI * point) / DISTANCE_POINTS;
+      base[i] = x[off];
+      for (let m = 1; m <= M; m++) base[i] += x[off + 2 * m - 1] * Math.cos(m * t) + x[off + 2 * m] * Math.sin(m * t);
+    }
+    const all = new Float64Array(nCopies * base.length);
+    for (let cp = 0; cp < nCopies; cp++) {
+      const flip = copyMirror[cp] === 1 ? -1.0 : 1.0;
+      for (let i = 0; i < base.length; i += 3) {
+        const k = cp * base.length + i;
+        all[k] = copyCos[cp] * base[i] - copySin[cp] * flip * base[i + 1];
+        all[k + 1] = copySin[cp] * base[i] + copyCos[cp] * flip * base[i + 1];
+        all[k + 2] = flip * base[i + 2];
+      }
+    }
+    const near = smallestDistance(base, plasma);
+    let plasmaDistance = near.distance;
+    if (pGrid) {
+      // The nearest grid point is a little to the side. Its tangent plane gives the distance to the surface
+      const turned = near.to % (pNTheta * pNPhi);
+      const q = plasma.points.subarray(3 * near.to, 3 * near.to + 3);
+      const g = pGrid.gamma.subarray(3 * turned, 3 * turned + 3);
+      const n = pGrid.unitNormal.subarray(3 * turned, 3 * turned + 3);
+      const angle = Math.atan2(q[1], q[0]) - Math.atan2(g[1], g[0]);
+      const normal = [Math.cos(angle) * n[0] - Math.sin(angle) * n[1], Math.sin(angle) * n[0] + Math.cos(angle) * n[1], n[2]];
+      // Negative inside the plasma
+      plasmaDistance = normal.reduce((sum, v, k) => sum + v * (base[3 * near.from + k] - q[k]), 0.0);
+    }
+    return { coilDistance: smallestDistance(base, keepOut(all, DISTANCE_POINTS), DISTANCE_POINTS).distance, plasmaDistance };
+  };
 
   // Coils, checks and texts for the current x
   const describe = (order: number, run: MinimizeResult): FieldJetCoilResult => {
@@ -979,6 +987,7 @@ export function solveFieldJetCoils(
     }
 
     const finalCurrentA = currentSign * I0 * x[nDofs - 1];
+    const fieldPref = MU0_OVER_4PI * finalCurrentA * (TWO_PI / FIELD_POINTS);
     const baseCurvatures: Float64Array[] = [];
     let maxCurv = 0.0;
     for (let c = 0; c < nBase; c++) {
@@ -1035,14 +1044,13 @@ export function solveFieldJetCoils(
 
     // Optional discrete plasma B.n/|B| and min coil-plasma clearance
     let plasmaBnOverB: number | null = null;
-    let minCpDist = Number.POSITIVE_INFINITY;
     let plasmaBnGrid = new Float32Array(0);
 
     if (pGrid) {
       const nP = pGrid.areaElement.length;
       plasmaBnGrid = new Float32Array(nP);
-      // All coil points here, twice as many as in the objective, so that a fit to its points shows
-      const prefF = MU0_OVER_4PI * finalCurrentA * (TWO_PI / nSeg);
+      // All coil points here, more than in the objective, so that a fit to its points shows
+      const pref = fieldPref / fieldEvery;
       let sumArea = 0.0, sumB = 0.0;
       const bnTmp = new Float64Array(nP);
       for (let p = 0; p < nP; p++) {
@@ -1052,15 +1060,10 @@ export function solveFieldJetCoils(
         for (let i = 0; i < allPts.length; i += 3) {
           const dx = px - allPts[i], dy = py - allPts[i + 1], dz = pz - allPts[i + 2];
           const r2 = dx * dx + dy * dy + dz * dz;
-          const f = prefF / (r2 * Math.sqrt(r2));
+          const f = pref / (r2 * Math.sqrt(r2));
           bx += f * (allD1[i + 1] * dz - allD1[i + 2] * dy);
           by += f * (allD1[i + 2] * dx - allD1[i] * dz);
           bz += f * (allD1[i] * dy - allD1[i + 1] * dx);
-        }
-        for (const { points } of coils) {
-          for (let i = 0; i < points.length; i += 3) {
-            minCpDist = Math.min(minCpDist, (px - points[i]) ** 2 + (py - points[i + 1]) ** 2 + (pz - points[i + 2]) ** 2);
-          }
         }
         bnTmp[p] = bx * nx + by * ny + bz * nz;
         const area = pGrid.areaElement[p];
@@ -1074,59 +1077,44 @@ export function solveFieldJetCoils(
         plasmaBnGrid[p] = bnTmp[p] / Math.max(meanB, 1e-12);
       }
       plasmaBnOverB = sumAbsBn / (sumArea * Math.max(meanB, 1e-12));
-      minCpDist = Math.sqrt(minCpDist);
-    } else {
-      let minAx2 = Number.POSITIVE_INFINITY;
-      for (let c = 0; c < nBase; c++) {
-        const pts = coils[c].points;
-        for (let s = 0; s < nSeg; s++) {
-          const cx = pts[s * 3], cy = pts[s * 3 + 1], cz = pts[s * 3 + 2];
-          for (let p = 0; p < nEval; p++) {
-            const dx = cx - target.axisPoints[p * 3];
-            const dy = cy - target.axisPoints[p * 3 + 1];
-            const dz = cz - target.axisPoints[p * 3 + 2];
-            const d2 = dx * dx + dy * dy + dz * dz;
-            if (d2 < minAx2) minAx2 = d2;
-          }
-        }
-      }
-      minCpDist = Math.max(0, Math.sqrt(minAx2) - target.plasmaRadius);
     }
 
     const minCcDist = Math.sqrt(minCcD2);
+    const curves = measureDistances();
     const warnings: string[] = [];
-    if (bRelErr > 0.03) {
+    if (inUse("axisField") && bRelErr > 0.03) {
       warnings.push(
-        `On-axis |B| error ${(100 * bRelErr).toFixed(2)}% exceeds 3% target. Try more coils per half period or a higher Fourier order.`
+        `The field error on the axis is ${(100 * bRelErr).toFixed(2)}%, above 3%. Try more coils per half period or a higher Fourier order.`
       );
     }
-    if (gradBRelErr > 0.15) {
+    if (inUse("axisGradient") && gradBRelErr > 0.15) {
       warnings.push(
-        `On-axis grad B error ${(100 * gradBRelErr).toFixed(1)}% exceeds 15% target.`
+        `The error of the field gradient on the axis is ${(100 * gradBRelErr).toFixed(1)}%, above 15%.`
       );
     }
-    if (plasmaBnOverB !== null && plasmaBnOverB > 0.05) {
+    if (inUse("normalField") && plasmaBnOverB !== null && plasmaBnOverB > 0.05) {
       warnings.push(
-        `Plasma surface <|B.n|>/<|B|> = ${(100 * plasmaBnOverB).toFixed(2)}% exceeds 5% target.`
+        `B·n/B on the plasma surface is ${(100 * plasmaBnOverB).toFixed(2)}%, above 5%.`
       );
     }
-    if (minCcDist < MIN_COIL_GAP_M) {
+    if (curves.coilDistance < MIN_COIL_GAP_M) {
       warnings.push(
-        `Minimum coil-to-coil gap ${(1000 * minCcDist).toFixed(1)} mm is below 50 mm. Increase the spacing weight or use fewer coils per half period.`
+        `Minimum coil-to-coil gap ${(1000 * curves.coilDistance).toFixed(1)} mm is below 50 mm. Raise the weight of "Distance between coils" or use fewer coils per half period.`
       );
     }
-    if (minCpDist < MIN_COIL_GAP_M) {
+    if (curves.plasmaDistance < MIN_COIL_GAP_M) {
       warnings.push(
-        `Minimum coil-to-plasma gap ${(1000 * minCpDist).toFixed(1)} mm is below 50 mm. Increase coil radius.`
+        `Minimum coil-to-plasma gap ${(1000 * curves.plasmaDistance).toFixed(1)} mm is below 50 mm. Raise the coil radius or the weight of "Distance to the plasma".`
       );
     }
     const longest = Math.max(...coils.map((c) => c.lengthM));
+    const lengthTarget = inUse("length") ? objectives.length.limit : Number.POSITIVE_INFINITY;
     if (longest > 1.01 * lengthTarget) {
       warnings.push(`The longest coil is ${longest.toFixed(2)} m, above the ${lengthTarget.toFixed(2)} m limit.`);
     }
     if (maxCurv > kappaMax * 1.05) {
       warnings.push(
-        `Peak coil curvature ${maxCurv.toFixed(2)} /m exceeds target kappa_max = ${kappaMax.toFixed(1)} /m. Increase curvature weight.`
+        `Peak coil curvature ${maxCurv.toFixed(2)} /m is above the ${kappaMax.toFixed(1)} /m limit. Raise the weight of "Largest curvature".`
       );
     }
     const hasQualityWarning = warnings.length > 0;
@@ -1142,6 +1130,24 @@ export function solveFieldJetCoils(
       notes.push(`The optimizer stopped early ${reasonClause}. ${guidance}`);
     }
     const converged = run.stop === "converged" && warnings.length === 0;
+
+    // Without a penalty these terms only return the value
+    const none = new LimitPenalty(0.0, 0);
+    const values: Partial<Record<CoilTermId, number>> = {
+      normalField: plasmaBnOverB ?? undefined,
+      length: longest,
+      curvature: maxCurv,
+      meanSquaredCurvature: meanSquaredCurvatureTerm(state, Number.POSITIVE_INFINITY, none),
+      ...curves,
+      force: forceTerm(state, fieldPref, finalCurrentA, Number.POSITIVE_INFINITY, none).largest,
+    };
+    const limits = COIL_TERMS.filter(({ id }) => isCoilLimit(id, objectives[id], method) && objectives[id].weight > 0).map(
+      ({ id }) => {
+        const value = values[id] ?? Number.NaN;
+        const limit = objectives[id].limit;
+        return { id, value, limit, met: limitRatio(id, value, limit) <= 1.0 + LIMIT_TOLERANCE };
+      }
+    );
 
     return {
       status: "ok",
@@ -1160,16 +1166,24 @@ export function solveFieldJetCoils(
       finalBRelError: bRelErr,
       initialGradBRelError,
       finalGradBRelError: gradBRelErr,
+      finalSecondError: target.second && inUse("axisSecond") ? secondErr : null,
       finalJetError: Math.sqrt(0.5 * (bRelErr * bRelErr + gradBRelErr * gradBRelErr)),
       plasmaBnOverB,
       maxCurvature: maxCurv,
       meanCoilLength: lenSum / totalCoils,
-      minCoilPlasmaDistance: minCpDist,
+      minCoilPlasmaDistance: curves.plasmaDistance,
       minCoilCoilDistance: minCcDist,
       coilCurrentA: finalCurrentA,
       iterations: totalIterations,
       keptOrder: order,
       minimizedValue: run.value,
+      startedFrom: goesOn ? "coils" : "circles",
+      method,
+      objectives,
+      reached: values,
+      limits,
+      dofs: x.slice(),
+      history,
       runtimeMs: performance.now() - t0,
       phiAxis: target.phi,
       bTargetMag,
@@ -1183,26 +1197,131 @@ export function solveFieldJetCoils(
     };
   };
 
+  /**
+   * Augmented Lagrangian from the present coils: search, move the shifts by what each limit is broken, repeat.
+   * Weights rise only for limits that do not improve. Returns the last coils that meet all limits, or else
+   * the coils that miss the limits by the least, which can be the ones at the start.
+   */
+  const meetLimits = (atStart: FieldJetCoilResult): FieldJetCoilResult => {
+    if (isCoilLimit("normalField", objectives.normalField, method) && inUse("normalField")) {
+      penalties.set("normalField", new LimitPenalty(NORMAL_LIMIT_WEIGHT, 1));
+      freeCurrent = false;
+      x[nDofs - 1] = 1.0;
+    }
+    /** Relative amount by which a value breaks its limit. */
+    const excess = (id: CoilTermId, value = Number.NaN): number => limitRatio(id, value, objectives[id].limit) - 1.0;
+    let present = describe(M, {
+      value: valueAndGrad(x, g),
+      iterations: 0,
+      stop: totalIterations < maxIter ? "converged" : "cap",
+    });
+    matchNormalField(present);
+    const worstExcess = (r: FieldJetCoilResult) => Math.max(0.0, ...r.limits.map((l) => excess(l.id, l.value)));
+    let best = present.limits.every((l) => l.met) ? present : null;
+    /** How far all limits together are missed. Logarithms keep a distance close to zero from hiding the others. */
+    const missedBy = (r: FieldJetCoilResult) =>
+      r.limits.reduce((sum, l) => sum + (l.met ? 0.0 : Math.log(1.0 + excess(l.id, l.value))), 0.0);
+    let closest = missedBy(present) <= missedBy(atStart) ? present : atStart;
+    let settled = 0;
+    let leastWorst = Number.POSITIVE_INFINITY;
+    let stalled = 0;
+    for (let round = 0; round < MAX_ROUNDS && settled < 2 && stalled < 4 && totalIterations < maxIter; round++) {
+      for (const id of ["coilDistance", "plasmaDistance"] as const) {
+        const ratio = (reached[id] ?? 1.0) / (present.reached[id] ?? 1.0);
+        if (penalties.has(id) && excess(id, reached[id]) > -0.1) bulge[id] = Math.min(1.03, Math.max(1.0, ratio));
+      }
+      for (const penalty of penalties.values()) penalty.updateShifts(() => valueAndGrad(x, g));
+      const before = { ...reached };
+      present = search(M, ROUND_STEPS, ROUND_FALL);
+      onOrder?.(present, M);
+      if (present.limits.every((l) => l.met)) best = present;
+      const worst = worstExcess(present);
+      if (missedBy(present) < missedBy(closest)) closest = present;
+      for (const [id, penalty] of penalties) {
+        const now = excess(id, reached[id]);
+        if (now > ROUND_TOLERANCE && !(now <= 0.5 * excess(id, before[id]) && now < Number.POSITIVE_INFINITY)) penalty.raiseWeight(3.0);
+      }
+      stalled = worst < 0.9 * leastWorst ? 0 : stalled + 1;
+      leastWorst = Math.min(leastWorst, worst);
+      settled = worst <= ROUND_TOLERANCE ? settled + 1 : 0;
+    }
+    return best ?? closest;
+  };
+
+  // Record the run and send the present coils from time to time
+  const recordStep = (run: MinimizeResult, order: number) => {
+    const iteration = totalIterations + run.iterations;
+    if (iteration % 5 !== 0) return;
+    const limitUse: CoilRunPoint["limitUse"] = {};
+    // The search looks only at distances near the limit, so measure them here
+    const present = penalties.has("coilDistance") || penalties.has("plasmaDistance") ? { ...reached, ...measureDistances() } : reached;
+    for (const { id } of COIL_TERMS) {
+      const value = present[id];
+      if (value !== undefined && penalties.has(id)) {
+        limitUse[id] = limitRatio(id, value, objectives[id].limit);
+      }
+    }
+    const bnOverB = surface && inUse("normalField") ? (reached.normalField ?? null) : null;
+    history.push({ iteration, bnOverB, axisField: bRelErr, axisGradient: gradBRelErr, axisSecond: target.second && inUse("axisSecond") ? secondErr : null, limitUse });
+    if (onProgress && performance.now() - lastProgress > PROGRESS_INTERVAL) {
+      onProgress({ ...describe(order, run), iterations: iteration });
+      lastProgress = performance.now();
+    }
+  };
+  /** The penalty uses the rms of B.n. Adjusts its limit to the mean. Only between searches, it changes the minimized value. */
+  const matchNormalField = ({ plasmaBnOverB }: FieldJetCoilResult) => {
+    if (plasmaBnOverB && reached.normalField) bnMeanToRms *= reached.normalField / plasmaBnOverB;
+  };
+  let lastProgress = performance.now();
+  let totalIterations = 0;
+  const search = (order: number, steps: number, progressFall?: number): FieldJetCoilResult => {
+    activeModes = 2 * order + 1;
+    const most = Math.min(steps, maxIter - totalIterations);
+    const run = minimizeLbfgs(
+      valueAndGrad,
+      x,
+      most,
+      (iterations, value) => recordStep({ value, iterations, stop: "cap" }, order),
+      progressFall
+    );
+    totalIterations += run.iterations;
+    // A round of the augmented Lagrangian may end early, the next one goes on from there
+    const isRound = progressFall !== undefined && totalIterations < maxIter;
+    const result = describe(order, isRound ? { ...run, stop: "converged" } : run);
+    matchNormalField(result);
+    return result;
+  };
+
   // Raise the Fourier order one step at a time, each time starting from the coils of the order below.
   // The minimized value then never goes up with the order. Coils of a higher order are kept only if
   // they do not raise B.n/B and stay within the limits (isNoWorse).
-  let totalIterations = 0;
+  const startDofs = x.slice(0, nDofs - 1);
+  const atStart = method === "augmented" ? describe(M, { value: valueAndGrad(x, g), iterations: 0, stop: "converged" }) : null;
+  const fieldError = (r: FieldJetCoilResult) =>
+    inUse("axisField") || inUse("axisGradient")
+      ? Math.hypot(r.finalBRelError, Math.sqrt(0.35) * r.finalGradBRelError, Math.sqrt(objectives.axisSecond.weight) * (r.finalSecondError ?? 0))
+      : (r.plasmaBnOverB ?? 0);
   let kept: FieldJetCoilResult | null = null;
   let first: FieldJetCoilResult | null = null;
-  let lastOrder = 2;
-  for (let order = 2; order <= M && (order === 2 || totalIterations < maxIter); order++) {
+  const firstOrder = goesOn ? M : 2;
+  let lastOrder = firstOrder;
+  for (let order = firstOrder; order <= M && (order === firstOrder || totalIterations < maxIter); order++) {
     lastOrder = order;
-    activeModes = 2 * order + 1;
-    const run = minimizeLbfgs(valueAndGrad, x, maxIter - totalIterations);
-    totalIterations += run.iterations;
-    const next = describe(order, run);
+    const next = search(order, maxIter);
     first ??= next;
-    if (!kept || isNoWorse(next, kept, first, wCurv > 0, wClear > 0)) kept = next;
+    if (!kept || isNoWorse(next, kept, first, fieldError, inUse("curvature"), inUse("coilDistance") && inUse("plasmaDistance"))) kept = next;
     onOrder?.(kept, order);
   }
+  if (atStart) kept = meetLimits(atStart);
   const result = kept as FieldJetCoilResult;
   result.iterations = totalIterations;
+  result.isStart = startDofs.every((v, i) => v === result.dofs[i]);
   result.runtimeMs = performance.now() - t0;
+  const missed = result.limits.filter((l) => !l.met);
+  if (method === "augmented" && missed.length > 0) {
+    result.converged = false;
+    result.physicsNotes.push("No coils were found that meet all limits. The coils shown come closest.");
+  }
   if (lastOrder < M) {
     result.physicsNotes.push(
       `The solve stopped at its limit of ${maxIter} steps at Fourier order ${lastOrder} of ${M}. The coils shown use order ${result.keptOrder}.`
@@ -1219,8 +1338,8 @@ export function solveFieldJetCoils(
 const LIMIT_RISE = 1.03;
 
 /**
- * Whether coils of a higher order can replace the coils kept so far. B.n/B may not rise, with one percent
- * allowed for the difference between surface grids. Curvature and distances may be 3 percent worse than the
+ * Whether coils of a higher order can replace the coils kept so far. The field error (on the axis if that is an
+ * objective, or else B.n/B) may not rise, with one percent allowed for the difference between surface grids. Curvature and distances may be 3 percent worse than the
  * limit, or than the coils of the first order if those break it. The first order is the reference for all
  * orders, so small rises cannot add up.
  */
@@ -1228,15 +1347,16 @@ function isNoWorse(
   next: FieldJetCoilResult,
   kept: FieldJetCoilResult,
   first: FieldJetCoilResult,
+  fieldError: (r: FieldJetCoilResult) => number,
   limitCurvature: boolean,
   limitGaps: boolean
 ): boolean {
-  const gapOk = (gap: number, firstGap: number) => !limitGaps || LIMIT_RISE * gap >= Math.min(MIN_COIL_GAP_M, firstGap);
+  const gapOk = (gap = 0, firstGap = 0) => !limitGaps || LIMIT_RISE * gap >= Math.min(MIN_COIL_GAP_M, firstGap);
   return (
-    (next.plasmaBnOverB ?? 0) <= 1.01 * (kept.plasmaBnOverB ?? 0) &&
+    fieldError(next) <= 1.01 * fieldError(kept) &&
     (!limitCurvature || next.maxCurvature <= LIMIT_RISE * Math.max(1.05 * next.maxCurvatureTarget, first.maxCurvature)) &&
-    gapOk(next.minCoilCoilDistance, first.minCoilCoilDistance) &&
-    gapOk(next.minCoilPlasmaDistance, first.minCoilPlasmaDistance)
+    gapOk(next.reached.coilDistance, first.reached.coilDistance) &&
+    gapOk(next.reached.plasmaDistance, first.reached.plasmaDistance)
   );
 }
 

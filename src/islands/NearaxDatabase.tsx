@@ -418,7 +418,7 @@ export default function NearaxDatabase({ baseUrl }: NearaxDatabaseProps) {
                 <a className="btn btn-sm btn-accent" href={`${base}explore/?nearax=${selected.slug}`}>
                   Open in Live Builder
                 </a>
-                <a className="btn btn-sm btn-primary" href={`${base}coils/?nearax=${selected.slug}`}>
+                <a className="btn btn-sm btn-primary" href={`${base}coils/axis/?nearax=${selected.slug}`}>
                   Design Coils
                 </a>
               </div>

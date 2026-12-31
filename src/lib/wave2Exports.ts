@@ -7,7 +7,8 @@
 import type { QiOmnMethod } from "./nearAxisQi";
 import { formatVmecInputNamelist, type VmecBoundaryData } from "./vmecSurface";
 import { formatMakegridCoilsFile, type CoilFilament, type CoilSolveResult } from "./coilSolver";
-import { getRecommendedCoilDefaults, type FieldJetCoilResult } from "./fieldJetCoilSolver";
+import { COIL_TERMS, isCoilLimit } from "./coilObjectives";
+import { defaultCoilObjectives, getRecommendedCoilDefaults, type FieldJetCoilResult } from "./fieldJetCoilSolver";
 
 export interface NearaxDatabaseEntry {
   slug: string;
@@ -94,6 +95,8 @@ export interface NearaxScriptSpec {
   k_buffer?: number;
   p_buffer?: number;
   delta?: number;
+  /** Boundary for the B.n term of the coil script. Left out if it is not a valid surface. */
+  plasmaBoundary?: VmecBoundaryData;
   /** Checked VMEC Fourier cutoffs matching boundary validation. */
   vmecMpol?: number;
   vmecNtor?: number;
@@ -472,13 +475,32 @@ export function buildNearaxEssosFieldJetScript(
   const order = result ? result.fourierOrder : defs.fourierOrder;
   const coilRadiusNum = result ? result.coilRadius : defs.coilRadius;
   const rad = coilRadiusNum.toFixed(3);
-  const kMax = (result ? result.maxCurvatureTarget : defs.maxCurvatureTarget).toFixed(2);
-  const lenTarget = (
-    result ? 1.15 * result.meanCoilLength : 1.15 * 2.0 * Math.PI * coilRadiusNum
-  ).toFixed(3);
-  const minSep = (
-    result ? Math.max(0.06, 0.85 * result.minCoilCoilDistance) : 0.08
-  ).toFixed(3);
+  const boundary = spec.plasmaBoundary;
+  const objectives =
+    result?.objectives ??
+    defaultCoilObjectives({
+      ...defs,
+      target: {
+        nfp,
+        B0: spec.B0 ?? 1.0,
+        axisLength: 2.0 * Math.PI * spec.rc[0],
+        plasmaRadius: spec.evalRadius,
+        plasmaBoundary: boundary,
+      },
+    });
+  const kMax = objectives.curvature.limit.toFixed(2);
+  const method = result?.method ?? "weighted";
+  // The coils make the whole field only in vacuum, and only a second-order design has second derivatives
+  const hasSecond = spec.mode !== "qi" && safeOrder(spec.order) !== "r1" && !spec.I2 && !spec.p2;
+  const termLines = COIL_TERMS.filter(({ id }) => objectives[id].on && objectives[id].weight > 0)
+    .filter(({ id }) => id !== "normalField" || boundary)
+    .filter(({ id }) => id !== "axisSecond" || hasSecond)
+    .map(({ id, label, kind }) => {
+      const { weight, limit } = objectives[id];
+      const isLimit = kind === "limit" || isCoilLimit(id, objectives[id], method);
+      return `    "${id}": (${Number(weight.toPrecision(6))}, ${isLimit ? Number(limit.toPrecision(6)) : "None"}),  # ${label.replace("·", ".")}`;
+    })
+    .join("\n");
   const i2Val = spec.I2 ?? 0.0;
   const p2Val = spec.p2 ?? 0.0;
   const checkedOrder = safeOrder(spec.order);
@@ -526,6 +548,40 @@ ${formatQiOmnKwargs(spec)}
   Max curvature: ${result.maxCurvature.toFixed(2)} m^-1 (target ${kMax} m^-1)`
     : "Standalone ESSOS script (no browser coil preview was run; starts from circular coils unless INITIAL_COILS_JSON is present).";
 
+  // Boundary as the arrays [n + ntor, m] of ESSOS, and the points that the coils must stay away from
+  const table = (column: number): string => {
+    if (!boundary) return "";
+    const rows = Array.from({ length: 2 * boundary.ntor + 1 }, () => new Array<number>(boundary.mpol + 1).fill(0));
+    for (const mode of boundary.modes) rows[mode[1] + boundary.ntor][mode[0]] = mode[column] ?? 0;
+    return rows.map((row) => `    [${row.map((v) => Number(v.toPrecision(10))).join(", ")}],`).join("\n");
+  };
+  const more = boundary?.lasym ? ", rbs=RBS, zbc=ZBC" : "";
+  const surfaceBlock = boundary
+    ? `
+# Plasma surface: RBC and ZBS with rows n = -${boundary.ntor}..${boundary.ntor} and columns m = 0..${boundary.mpol}
+RBC = np.array([
+${table(2)}
+])
+ZBS = np.array([
+${table(3)}
+])${
+        boundary.lasym ? `\nRBS = np.array([\n${table(4)}\n])\nZBC = np.array([\n${table(5)}\n])` : ""
+      }
+surface = surfacerzfourier_from_boundary(RBC, ZBS, NFP, ntheta=34, nphi=32, range_torus="${boundary.lasym ? "full torus" : "half period"}"${more})
+KEEP_OUT_GROUP = 34
+keep_out = surfacerzfourier_from_boundary(RBC, ZBS, NFP, ntheta=34, nphi=${16 * nHp} * NFP${more}).gamma.reshape(-1, 3)
+keep_out_offset = 0.0
+`
+    : `
+surface = None
+KEEP_OUT_GROUP = len(axis_pts) / 18
+keep_out = jnp.concatenate([
+    axis_pts @ jnp.array([[jnp.cos(a), jnp.sin(a), 0.0], [-jnp.sin(a), jnp.cos(a), 0.0], [0.0, 0.0, 1.0]])
+    for a in 2.0 * jnp.pi * jnp.arange(NFP) / NFP
+])
+keep_out_offset = PLASMA_RADIUS_M
+`;
+
   return `#!/usr/bin/env python3
 """Optimize near-axis modular filament coils against NEARAX (B_0, grad B_0) in ESSOS.
 
@@ -554,7 +610,8 @@ from scipy.optimize import minimize
 import nearax as nax
 from essos.coils import Coils, CreateEquallySpacedCurves
 from essos.fields import BiotSavart
-from essos.objective_functions import coil_separation, loss_coil_separation
+from essos.objective_functions import coil_force_density, coil_separation
+from essos.surfaces import BdotN, surfacerzfourier_from_boundary
 
 jax.config.update("jax_enable_x64", True)
 
@@ -562,9 +619,12 @@ NFP = ${nfp}
 N_COILS = ${nHp}
 FOURIER_ORDER = ${order}
 COIL_RADIUS_M = ${rad}
-LENGTH_TARGET_M = ${lenTarget}
-CURVATURE_TARGET = ${kMax}
-MIN_SEPARATION_M = ${minSep}
+# Terms used on the page: name: (weight, limit). Lengths in m, curvature in 1/m, force in N/m, B.n/B as a fraction.
+TERMS = {
+${termLines}
+}
+METHOD = "${method}"  # "weighted": one weighted sum. "augmented": limits are met by an augmented Lagrangian.
+PLASMA_RADIUS_M = ${spec.evalRadius.toPrecision(6)}
 MAX_EVALUATIONS = 250
 I2_VAL = ${i2Val.toPrecision(10)}
 INITIAL_COILS_JSON = Path("essos_coils_${safeSlug}.json")
@@ -618,7 +678,13 @@ else:
     gradB_target = gradB_raw
 B_norm2 = jnp.sum(B_target ** 2)
 gradB_norm2 = jnp.sum(gradB_target ** 2)
-
+B0_REF = float(jnp.linalg.norm(B_target[0]))
+if "axisSecond" in TERMS:
+    # Second derivatives along the normal, for the normal and binormal components of the field
+    normals = nearax_sol.geometry.normal_cartesian
+    across = jnp.stack([normals, nearax_sol.geometry.binormal_cartesian], axis=1)
+    second_target = jnp.einsum("pai,pijk,pj,pk->pa", across, nax.total_field_jet(nearax_sol).hessian, normals, normals)
+${surfaceBlock}
 if INITIAL_COILS_JSON.exists():
     print("2. Continuing from exported browser coils (input file will be preserved):", INITIAL_COILS_JSON)
     init_coils = Coils.from_json(str(INITIAL_COILS_JSON))
@@ -640,17 +706,87 @@ else:
     init_coils = Coils(curves=curves, currents=jnp.full((N_COILS,), I_coil))
 
 
-def loss(flat_dofs):
-    coils = init_coils.with_dofs(flat_dofs)
+def axis_errors(coils):
+    """Squared relative errors of the field and of its gradient on the axis."""
     bs = BiotSavart(coils)
-    B_coils = jax.vmap(bs.B)(axis_pts)
-    gradB_coils = jax.vmap(bs.dB_by_dX)(axis_pts)
-    err_B = jnp.sum((B_coils - B_target) ** 2) / B_norm2
-    err_gradB = jnp.sum((gradB_coils - gradB_target) ** 2) / gradB_norm2
-    pen_curv = jnp.mean(jnp.maximum(0.0, coils.curvature - CURVATURE_TARGET) ** 2)
-    pen_len = jnp.mean(jnp.maximum(0.0, coils.length / LENGTH_TARGET_M - 1.0) ** 2)
-    pen_sep = loss_coil_separation(coils, MIN_SEPARATION_M)
-    return err_B + 0.35 * err_gradB + 0.5 * pen_curv + 1.0 * pen_len + 100.0 * pen_sep
+    err_B = jnp.sum((jax.vmap(bs.B)(axis_pts) - B_target) ** 2) / B_norm2
+    err_gradB = jnp.sum((jax.vmap(bs.dB_by_dX)(axis_pts) - gradB_target) ** 2) / gradB_norm2
+    return err_B, err_gradB
+
+
+def axis_second_error(coils):
+    """Squared relative error of the second derivatives of the field along the normal of the axis."""
+    gradient = BiotSavart(coils).dB_by_dX
+
+    def at_point(x, n, frame):
+        return frame @ jax.jvp(gradient, (x,), (n,))[1] @ n
+
+    return jnp.sum((jax.vmap(at_point)(axis_pts, normals, across) - second_target) ** 2) / jnp.sum(second_target ** 2)
+
+
+def normal_field(coils):
+    """Mean of (B.n)^2 / B0^2 and of |B.n| / B0 over the plasma surface."""
+    bn = BdotN(surface, BiotSavart(coils)) / B0_REF
+    area = surface.area_element
+    return jnp.sum(bn ** 2 * area) / jnp.sum(area), jnp.sum(jnp.abs(bn) * area) / jnp.sum(area)
+
+
+def violation(name, limit, coils):
+    """How far a limit is broken at each coil or point (c <= 0 is fine), and the factor of the sum over them."""
+    n = coils.gamma.shape[1]
+    if name == "normalField":
+        return normal_field(coils)[0] / (limit * BN_RMS_TO_MEAN) ** 2 - 1.0, 1.0
+    if name == "length":
+        return coils.length[:N_COILS] / limit - 1.0, 1.0 / N_COILS
+    if name == "curvature":
+        return coils.curvature[:N_COILS] / limit - 1.0, 1.0 / (N_COILS * n)
+    if name == "meanSquaredCurvature":
+        speed = jnp.linalg.norm(coils.gamma_dash[:N_COILS], axis=-1)
+        mean = jnp.mean(coils.curvature[:N_COILS] ** 2 * speed, axis=1) / jnp.mean(speed, axis=1)
+        return mean / limit - 1.0, 1.0 / N_COILS
+    if name == "coilDistance":
+        others = np.array([[j for j in range(len(coils)) if j != i] for i in range(N_COILS)])
+        gap = coils.gamma[:N_COILS, None, :, None] - coils.gamma[others][:, :, None]
+        return 1.0 - jnp.linalg.norm(gap, axis=-1) / limit, 1.0 / n ** 2
+    if name == "plasmaDistance":
+        gap = jnp.linalg.norm(coils.gamma[:N_COILS, :, None] - keep_out[None, None], axis=-1) - keep_out_offset
+        return 1.0 - gap / limit, 1.0 / (n * KEEP_OUT_GROUP)
+    if name == "force":
+        return jnp.linalg.norm(coil_force_density(coils), axis=-1) / limit - 1.0, 1.0 / (N_COILS * n)
+    raise ValueError(name)
+
+
+FIELD_TERMS = ("normalField", "axisField", "axisGradient", "axisSecond")
+LIMITS = [name for name, (_, limit) in TERMS.items() if limit is not None]
+# Ampere's law fixes the current when the field on the axis is not a target or B.n/B is a limit
+FREE_CURRENT = "normalField" not in LIMITS and ("axisField" in TERMS or "axisGradient" in TERMS)
+BN_RMS_TO_MEAN = 1.0
+if "normalField" in LIMITS:
+    mean_square, mean = normal_field(init_coils)
+    BN_RMS_TO_MEAN = float(jnp.sqrt(mean_square) / mean)
+
+
+def term_values(coils, weights, shifts):
+    """Every term times its weight. With all shifts zero this is what the page minimizes."""
+    values = {}
+    if "axisField" in TERMS or "axisGradient" in TERMS:
+        for name, value in zip(("axisField", "axisGradient"), axis_errors(coils)):
+            if name in TERMS:
+                values[name] = weights[name] * value
+    if "axisSecond" in TERMS:
+        values["axisSecond"] = weights["axisSecond"] * axis_second_error(coils)
+    if "normalField" in TERMS and "normalField" not in LIMITS:
+        values["normalField"] = weights["normalField"] * normal_field(coils)[0]
+    for name in LIMITS:
+        c, share = violation(name, TERMS[name][1], coils)
+        values[name] = weights[name] * share * jnp.sum(jnp.maximum(0.0, c + shifts[name]) ** 2)
+    return values
+
+
+def loss(flat_dofs, weights, shifts):
+    if not FREE_CURRENT:
+        flat_dofs = flat_dofs.at[-N_COILS:].set(jax.lax.stop_gradient(flat_dofs[-N_COILS:]))
+    return sum(term_values(init_coils.with_dofs(flat_dofs), weights, shifts).values())
 
 
 def verify_optimization_result(
@@ -659,6 +795,7 @@ def verify_optimization_result(
     max_evaluations: int,
     output_path: Path,
     input_path: Path,
+    is_round: bool = False,
 ) -> np.ndarray:
     """Verify finiteness, strict loss improvement, and clean convergence or true evaluation-budget exhaustion."""
     x_opt = np.asarray(res.x, dtype=float)
@@ -690,6 +827,8 @@ def verify_optimization_result(
                 f"Coil optimization terminated abnormally (status={status_code}, nfev={nfev}, "
                 f"message={res.message!r}); refusing to write {output_path} and preserving {input_path}."
             )
+        if is_round:
+            return x_opt
         print(
             f"Note: L-BFGS-B stopped at the {max_evaluations}-evaluation budget ({res.message}) "
             f"before full gradient tolerance, with strict improvement {init_loss:.3e} -> {final_loss:.3e}; "
@@ -698,13 +837,68 @@ def verify_optimization_result(
     return x_opt
 
 
+def limit_violation(name, x):
+    """Violation of one limit, refused if it is not a number."""
+    limit = TERMS[name][1]
+    c = violation(name, limit, init_coils.with_dofs(jnp.asarray(x)))[0]
+    if not (math.isfinite(limit) and limit > 0 and bool(jnp.all(jnp.isfinite(c)))):
+        raise RuntimeError(f"The limit {name} has no valid value, refusing to write {OUTPUT_COILS_JSON}.")
+    return c
+
+
+def meet_limits(x_start, rounds=12, evaluations=100):
+    """Augmented Lagrangian: minimize, move each limit by the amount it is still broken, repeat."""
+    x = np.asarray(x_start, dtype=float)
+    weights = {name: weight for name, (weight, _) in TERMS.items()}
+    if "normalField" in LIMITS:
+        weights["normalField"] = 0.01
+    shifts = {name: 0.0 for name in LIMITS}
+    worst = {name: math.inf for name in LIMITS}
+    for round_number in range(rounds):
+        next_weights, next_shifts = dict(weights), dict(shifts)
+        for name in LIMITS:
+            c = limit_violation(name, x)
+            next_shifts[name] = jnp.maximum(0.0, c + shifts[name])
+            # Raise a weight only if the shift alone does not help
+            if float(jnp.max(c)) > 0.005 and float(jnp.max(c)) > 0.5 * worst[name]:
+                next_weights[name] *= 3.0
+                next_shifts[name] = next_shifts[name] / 3.0
+            worst[name] = float(jnp.max(c))
+        if round_number > 1 and max(worst.values()) < 0.005:
+            break
+        weights, shifts = next_weights, next_shifts
+        before = float(val_and_grad(x, weights, shifts)[0])
+        res = minimize(val_and_grad, x, args=(weights, shifts), jac=True, method="L-BFGS-B", options={"maxfun": evaluations})
+        # A round may leave the loss unchanged, but must not raise it
+        before = float(np.nextafter(before, np.inf))
+        x = verify_optimization_result(res, before, evaluations, OUTPUT_COILS_JSON, INITIAL_COILS_JSON, is_round=True)
+    # Weights and shifts change between rounds, so compare start and end with those of the last round
+    first, last = (float(val_and_grad(v, weights, shifts)[0]) for v in (np.asarray(x_start, dtype=float), x))
+    if not last < first:
+        raise RuntimeError(f"The coils did not improve ({first:.3e} -> {last:.3e}), refusing to write {OUTPUT_COILS_JSON}.")
+    print(f"Loss with the last weights and shifts: {first:.3e} -> {last:.3e}")
+    return x
+
+
 t0 = perf_counter()
-init_loss = float(loss(init_coils.dofs))
+weights = {name: weight for name, (weight, _) in TERMS.items()}
+shifts = {name: 0.0 for name in LIMITS}
 val_and_grad = jax.jit(jax.value_and_grad(loss))
-res = minimize(val_and_grad, np.asarray(init_coils.dofs), jac=True, method="L-BFGS-B", options={"maxfun": MAX_EVALUATIONS})
-print(f"Finished in {perf_counter() - t0:.2f} s ({res.nfev} evals, converged={bool(res.success)}: {res.message}), loss {init_loss:.3e} -> {float(res.fun):.3e}")
-x_opt = verify_optimization_result(res, init_loss, MAX_EVALUATIONS, OUTPUT_COILS_JSON, INITIAL_COILS_JSON)
+print("Terms at the start:", {k: float(f"{float(v):.4g}") for k, v in term_values(init_coils, weights, shifts).items()})
+if METHOD == "weighted" or not LIMITS:
+    init_loss = float(loss(init_coils.dofs, weights, shifts))
+    res = minimize(val_and_grad, np.asarray(init_coils.dofs), args=(weights, shifts), jac=True, method="L-BFGS-B", options={"maxfun": MAX_EVALUATIONS})
+    print(f"Finished in {perf_counter() - t0:.2f} s ({res.nfev} evals, converged={bool(res.success)}: {res.message}), loss {init_loss:.3e} -> {float(res.fun):.3e}")
+    x_opt = verify_optimization_result(res, init_loss, MAX_EVALUATIONS, OUTPUT_COILS_JSON, INITIAL_COILS_JSON)
+else:
+    x_opt = meet_limits(init_coils.dofs)
+    print(f"Finished in {perf_counter() - t0:.2f} s")
 opt_coils = init_coils.with_dofs(x_opt)
+for name in LIMITS:
+    most = float(jnp.max(limit_violation(name, x_opt)))
+    print(f"Limit {name}: {'met' if most < 0.01 else 'NOT met'} (limit {TERMS[name][1]:g}, broken by {100 * max(most, 0.0):.1f}%)")
+if surface is not None:
+    print(f"<|B.n|>/B0 on the plasma surface: {100 * float(normal_field(opt_coils)[1]):.3f}%")
 validate_loaded_coils(opt_coils, NFP, N_COILS, FOURIER_ORDER)
 print(f"Min coil-coil separation: {float(coil_separation(opt_coils)):.3f} m")
 opt_coils.to_json(str(OUTPUT_COILS_JSON))

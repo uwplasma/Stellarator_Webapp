@@ -1,7 +1,6 @@
 import { useState } from "react";
 
 export default function MagneticTwistCompare() {
-  const [open, setOpen] = useState(false);
   const [phiFrac, setPhiFrac] = useState(0.25);
 
   const phiRad = phiFrac * 2 * Math.PI;
@@ -44,69 +43,59 @@ export default function MagneticTwistCompare() {
             How 3D boundary shaping creates rotational transform iota without a large ohmic current
           </span>
         </div>
-        <button
-          type="button"
-          className={`btn btn-sm ${open ? "btn-active" : ""}`}
-          aria-pressed={open}
-          onClick={() => setOpen((v) => !v)}
-        >
-          {open ? "Hide Interactive Primer" : "Show Interactive Primer"}
-        </button>
       </div>
 
-      {open && (
-        <div style={{ marginTop: "0.9rem" }}>
-          <div className="slider-row" style={{ maxWidth: 520 }}>
-            <label htmlFor="twist-phi">Toroidal angle</label>
-            <input
-              id="twist-phi"
-              type="range"
-              min={0}
-              max={1}
-              step={0.01}
-              value={phiFrac}
-              onChange={(e) => setPhiFrac(Number(e.target.value))}
-            />
-            <span className="mono">{(phiFrac * 360).toFixed(0)} deg</span>
+      <div style={{ marginTop: "0.9rem" }}>
+        <div className="slider-row" style={{ maxWidth: 520 }}>
+          <label htmlFor="twist-phi">Toroidal angle</label>
+          <input
+            id="twist-phi"
+            type="range"
+            min={0}
+            max={1}
+            step={0.01}
+            value={phiFrac}
+            onChange={(e) => setPhiFrac(Number(e.target.value))}
+          />
+          <span className="mono">{(phiFrac * 360).toFixed(0)} deg</span>
+        </div>
+
+        <div className="grid-2" style={{ marginTop: "0.75rem" }}>
+          <div className="stat-card" style={{ display: "flex", gap: "1rem", alignItems: "center", flexWrap: "wrap" }}>
+            <svg viewBox="0 0 220 200" style={{ width: 170, maxWidth: "100%", height: "auto", flexShrink: 0 }} role="img" aria-label="Axisymmetric tokamak cross-section">
+              <rect x="6" y="6" width="208" height="188" rx="8" fill="#0f172a" />
+              <polygon points={tokPoints.join(" ")} fill="rgba(56,189,248,0.22)" stroke="#38bdf8" strokeWidth="2.5" />
+              <circle cx="110" cy="100" r="4" fill="#f8fafc" />
+              <text x="110" y="184" textAnchor="middle" fill="#cbd5e1" fontSize="11">
+                Tokamak (axisymmetric + plasma current)
+              </text>
+            </svg>
+            <div style={{ fontSize: "0.86rem", flex: 1, minWidth: 160 }}>
+              <strong>Tokamak Cross-Section</strong>
+              <p style={{ margin: "0.35rem 0 0", color: "var(--ink-muted)" }}>
+                The shape is identical at every toroidal angle. Rotational transform comes from driving a large toroidal current through the plasma.
+              </p>
+            </div>
           </div>
 
-          <div className="grid-2" style={{ marginTop: "0.75rem" }}>
-            <div className="stat-card" style={{ display: "flex", gap: "1rem", alignItems: "center", flexWrap: "wrap" }}>
-              <svg viewBox="0 0 220 200" style={{ width: 170, maxWidth: "100%", height: "auto", flexShrink: 0 }} role="img" aria-label="Axisymmetric tokamak cross-section">
-                <rect x="6" y="6" width="208" height="188" rx="8" fill="#0f172a" />
-                <polygon points={tokPoints.join(" ")} fill="rgba(56,189,248,0.22)" stroke="#38bdf8" strokeWidth="2.5" />
-                <circle cx="110" cy="100" r="4" fill="#f8fafc" />
-                <text x="110" y="184" textAnchor="middle" fill="#cbd5e1" fontSize="11">
-                  Tokamak (axisymmetric + plasma current)
-                </text>
-              </svg>
-              <div style={{ fontSize: "0.86rem", flex: 1, minWidth: 160 }}>
-                <strong>Tokamak Cross-Section</strong>
-                <p style={{ margin: "0.35rem 0 0", color: "var(--ink-muted)" }}>
-                  The shape is identical at every toroidal angle. Rotational transform comes from driving a large toroidal current through the plasma.
-                </p>
-              </div>
-            </div>
-
-            <div className="stat-card" style={{ display: "flex", gap: "1rem", alignItems: "center", flexWrap: "wrap" }}>
-              <svg viewBox="0 0 220 200" style={{ width: 170, maxWidth: "100%", height: "auto", flexShrink: 0 }} role="img" aria-label="Rotating 3D stellarator cross-section">
-                <rect x="6" y="6" width="208" height="188" rx="8" fill="#0f172a" />
-                <polygon points={stelPoints.join(" ")} fill="rgba(248,113,113,0.24)" stroke="#f87171" strokeWidth="2.5" />
-                <circle cx={axX} cy={axY} r="4" fill="#facc15" />
-                <text x="110" y="184" textAnchor="middle" fill="#cbd5e1" fontSize="11">
-                  Stellarator (3D rotating shaping)
-                </text>
-              </svg>
-              <div style={{ fontSize: "0.86rem", flex: 1, minWidth: 160 }}>
-                <strong>Stellarator Cross-Section</strong>
-                <p style={{ margin: "0.35rem 0 0", color: "var(--ink-muted)" }}>
-                  Both the magnetic axis and the elongated flux surface rotate across each field period, twisting field lines with external 3D coils.
-                </p>
-              </div>
+          <div className="stat-card" style={{ display: "flex", gap: "1rem", alignItems: "center", flexWrap: "wrap" }}>
+            <svg viewBox="0 0 220 200" style={{ width: 170, maxWidth: "100%", height: "auto", flexShrink: 0 }} role="img" aria-label="Rotating 3D stellarator cross-section">
+              <rect x="6" y="6" width="208" height="188" rx="8" fill="#0f172a" />
+              <polygon points={stelPoints.join(" ")} fill="rgba(248,113,113,0.24)" stroke="#f87171" strokeWidth="2.5" />
+              <circle cx={axX} cy={axY} r="4" fill="#facc15" />
+              <text x="110" y="184" textAnchor="middle" fill="#cbd5e1" fontSize="11">
+                Stellarator (3D rotating shaping)
+              </text>
+            </svg>
+            <div style={{ fontSize: "0.86rem", flex: 1, minWidth: 160 }}>
+              <strong>Stellarator Cross-Section</strong>
+              <p style={{ margin: "0.35rem 0 0", color: "var(--ink-muted)" }}>
+                Both the magnetic axis and the elongated flux surface rotate across each field period, twisting field lines with external 3D coils.
+              </p>
             </div>
           </div>
         </div>
-      )}
+      </div>
     </div>
   );
 }

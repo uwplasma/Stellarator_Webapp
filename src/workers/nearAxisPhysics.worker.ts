@@ -226,6 +226,7 @@ self.onmessage = (ev: MessageEvent<SolveRequest>) => {
     etabar: msg.input.etabar,
     I2: msg.input.I2 ?? 0.0,
     p2: msg.input.p2 ?? 0.0,
+    r2: useR2 ? r2Sol : null,
     plasmaRadius: mesh.rEval,
     plasmaBoundary: vmecBoundary ?? undefined,
     nEval: 18,

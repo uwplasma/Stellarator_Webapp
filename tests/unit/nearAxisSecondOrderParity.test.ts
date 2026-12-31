@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { solveNearAxis } from "../../src/lib/nearAxisMath";
 import {
+  axisSecondDerivativesQs,
   solveNearAxisSecondOrder,
   buildSecondOrderFluxSurfaceMesh,
   buildSecondOrderBoozerHeatmap,
@@ -115,5 +116,19 @@ describe("TypeScript 2nd-order (r2) Qsc solver parity vs NEARAX (< 1e-6)", () =>
     const boozer = buildSecondOrderBoozerHeatmap(sol1, sol2, c.inputs, mesh.rEval, 48, 48);
     expect(boozer.values.length).toBe(48 * 48);
     expect(boozer.bMax).toBeGreaterThan(boozer.bMin);
+  });
+
+  // Values of total_field_jet in NEARAX along the normal, for the normal and binormal components of the field
+  it.each([
+    ["precise-qa", 2.880042727671691, -0.7217650471349136],
+    ["precise-qh", 0.32942518544271315, 6.608599545391692],
+  ])("has the second derivatives of the field on the axis for %s", (slug, nnn, nnb) => {
+    const { entries } = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), "public/data/nearax-db-v1/catalog.json"), "utf8"));
+    const e = entries.find((entry: { slug: string }) => entry.slug === slug);
+    const inputs = { ...e.inputs, nfp: e.nfp, nphi: 91 };
+    const sol = solveNearAxis(inputs);
+    const second = axisSecondDerivativesQs(sol, solveNearAxisSecondOrder(sol, inputs), inputs.B0 ?? 1);
+    expect(second.nnn[25]).toBeCloseTo(nnn, 6);
+    expect(second.nnb[25]).toBeCloseTo(nnb, 6);
   });
 });

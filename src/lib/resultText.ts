@@ -25,7 +25,11 @@ export function coilSpacing(coilGap: number, plasmaGap: number | null, warnings:
     stated.push("Minimum coil-to-coil gap");
   }
   if (plasmaGap !== null && plasmaGap < MIN_COIL_GAP_M) {
-    parts.push(`A coil centre line comes within ${(1000 * plasmaGap).toFixed(1)} mm of the plasma.`);
+    parts.push(
+      plasmaGap > 0
+        ? `A coil centre line comes within ${(1000 * plasmaGap).toFixed(1)} mm of the plasma.`
+        : "A coil passes through the plasma."
+    );
     stated.push("Minimum coil-to-plasma gap");
   }
   if (parts.length) parts.push("The rule takes no account of conductor size or supports.");
@@ -33,6 +37,72 @@ export function coilSpacing(coilGap: number, plasmaGap: number | null, warnings:
     problem: parts.length ? parts.join(" ") : null,
     otherWarnings: warnings.filter((w) => !stated.some((start) => w.startsWith(start))),
   };
+}
+
+/** The one line that says how good the filament coils are. */
+export function coilVerdict(r: {
+  failsSpacing: boolean;
+  /** excess: how far the value is beyond its limit, as a fraction. */
+  limits: { label: string; met: boolean; excess: number }[];
+  /** B.n/B on the surface, or null without a valid surface. */
+  bnOverB: number | null;
+  axisError: number;
+  gradientError: number;
+  /** Set if the search found nothing better than what it started from. */
+  unchangedFrom?: "circles" | "coils" | null;
+}): { good: boolean; text: string } {
+  const missed = r.limits.filter((l) => !l.met).map((l) => (Number.isFinite(l.excess) ? `${l.label} by ${(100 * l.excess).toFixed(0)} %` : l.label));
+  const far = (r.bnOverB ?? 0) > 0.05 || r.axisError > 0.03 || r.gradientError > 0.15;
+  const limits = missed.length
+    ? `Limits not met: ${missed.join(", ")}.`
+    : r.limits.length
+      ? "All limits met."
+      : "No limits are switched on.";
+  const field =
+    r.bnOverB === null
+      ? `Field error on the axis ${(100 * r.axisError).toFixed(2)} %.`
+      : `B·n/B ${(100 * r.bnOverB).toFixed(2)} %.`;
+  const start =
+    r.unchangedFrom === "circles"
+      ? "These are still the circles at the start."
+      : r.unchangedFrom === "coils"
+        ? "These are still the coils you continued from."
+        : "";
+  return {
+    good: !r.failsSpacing && missed.length === 0 && !far,
+    text: [r.failsSpacing ? SPACING_RULE_FAILED : "", limits, field, far ? "The field is not close to the target." : "", start]
+      .filter(Boolean)
+      .join(" "),
+  };
+}
+
+/** Only changes that gave closed lines further out for designs of ours. */
+const FIELD_LINE_ADVICE = {
+  "axis with second derivatives":
+    "Try one more coil per half period, or a third of the weight of the second derivatives. Both helped for two of our designs.",
+  axis: "Try a larger length limit, which helped a little for our designs of first order.",
+  surface: "Try a larger coil radius or one more coil per half period. Both helped for two of our designs.",
+};
+
+/** What the field lines of the coils do, for the line with the result. */
+export function fieldLineVerdict(r: {
+  closedRadius: number | null;
+  plasmaRadius: number;
+  /** Coils from the magnetic axis, with or without second derivatives, or coils for a surface. */
+  target: "axis with second derivatives" | "axis" | "surface";
+  /** The plasma has pressure or current, whose field is left out. */
+  plasmaField: boolean;
+}): { good: boolean; text: string } {
+  const cm = (radius: number) => `${(100 * radius).toFixed(1)} cm`;
+  const advice = r.plasmaField
+    ? "This is without the field of the plasma, which can be needed to close them."
+    : FIELD_LINE_ADVICE[r.target];
+  if (r.closedRadius === null || r.closedRadius < 0.02 * r.plasmaRadius) {
+    return { good: false, text: `The field lines of these coils do not close, so they cannot hold this plasma. ${advice}` };
+  }
+  const good = r.closedRadius >= 0.95 * r.plasmaRadius;
+  const text = `Field lines close out to a mean radius of ${cm(r.closedRadius)}. The design has ${cm(r.plasmaRadius)}.`;
+  return { good, text: good ? text : `${text} ${advice}` };
 }
 
 export const SPACING_RULE_FAILED = `These coils fail our ${1000 * MIN_COIL_GAP_M} mm spacing rule.`;

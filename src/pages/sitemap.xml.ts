@@ -6,6 +6,7 @@ const ROUTES = [
   "nearax/",
   "explore/",
   "coils/",
+  "coils/axis/",
   "codes/",
   "science/",
   "about/",

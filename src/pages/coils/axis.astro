@@ -1,0 +1,108 @@
+---
+import CoilEquations from "../../components/CoilEquations.astro";
+import CoilSolverStudio from "../../islands/CoilSolverStudio";
+import BaseLayout from "../../layouts/BaseLayout.astro";
+
+const baseUrl = import.meta.env.BASE_URL;
+const base = baseUrl.endsWith("/") ? baseUrl : `${baseUrl}/`;
+---
+
+<BaseLayout
+  title="Coils from the magnetic axis"
+  description="Design stellarator coils in your browser from the magnetic field and its derivatives on the magnetic axis of a near-axis design, and download the coils."
+>
+  <header class="page-header">
+    <h1 class="page-title">Coils from the magnetic axis</h1>
+    <p class="page-lead">
+      A near-axis design says exactly what the magnetic field is on the axis, the line in the middle of the plasma. The
+      solver bends the coils until they make that field.
+    </p>
+    <p class="page-switch">
+      Use this page when your design comes from a near-axis expansion. The coils then match the field where the design is
+      exact. If you know the edge of the plasma, for example from VMEC,{" "}
+      <a href={`${base}coils/`}>design coils for a plasma surface</a>.
+    </p>
+  </header>
+  <CoilSolverStudio client:load baseUrl={baseUrl} purpose="axis" />
+
+  <CoilEquations>
+    <div class="model">
+      <div>
+        <h3>The field on the axis must be right</h3>
+        <p>
+          The first term compares the field of the coils with the target, which follows the axis with the strength of the
+          design. The second compares how the field changes next to the axis. That sets how field lines turn around the
+          axis, so it carries the rotational transform. Both are summed over points on the axis, with the weights you
+          choose.
+        </p>
+      </div>
+      <figure>
+        <svg viewBox="0 0 260 130" role="img" aria-label="Magnetic axis with the target field along it and a field line that turns around it">
+          <path d="M10 85 C70 45 180 45 250 85" class="surface" />
+          <path d="M10 70 C45 95 60 20 100 45 S150 85 185 45 S230 60 250 95" class="part" />
+          <path d="M95 57 L165 56" class="field" marker-end="url(#tip-axis)" />
+          <text x="170" y="74">B</text><text x="12" y="112">magnetic axis</text><text x="150" y="28">field line</text>
+          <defs>
+            <marker id="tip-axis" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L8 4 L0 8 z" class="field-tip" /></marker>
+          </defs>
+        </svg>
+        <math display="block">
+          <mfrac>
+            <msup><mrow><mo stretchy="false">|</mo><mi>𝐁</mi><mo>&minus;</mo><msub><mi>𝐁</mi><mi>t</mi></msub><mo stretchy="false">|</mo></mrow><mn>2</mn></msup>
+            <msup><mrow><mo stretchy="false">|</mo><msub><mi>𝐁</mi><mi>t</mi></msub><mo stretchy="false">|</mo></mrow><mn>2</mn></msup>
+          </mfrac>
+          <mo>+</mo><mi>w</mi>
+          <mfrac>
+            <msup><mrow><mo stretchy="false">|</mo><mo>&nabla;</mo><mi>𝐁</mi><mo>&minus;</mo><mo>&nabla;</mo><msub><mi>𝐁</mi><mi>t</mi></msub><mo stretchy="false">|</mo></mrow><mn>2</mn></msup>
+            <msup><mrow><mo stretchy="false">|</mo><mo>&nabla;</mo><msub><mi>𝐁</mi><mi>t</mi></msub><mo stretchy="false">|</mo></mrow><mn>2</mn></msup>
+          </mfrac>
+        </math>
+      </figure>
+    </div>
+    <div class="model">
+      <div>
+        <h3>The field must also bend in the right way</h3>
+        <p>
+          The gradient alone fixes only a thin region around the axis. The second derivatives say how the gradient changes
+          away from it, which keeps field lines closed further out. In vacuum just two of them are new, the change of the
+          field along the normal <b>n</b> of the axis, taken twice, for its parts along <b>n</b> and along the binormal
+          <b>b</b>. They come from the second order of the near-axis expansion.
+        </p>
+      </div>
+      <math display="block">
+        <msub><mi>w</mi><mn>2</mn></msub>
+        <mfrac>
+          <mrow>
+            <munder><mo>&sum;</mo><mrow><mi>𝐞</mi><mo>=</mo><mi>𝐧</mi><mo>,</mo><mi>𝐛</mi></mrow></munder>
+            <msup><mrow><mo stretchy="false">|</mo><mi>𝐞</mi><mo>&middot;</mo><msubsup><mo>&part;</mo><mi>n</mi><mn>2</mn></msubsup><mo stretchy="false">(</mo><mi>𝐁</mi><mo>&minus;</mo><msub><mi>𝐁</mi><mi>t</mi></msub><mo stretchy="false">)</mo><mo stretchy="false">|</mo></mrow><mn>2</mn></msup>
+          </mrow>
+          <mrow>
+            <munder><mo>&sum;</mo><mrow><mi>𝐞</mi><mo>=</mo><mi>𝐧</mi><mo>,</mo><mi>𝐛</mi></mrow></munder>
+            <msup><mrow><mo stretchy="false">|</mo><mi>𝐞</mi><mo>&middot;</mo><msubsup><mo>&part;</mo><mi>n</mi><mn>2</mn></msubsup><msub><mi>𝐁</mi><mi>t</mi></msub><mo stretchy="false">|</mo></mrow><mn>2</mn></msup>
+          </mrow>
+        </mfrac>
+      </math>
+    </div>
+    <div class="model wide">
+      <div>
+        <h3>Why the plasma surface is not used</h3>
+        <p>
+          The near-axis expansion is exact on the axis. A surface at some distance from it always carries an error that
+          grows with the distance. The field lines of the finished coils show how far out the design really holds.
+        </p>
+      </div>
+    </div>
+  </CoilEquations>
+
+  <section class="models" aria-labelledby="left-out-title">
+    <h2 id="left-out-title">What is left out</h2>
+    <p>
+      Coils cannot make the field of a current in the plasma. If the design has one, its part of the gradient is taken
+      out of the target. Pressure does not change the field on the axis at this order. The second derivatives are used
+      only for designs of second order without pressure and current. With a plasma current or pressure a part of them
+      belongs to the plasma, and that part is not known here. Our quasi-isodynamic designs are known to first order
+      only, so they have none.
+    </p>
+    <p><a href={`${base}science/`}>Read the physics background</a></p>
+  </section>
+</BaseLayout>

@@ -84,8 +84,8 @@ const solveInput = (e: NearaxDatabaseEntry, fourierOrder: number) => {
 
 /** Each limit with 3 percent room, measured from the limit or from the coils of the first order if those break it. */
 const limitsMet = (r: FieldJetCoilResult, first: FieldJetCoilResult) => ({
-  coilGap: 1.03 * r.minCoilCoilDistance >= Math.min(MIN_COIL_GAP_M, first.minCoilCoilDistance),
-  plasmaGap: 1.03 * r.minCoilPlasmaDistance >= Math.min(MIN_COIL_GAP_M, first.minCoilPlasmaDistance),
+  coilGap: 1.03 * r.reached.coilDistance! >= Math.min(MIN_COIL_GAP_M, first.reached.coilDistance!),
+  plasmaGap: 1.03 * r.reached.plasmaDistance! >= Math.min(MIN_COIL_GAP_M, first.reached.plasmaDistance!),
   curvature: r.maxCurvature <= 1.03 * Math.max(1.05 * r.maxCurvatureTarget, first.maxCurvature),
 });
 

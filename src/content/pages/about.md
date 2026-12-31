@@ -11,10 +11,12 @@ UWPlasma is a fusion theory and computational plasma physics group in the Depart
 ## What the browser tools do and how they are checked
 
 - **Live Near-Axis Builder:** Solves 1st- and 2nd-order stellarator-symmetric quasisymmetric (`Qsc`) and 1st-order smooth quasi-isodynamic (`Qic`) near-axis equations directly in your browser using double-precision Web Workers. Automated tests check `Qsc` quantities (`iota`, `sigma`, `B20`, `d2V/dpsi2`, `DMerc * r^2`, `r_singularity`, `B_axis`, `grad_B_axis`) and `Qic` quantities (`iota`, `sigma`, `G0`, `L_grad_B`, `B_axis`, `grad_B_axis`) against reference results from `NEARAX` to `< 1e-6` (and `< 1e-10` for `Qic` `B_axis`, `grad_B_axis`, and `G0`).
-- **Modular Coil Studio:**
-  - *Near-Axis Filament Coils* optimizes smooth 3D modular filaments around the magnetic axis using analytic reverse-mode gradients and L-BFGS with curvature, length, and clearance regularization. When a configuration includes finite on-axis plasma current (`I2 != 0`) or finite plasma pressure (`p2 != 0`), the coils are still fitted to the total field on the axis, and the page says that the field of the plasma currents is not subtracted.
+- **Coil design:**
+  - *Coils for a plasma surface* bends separate coils until the normal field `B·n` on a given plasma surface is small. The surface comes from a near-axis design, which is approximate, or from your own VMEC file.
+  - *Coils from the magnetic axis* fits the field, its gradient and its second derivatives on the axis of a near-axis design. No surface is used for the field.
+  - Both use exact gradients and L-BFGS, with limits on length, curvature and distances. The field made by currents in the plasma is left out, and the page says so when a design has them.
   - *Winding-Surface Coils (REGCOIL)* solves the regularized surface current-potential problem with exact net poloidal current `2 pi G_0 / mu_0` and flags normal-field error, tight coil spacing, or contour warnings.
-  - Both methods export direct `ESSOS` coil JSON (`essos.coils.Coils.from_json`), runnable Python refinement scripts, and standard `MAKEGRID` `coils.*` files.
+  - All methods export direct `ESSOS` coil JSON (`essos.coils.Coils.from_json`), runnable Python refinement scripts, and standard `MAKEGRID` `coils.*` files.
 - **Boundary checks:** Boundaries from the Live Builder and from the database are checked for toroidal-angle convergence and pointwise Euclidean surface reconstruction error. VMEC, VMEX, and REGCOIL surface exports are disabled whenever inversion fails or surface error exceeds 2% of minor radius `r`.
 - **Download checks:** Automated tests check the format and Python syntax of every script, that text inside scripts is safe, that ESSOS JSON files read back correctly, and that the database files are complete.
 

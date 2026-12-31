@@ -44,8 +44,8 @@ const designs = [
       </p>
       <a class="editorial-cta big" href={`${base}explore/`}>Create a stellarator</a>
       <ul class="jump">
-        <li><a href={`${base}coils/`}>Design filament coils</a></li>
-        <li><a href={`${base}coils/?method=winding-surface`}>Design coils on a winding surface</a></li>
+        <li><a href={`${base}coils/`}>Design coils for a plasma surface</a></li>
+        <li><a href={`${base}coils/axis/`}>Design coils from the magnetic axis</a></li>
         <li><a href={`${base}catalog/`}>Browse the database</a></li>
       </ul>
     </div>
@@ -75,14 +75,18 @@ const designs = [
       <h2>Get the coils</h2>
       <p class="intro">
         Coils carry the current that makes the magnetic field. There are two ways to design them. For your own
-        shape, press Build Coils in the builder. It opens the filament method.
+        shape, press Build Coils in the builder. It opens the solver for the magnetic axis.
       </p>
       <div class="pair">
         <div class="feature">
           <img {...large("filament-coils")} loading="lazy" alt="Separate coils around the same stellarator plasma" />
           <h3>Filament coils</h3>
           <p>The solver bends each closed wire to bring the magnetic field closer to the one the plasma needs.</p>
-          <a class="editorial-cta" href={`${base}coils/?method=filament`}>Design filament coils</a>
+          <a class="editorial-cta" href={`${base}coils/`}>Design coils for a plasma surface</a>
+          <p class="note">
+            For a near-axis design there is also a solver that uses
+            <a href={`${base}coils/axis/`}>only the field on the magnetic axis</a>.
+          </p>
         </div>
         <div class="feature">
           <img {...large("winding-surface-coils")} loading="lazy" alt="Coils lying on a surface that wraps around the plasma, cut open to show the plasma inside" />

@@ -735,6 +735,47 @@ table.data-table tr.selected td {
   accent-color: var(--accent);
 }
 
+/* Coil objectives */
+.coil-objectives { margin: 0.6rem 0; font-size: 0.8rem; }
+.coil-objectives h3 { font-size: 0.86rem; margin: 0.9rem 0 0.35rem; }
+.coil-terms, .coil-term { display: grid; grid-template-columns: minmax(0, 1fr) 62px 104px; gap: 0.3rem 0.5rem; align-items: center; }
+.coil-term { grid-column: 1 / -1; }
+.coil-terms { margin-top: 0.9rem; }
+.coil-terms h4 { grid-column: 1 / -1; font-size: 0.84rem; margin: 0; }
+.coil-terms h4 + .coil-terms-head { grid-column: 2; }
+.coil-terms-head { color: var(--ink-muted); font-size: 0.74rem; }
+.coil-term-name, .coil-term-extra, .coil-method label { display: flex; gap: 0.4rem; align-items: flex-start; }
+.coil-term-extra { grid-column: 1 / -1; padding-left: 1.2rem; }
+.coil-term-help, .coil-term-bad { grid-column: 1 / -1; margin: 0 0 0.35rem; font-size: 0.74rem; color: var(--ink-muted); }
+.coil-term .coil-term-help, .coil-term-bad { padding-left: 1.2rem; }
+.coil-term-bad { color: var(--bad); }
+.coil-number[aria-invalid="true"] { border-color: var(--bad); }
+.coil-notes { margin: 0.35rem 0 0; padding-left: 1.1rem; font-size: 0.82rem; }
+.coil-upload { margin: 0 0 0.85rem; font-size: 0.78rem; color: var(--ink-muted); }
+.coil-upload label { display: block; margin-bottom: 0.3rem; color: var(--ink); }
+.coil-upload input { max-width: 100%; }
+.coil-upload p { margin: 0.35rem 0 0; }
+.coil-upload [role="alert"] { color: var(--bad); }
+.coil-results { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
+/* In one column: verdict, picture, controls, then results, plots and downloads. */
+@media (max-width: 1020px) {
+  .panel-split.coil-split { display: flex; flex-direction: column; align-items: stretch; gap: 1rem; }
+  .coil-split > .studio-rail, .coil-split > .coil-results { display: contents; }
+  .coil-split .msg-first { order: -3; }
+  .coil-split .plot-first { order: -2; }
+  .coil-split .coil-controls { order: -1; }
+  .coil-split .studio-rail > .card:not(.coil-controls) { order: 1; }
+}
+.coil-objectives input[type="checkbox"], .coil-objectives input[type="radio"] { accent-color: var(--accent); margin-top: 0.15rem; }
+.coil-number { width: 62px; padding: 0.2rem 0.3rem; font: inherit; font-family: var(--mono); border: 1px solid var(--rule); border-radius: var(--radius); }
+.coil-limit { display: flex; gap: 0.25rem; align-items: center; white-space: nowrap; }
+.coil-limit small { font-size: 0.68rem; }
+.coil-method { border: 0; padding: 0; margin: 0.7rem 0 0; display: grid; gap: 0.35rem; }
+.coil-method legend { font-weight: 600; padding: 0 0 0.25rem; }
+.coil-limits { width: 100%; border-collapse: collapse; font-size: 0.8rem; }
+.coil-limits .mono { white-space: nowrap; }
+.coil-limits th, .coil-limits td { text-align: left; padding: 0.25rem 0.5rem 0.25rem 0; border-bottom: 1px solid var(--rule); }
+
 /* Studio split: slim rail (~26%) + expansive visual canvas (~74%) */
 .panel-split {
   display: grid;
@@ -1028,3 +1069,47 @@ select:focus-visible {
     font-size: 0.83rem;
   }
 }
+
+/* Models and equations: plain words on the left, the equation or a sketch on the right */
+.page-switch { margin: 0.6rem 0 0; }
+.models { margin-top: 3.5rem; max-width: 68rem; }
+.models > h2 { font-size: 1.5rem; margin: 0 0 0.5rem; }
+.models > p { max-width: 42rem; line-height: 1.65; }
+.model {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 1rem 3rem;
+  align-items: center;
+  padding: 1.6rem 0;
+  border-top: 1px solid var(--rule);
+}
+.models > h2 + .model { border-top: 0; }
+.model.wide { grid-template-columns: minmax(0, 1fr); }
+.model h3 { font-size: 1.05rem; margin: 0 0 0.35rem; }
+.model p { margin: 0; max-width: 40rem; line-height: 1.65; }
+.model figure { margin: 0; }
+.model math { font-size: 1.15rem; overflow-x: auto; padding: 0.4rem 0; }
+.model svg { width: 100%; max-width: 300px; display: block; margin: 0 auto 0.6rem; }
+.model svg text { font: 11px var(--sans); fill: var(--ink-muted); }
+.model svg path { fill: none; stroke-width: 1.8; }
+.model svg .surface { stroke: var(--ink-muted); stroke-width: 2.4; }
+.model svg .normal { stroke: var(--ink); }
+.model svg .field, .model svg .part { stroke: var(--accent); }
+.model svg .guide { stroke: var(--rule-strong); stroke-dasharray: 3 3; }
+.model svg .normal-tip { fill: var(--ink); stroke: none; }
+.model svg .field-tip { fill: var(--accent); stroke: none; }
+@media (max-width: 720px) {
+  .models { margin-top: 2.5rem; }
+  .model { grid-template-columns: minmax(0, 1fr); padding: 1.25rem 0; }
+}
+
+/* Field lines of the coils */
+.field-lines { padding-top: 1.25rem; border-top: 1px solid var(--rule); }
+.field-lines header { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
+.field-lines h3 { margin: 0; }
+.field-lines p { max-width: 68ch; font-size: 0.9rem; }
+.field-line-plots { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 1rem; }
+.field-line-plots figure { margin: 0; }
+.field-line-plots svg { display: block; width: 100%; height: auto; }
+.field-line-plots figcaption { text-align: center; font-size: 0.8rem; color: var(--ink-muted); }
+.field-lines .field-line-key { font-size: 0.8rem; color: var(--ink-muted); }

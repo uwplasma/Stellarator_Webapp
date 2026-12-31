@@ -341,6 +341,9 @@ export default function VmexDesigns({ baseUrl }: { baseUrl: string }) {
                       Near-axis inputs
                     </a>
                   )}
+                  <a className="btn btn-sm" href={`${base}coils/?vmex=${shown.slug}`}>
+                    Design coils
+                  </a>
                   <a className="btn btn-sm" href={`${root}${shown.slug}.json`} download={`${shown.slug}.json`}>
                     All numbers (JSON)
                   </a>
