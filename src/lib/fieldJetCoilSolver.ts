@@ -1226,14 +1226,16 @@ export function solveFieldJetCoils(
 
   // Raise the Fourier order one step at a time, each time starting from the coils of the order below.
   // The minimized value then never goes up with the order. Coils of a higher order are kept only if
-  // they do not raise B.n/B or break a limit that the coils kept so far meet.
+  // they do not raise B.n/B and stay within the limits (isNoWorse).
   let kept: FieldJetCoilResult | null = null;
+  let first: FieldJetCoilResult | null = null;
   const firstOrder = goesOn ? M : 2;
   let lastOrder = firstOrder;
   for (let order = firstOrder; order <= M && (order === firstOrder || totalIterations < maxIter); order++) {
     lastOrder = order;
     const next = search(order, maxIter);
-    if (!kept || isNoWorse(next, kept, inUse("curvature"), inUse("coilDistance") && inUse("plasmaDistance"))) kept = next;
+    first ??= next;
+    if (!kept || isNoWorse(next, kept, first, inUse("curvature"), inUse("coilDistance") && inUse("plasmaDistance"))) kept = next;
     onOrder?.(kept, order);
   }
   if (method === "augmented") kept = meetLimits();
@@ -1266,14 +1268,20 @@ const LIMIT_RISE = 1.03;
  * limit, or than the coils of the first order if those break it. The first order is the reference for all
  * orders, so small rises cannot add up.
  */
-function isNoWorse(a: FieldJetCoilResult, b: FieldJetCoilResult, limitCurvature: boolean, limitGaps: boolean): boolean {
-  const limits = (r: FieldJetCoilResult) => [
-    !limitGaps || (r.reached.coilDistance ?? 0) >= MIN_COIL_GAP_M,
-    !limitGaps || (r.reached.plasmaDistance ?? 0) >= MIN_COIL_GAP_M,
-    !limitCurvature || r.maxCurvature <= 1.05 * r.maxCurvatureTarget,
-  ];
-  const met = limits(a);
-  return (a.plasmaBnOverB ?? 0) <= 1.01 * (b.plasmaBnOverB ?? 0) && limits(b).every((ok, i) => !ok || met[i]);
+function isNoWorse(
+  next: FieldJetCoilResult,
+  kept: FieldJetCoilResult,
+  first: FieldJetCoilResult,
+  limitCurvature: boolean,
+  limitGaps: boolean
+): boolean {
+  const gapOk = (gap = 0, firstGap = 0) => !limitGaps || LIMIT_RISE * gap >= Math.min(MIN_COIL_GAP_M, firstGap);
+  return (
+    (next.plasmaBnOverB ?? 0) <= 1.01 * (kept.plasmaBnOverB ?? 0) &&
+    (!limitCurvature || next.maxCurvature <= LIMIT_RISE * Math.max(1.05 * next.maxCurvatureTarget, first.maxCurvature)) &&
+    gapOk(next.reached.coilDistance, first.reached.coilDistance) &&
+    gapOk(next.reached.plasmaDistance, first.reached.plasmaDistance)
+  );
 }
 
 export interface RecommendedCoilDefaults {
