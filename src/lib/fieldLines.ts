@@ -52,6 +52,8 @@ export interface FieldLineSetup {
   /** Plasma section in the two planes, R, Z in turn. */
   plasma: { start: Float64Array; middle: Float64Array };
   plasmaRadius: number;
+  /** Turns around the torus for which each line is followed. */
+  turns: number;
   /** Largest relative error of the interpolated field inside the plasma, against the full sum over the coils. */
   fieldError: number;
 }
@@ -276,6 +278,7 @@ export function prepareFieldLines(request: FieldLineRequest): { setup: FieldLine
     axis: hasAxis ? { start: axis[0], middle: axis[STEPS / 2] } : null,
     plasma,
     plasmaRadius,
+    turns,
     fieldError,
   };
 

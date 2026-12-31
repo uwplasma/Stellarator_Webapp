@@ -149,8 +149,10 @@ export default function FieldLinePlot(props: {
         )}
       </header>
       <p>
-        Each dot is a place where a field line of the coils crosses the plane. A line that stays on a closed curve can
-        hold plasma. This is the field of the coils alone, in vacuum.
+        Each dot is a place where a field line of the coils crosses the plane.
+        {setup && ` Each line is followed for ${setup.turns} turns around the torus.`} We call the field lines closed out to a
+        radius when every line that starts inside it stays near the plasma for all these turns. This is the field of the
+        coils alone, in vacuum.
       </p>
       {setup?.axis && (
         <>

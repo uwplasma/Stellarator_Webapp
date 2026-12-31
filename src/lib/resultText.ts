@@ -76,21 +76,27 @@ export function coilVerdict(r: {
   };
 }
 
+/** Only changes that gave closed lines further out for designs of ours. */
+const FIELD_LINE_ADVICE = {
+  "axis with second derivatives":
+    "Try one more coil per half period, or a third of the weight of the second derivatives. Both helped for our designs.",
+  axis: "Try a larger length limit, which helped a little for our designs of first order.",
+  surface: "Try one more coil per half period or a larger length limit. Both helped for our designs.",
+};
+
 /** What the field lines of the coils do, for the line with the result. */
 export function fieldLineVerdict(r: {
   closedRadius: number | null;
   plasmaRadius: number;
-  /** The second derivatives on the axis are an objective. */
-  usesSecond: boolean;
+  /** Coils from the magnetic axis, with or without second derivatives, or coils for a surface. */
+  target: "axis with second derivatives" | "axis" | "surface";
   /** The plasma has pressure or current, whose field is left out. */
   plasmaField: boolean;
 }): { good: boolean; text: string } {
   const cm = (radius: number) => `${(100 * radius).toFixed(1)} cm`;
   const advice = r.plasmaField
     ? "This is without the field of the plasma, which can be needed to close them."
-    : r.usesSecond
-      ? "Try a lower weight for the second derivatives, more coils or longer coils."
-      : "Try more coils or longer coils.";
+    : FIELD_LINE_ADVICE[r.target];
   if (r.closedRadius === null || r.closedRadius < 0.02 * r.plasmaRadius) {
     return { good: false, text: `The field lines of these coils do not close, so they cannot hold this plasma. ${advice}` };
   }

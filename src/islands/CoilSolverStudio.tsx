@@ -912,7 +912,7 @@ export default function CoilSolverStudio({ baseUrl, purpose }: CoilSolverStudioP
       ? fieldLineVerdict({
           closedRadius: lineResult.closed,
           plasmaRadius: lineResult.plasmaRadius,
-          usesSecond: validFj?.finalSecondError != null,
+          target: purpose === "surface" ? purpose : validFj?.finalSecondError != null ? "axis with second derivatives" : purpose,
           plasmaField: Boolean(exact?.hasPlasmaField || I2 || p2),
         })
       : null;

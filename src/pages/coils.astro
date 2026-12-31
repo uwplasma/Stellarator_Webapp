@@ -29,7 +29,9 @@ const appSchema = {
       magnetic field runs along that surface.
     </p>
     <p class="page-switch">
-      Do you have a near-axis design and no exact surface? <a href={`${base}coils/axis/`}>Design coils from the magnetic axis</a>.
+      Use this page when you know the edge of the plasma, for example from VMEC. The coils then follow that surface. If you
+      have a near-axis design, its field is exact only on the axis, so{" "}
+      <a href={`${base}coils/axis/`}>design coils from the magnetic axis</a>.
     </p>
   </header>
   <CoilSolverStudio client:load baseUrl={baseUrl} purpose="surface" />

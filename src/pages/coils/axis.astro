@@ -18,7 +18,9 @@ const base = baseUrl.endsWith("/") ? baseUrl : `${baseUrl}/`;
       solver bends the coils until they make that field.
     </p>
     <p class="page-switch">
-      Do you have a plasma surface? <a href={`${base}coils/`}>Design coils for a plasma surface</a>.
+      Use this page when your design comes from a near-axis expansion. The coils then match the field where the design is
+      exact. If you know the edge of the plasma, for example from VMEC,{" "}
+      <a href={`${base}coils/`}>design coils for a plasma surface</a>.
     </p>
   </header>
   <CoilSolverStudio client:load baseUrl={baseUrl} purpose="axis" />
