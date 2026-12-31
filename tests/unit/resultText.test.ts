@@ -4,8 +4,9 @@ import path from "node:path";
 import {
   MIN_COIL_GAP_M,
   boundaryFitProblem,
-  coilBuildProblem,
   coilPressureNote,
+  coilSpacing,
+  failsSpacingSlug,
   windingSurfaceNote,
   hasUsableRadius,
   mercierText,
@@ -14,20 +15,59 @@ import {
   plasmaNotes,
   wellText,
 } from "../../src/lib/resultText";
-import type { NearaxDatabaseEntry } from "../../src/lib/wave2Exports";
+import {
+  buildEssosVmexCoilScript,
+  sanitizeExportSlug,
+  type NearaxDatabaseEntry,
+} from "../../src/lib/wave2Exports";
 
 const read = (file: string) => fs.readFileSync(path.resolve(process.cwd(), file), "utf8");
 const entries = (
   JSON.parse(read("public/data/nearax-db-v1/catalog.json")) as { entries: NearaxDatabaseEntry[] }
 ).entries;
 
-describe("coils that cannot be built", () => {
+describe("coil spacing rule", () => {
   it("flags a gap below 50 mm and accepts a larger one", () => {
     expect(MIN_COIL_GAP_M).toBe(0.05);
-    expect(coilBuildProblem(0.0083, null)).toContain("8.3 mm of each other");
-    expect(coilBuildProblem(0.2, 0.012)).toContain("12.0 mm of the plasma");
-    expect(coilBuildProblem(0.05, 0.05)).toBeNull();
-    expect(coilBuildProblem(0.213, null)).toBeNull();
+    expect(coilSpacing(0.0083, null, []).problem).toContain("within 8.3 mm of each other");
+    expect(coilSpacing(0.2, 0.012, []).problem).toContain("within 12.0 mm of the plasma");
+    expect(coilSpacing(0.05, 0.05, []).problem).toBeNull();
+  });
+
+  it("keeps the field warnings next to a spacing failure, for both coil methods", () => {
+    const gap = "Minimum coil-to-coil gap 8.3 mm is below 50 mm.";
+    for (const field of [
+      "Plasma surface <|B.n|>/<|B|> = 9.00% exceeds 5% target.",
+      "Discrete normal-field error 9.00% exceeds 5% target.",
+    ]) {
+      const result = coilSpacing(0.0083, null, [field, gap]);
+      expect(result.problem).toContain("8.3 mm");
+      expect(result.otherWarnings).toEqual([field]);
+    }
+  });
+
+  it("keeps a plasma gap warning that the spacing text does not state", () => {
+    const plasma = "Minimum coil-to-plasma gap 20.0 mm is below 50 mm. Increase coil radius.";
+    expect(coilSpacing(0.0083, null, [plasma]).otherWarnings).toEqual([plasma]);
+  });
+
+  it("keeps the suffix in the download and script names of a 64 character name", () => {
+    const slug = failsSpacingSlug("a".repeat(64));
+    expect(slug).toHaveLength(64);
+    expect(slug.endsWith("_fails_spacing")).toBe(true);
+    expect(sanitizeExportSlug(slug)).toBe(slug);
+    expect(failsSpacingSlug("precise-qa")).toBe("precise-qa_fails_spacing");
+    const script = buildEssosVmexCoilScript("Long name", slug, {
+      nfp: 2,
+      coilsPerHalfPeriod: 4,
+      totalCoils: 16,
+      coilDistance: 0.2,
+      meanCoilLength: 2,
+      minCoilPlasmaDistance: 0.2,
+      baselineBnOverB: 0.1,
+      coilBnOverB: 0.01,
+    } as Parameters<typeof buildEssosVmexCoilScript>[2]);
+    expect(script).toContain(`Path("coils.${slug}")`);
   });
 });
 

@@ -1,7 +1,10 @@
 /** Display rules and wording for computed results. Nothing here changes a computed value. */
 import type { VmecBoundaryData } from "./vmecSurface";
 
-/** Smallest coil-coil or coil-plasma gap that leaves room for a real coil. */
+/**
+ * This site's spacing rule: smallest distance between coil centre lines, and from a centre line to the
+ * plasma. It takes no account of conductor size or supports.
+ */
 export const MIN_COIL_GAP_M = 0.05;
 
 /** Largest accepted boundary fit error relative to the minor radius. */
@@ -10,17 +13,34 @@ export const MAX_BOUNDARY_FIT_ERROR = 0.02;
 /** Below this radius there is no flux surface to report. */
 export const MIN_USABLE_RADIUS_M = 0.001;
 
-export function coilBuildProblem(coilGap: number, plasmaGap: number | null): string | null {
+/**
+ * Spacing check of a coil set. `otherWarnings` holds every solver warning that the spacing text does not
+ * already state, so that a field error is still shown when the spacing rule fails.
+ */
+export function coilSpacing(coilGap: number, plasmaGap: number | null, warnings: string[]) {
   const parts: string[] = [];
+  const stated: string[] = [];
   if (coilGap < MIN_COIL_GAP_M) {
-    parts.push(`Neighbouring coils come within ${(1000 * coilGap).toFixed(1)} mm of each other.`);
+    parts.push(`Neighbouring coil centre lines come within ${(1000 * coilGap).toFixed(1)} mm of each other.`);
+    stated.push("Minimum coil-to-coil gap");
   }
   if (plasmaGap !== null && plasmaGap < MIN_COIL_GAP_M) {
-    parts.push(`A coil comes within ${(1000 * plasmaGap).toFixed(1)} mm of the plasma.`);
+    parts.push(`A coil centre line comes within ${(1000 * plasmaGap).toFixed(1)} mm of the plasma.`);
+    stated.push("Minimum coil-to-plasma gap");
   }
-  if (parts.length === 0) return null;
-  parts.push(`A real coil needs a gap of at least ${1000 * MIN_COIL_GAP_M} mm.`);
-  return parts.join(" ");
+  if (parts.length) parts.push("The rule takes no account of conductor size or supports.");
+  return {
+    problem: parts.length ? parts.join(" ") : null,
+    otherWarnings: warnings.filter((w) => !stated.some((start) => w.startsWith(start))),
+  };
+}
+
+export const SPACING_RULE_FAILED = `These coils fail our ${1000 * MIN_COIL_GAP_M} mm spacing rule.`;
+
+/** Export names are cut to 64 characters, so shorten the name first to keep the suffix. */
+export function failsSpacingSlug(slug: string): string {
+  const suffix = "_fails_spacing";
+  return `${slug.slice(0, 64 - suffix.length)}${suffix}`;
 }
 
 export function boundaryFitProblem(boundary: VmecBoundaryData): string | null {

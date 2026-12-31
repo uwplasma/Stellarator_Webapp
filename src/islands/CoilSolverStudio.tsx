@@ -17,10 +17,12 @@ import {
 import { triggerTextDownload } from "../lib/exportFormats";
 import {
   boundaryFitProblem,
-  coilBuildProblem,
   coilCurrentNote,
   coilPressureNote,
+  coilSpacing,
+  failsSpacingSlug,
   nameWithPeriods,
+  SPACING_RULE_FAILED,
   windingSurfaceNote,
 } from "../lib/resultText";
 import {
@@ -761,13 +763,16 @@ export default function CoilSolverStudio({ baseUrl }: CoilSolverStudioProps) {
 
   const safeSlug = activePlasma ? sanitizeExportSlug(activePlasma.slug) : "stellarator";
   const validCoils = validFj ?? validReg;
-  const buildProblem = validCoils
-    ? coilBuildProblem(
+  const spacing = validCoils
+    ? coilSpacing(
         validCoils.minCoilCoilDistance,
-        boundaryValid ? validCoils.minCoilPlasmaDistance : null
+        boundaryValid ? validCoils.minCoilPlasmaDistance : null,
+        validCoils.warnings
       )
     : null;
-  const coilSlug = buildProblem ? `${safeSlug}_not_buildable` : safeSlug;
+  const spacingProblem = spacing?.problem ?? null;
+  const coilWarnings = spacing?.otherWarnings ?? [];
+  const coilSlug = spacingProblem ? failsSpacingSlug(safeSlug) : safeSlug;
   const fitProblem = activePlasma && !boundaryValid ? boundaryFitProblem(activePlasma.boundary) : null;
 
   const makegridText = (): string | null => {
@@ -1084,11 +1089,11 @@ export default function CoilSolverStudio({ baseUrl }: CoilSolverStudioProps) {
 
           <div className="card">
             <strong style={{ fontSize: "0.86rem", display: "block", marginBottom: "0.45rem" }}>
-              ESSOS &amp; Coil Exports{buildProblem ? " (not buildable)" : ""}
+              ESSOS &amp; Coil Exports{spacingProblem ? " (fails spacing rule)" : ""}
             </strong>
-            {buildProblem && (
+            {spacingProblem && (
               <p style={{ margin: "0 0 0.45rem", fontSize: "0.78rem", color: "var(--bad)" }}>
-                These coils cannot be built. Use the files for study only.
+                {SPACING_RULE_FAILED} Use the files for study only.
               </p>
             )}
             {fitProblem && (
@@ -1373,31 +1378,19 @@ export default function CoilSolverStudio({ baseUrl }: CoilSolverStudioProps) {
             </div>
           )}
 
-          {buildProblem && (
+          {spacingProblem && (
             <div className="alert-banner msg-first" role="alert">
-              <strong>These coils cannot be built.</strong> {buildProblem}
-              {validFj &&
-                ` The field error on the axis is ${(100 * validFj.finalBRelError).toFixed(2)}% and the field gradient error is ${(100 * validFj.finalGradBRelError).toFixed(1)}%.`}
+              <strong>{SPACING_RULE_FAILED}</strong> {spacingProblem} Use these coils for study only.
               {validFj && " Try fewer coils per half period or a larger spacing weight."}
-              {validReg && ` ${validReg.warnings.filter((w) => !w.startsWith("Minimum coil-to-")).join(" ")}`}
             </div>
           )}
 
-          {!buildProblem && validFj && validFj.warnings.length > 0 && (
+          {coilWarnings.length > 0 && (
             <div
               className="alert-banner msg-first"
               style={{ borderLeftColor: "var(--warn)", background: "#fdf7ee", color: "#6b3b09" }}
             >
-              <strong>Coil quality guidance:</strong> {validFj.warnings.join(" ")}
-            </div>
-          )}
-
-          {!buildProblem && validReg && validReg.warnings.length > 0 && (
-            <div
-              className="alert-banner msg-first"
-              style={{ borderLeftColor: "var(--warn)", background: "#fdf7ee", color: "#6b3b09" }}
-            >
-              <strong>REGCOIL guidance:</strong> {validReg.warnings.join(" ")}
+              <strong>{validFj ? "Coil quality guidance:" : "REGCOIL guidance:"}</strong> {coilWarnings.join(" ")}
             </div>
           )}
 
