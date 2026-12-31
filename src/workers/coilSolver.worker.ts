@@ -19,7 +19,9 @@ self.onmessage = (ev: MessageEvent<CoilWorkerRequest>) => {
   const msg = ev.data;
   try {
     if (msg.method === "field-jet") {
-      const result = solveFieldJetCoils(msg.fieldJetInput);
+      const result = solveFieldJetCoils(msg.fieldJetInput, (best, order) =>
+        self.postMessage({ requestId: msg.requestId, method: "field-jet", order, partial: best })
+      );
       self.postMessage({ requestId: msg.requestId, method: "field-jet", result });
       return;
     }

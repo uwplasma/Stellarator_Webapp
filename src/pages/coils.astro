@@ -35,8 +35,8 @@ const appSchema = {
     <h2>What is computed</h2>
     <p>
       <strong>Near-axis filament coils</strong> are fitted to the magnetic field and its first derivatives on the
-      magnetic axis, taken from the first-order near-axis expansion. The plasma surface is not
-      part of the fit.
+      magnetic axis, taken from the first-order near-axis expansion, and to a small normal field on the plasma
+      surface. If the design has no valid surface, only the axis is used.
     </p>
     <p>
       <strong>Winding-surface coils</strong> follow the REGCOIL method. A current on a surface around the plasma is
@@ -58,8 +58,9 @@ const appSchema = {
         <strong>Filament coils.</strong> Each coil is a closed Fourier curve with harmonics up to Fourier M. All carry the
         same current. An L-BFGS optimizer minimizes
         |B &minus; B_t|^2 / |B_t|^2 + 0.35 |&nabla;B &minus; &nabla;B_t|^2 / |&nabla;B_t|^2,
-        summed over points on the axis, plus penalties on curvature above kappa_max, on length, and on coils that
-        come close to each other or to the axis. B_t = B0 t, where t is the unit tangent of the axis. A plasma
+        summed over points on the axis, plus 15 times the surface average of (B&middot;n)^2 / B0^2, plus penalties on
+        curvature above kappa_max, on length above the limit, and on coils that come close to each other or to the
+        axis. The number of harmonics grows from 2 to M, and each fit starts from the one before. B_t = B0 t, where t is the unit tangent of the axis. A plasma
         current I2 changes the near-axis shaping, and its curl is removed from the target: &nabla;B_t is replaced by
         (&nabla;B_t + &nabla;B_t^T) / 2. Pressure p2 does not appear in B_t or &nabla;B_t.
       </p>
