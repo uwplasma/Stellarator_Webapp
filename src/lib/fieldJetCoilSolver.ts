@@ -1041,14 +1041,15 @@ export function solveFieldJetCoils(
     if (pGrid) {
       const nP = pGrid.areaElement.length;
       plasmaBnGrid = new Float32Array(nP);
-      const prefF = MU0_OVER_4PI * finalCurrentA * (TWO_PI / (nSeg / 2));
+      // All coil points here, twice as many as in the objective, so that a fit to its points shows
+      const prefF = MU0_OVER_4PI * finalCurrentA * (TWO_PI / nSeg);
       let sumArea = 0.0, sumB = 0.0;
       const bnTmp = new Float64Array(nP);
       for (let p = 0; p < nP; p++) {
         const px = pGrid.gamma[p * 3], py = pGrid.gamma[p * 3 + 1], pz = pGrid.gamma[p * 3 + 2];
         const nx = pGrid.unitNormal[p * 3], ny = pGrid.unitNormal[p * 3 + 1], nz = pGrid.unitNormal[p * 3 + 2];
         let bx = 0.0, by = 0.0, bz = 0.0;
-        for (let i = 0; i < allPts.length; i += 6) {
+        for (let i = 0; i < allPts.length; i += 3) {
           const dx = px - allPts[i], dy = py - allPts[i + 1], dz = pz - allPts[i + 2];
           const r2 = dx * dx + dy * dy + dz * dz;
           const f = prefF / (r2 * Math.sqrt(r2));
@@ -1187,7 +1188,9 @@ export function solveFieldJetCoils(
   // they do not raise B.n/B or break a limit that the coils kept so far meet.
   let totalIterations = 0;
   let kept: FieldJetCoilResult | null = null;
-  for (let order = 2; order <= M; order++) {
+  let lastOrder = 2;
+  for (let order = 2; order <= M && (order === 2 || totalIterations < maxIter); order++) {
+    lastOrder = order;
     activeModes = 2 * order + 1;
     const run = minimizeLbfgs(valueAndGrad, x, maxIter - totalIterations);
     totalIterations += run.iterations;
@@ -1198,7 +1201,11 @@ export function solveFieldJetCoils(
   const result = kept as FieldJetCoilResult;
   result.iterations = totalIterations;
   result.runtimeMs = performance.now() - t0;
-  if (result.keptOrder < M) {
+  if (lastOrder < M) {
+    result.physicsNotes.push(
+      `The solve stopped at its limit of ${maxIter} steps at Fourier order ${lastOrder} of ${M}. The coils shown use order ${result.keptOrder}.`
+    );
+  } else if (result.keptOrder < M) {
     result.physicsNotes.push(
       `Fourier order ${M} gave no better coils within the limits. The coils shown use order ${result.keptOrder}.`
     );

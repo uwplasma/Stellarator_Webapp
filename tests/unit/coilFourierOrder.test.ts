@@ -44,6 +44,28 @@ function independentBnOverB(coils: CoilFilament[], e: NearaxDatabaseEntry): numb
   return sumBn / sumB;
 }
 
+/** The same Fourier curves with more points. */
+function withMorePoints(coils: CoilFilament[], order: number, count: number): CoilFilament[] {
+  return coils.map((coil) => {
+    const n = coil.points.length / 3;
+    const points = new Float32Array(3 * count);
+    for (let k = 0; k < 3; k++) {
+      for (let m = 0; m <= order; m++) {
+        let c = 0.0, s = 0.0;
+        for (let i = 0; i < n; i++) {
+          c += ((m ? 2 : 1) / n) * coil.points[3 * i + k] * Math.cos((2 * Math.PI * m * i) / n);
+          s += ((m ? 2 : 1) / n) * coil.points[3 * i + k] * Math.sin((2 * Math.PI * m * i) / n);
+        }
+        for (let j = 0; j < count; j++) {
+          const t = (2 * Math.PI * m * j) / count;
+          points[3 * j + k] += c * Math.cos(t) + s * Math.sin(t);
+        }
+      }
+    }
+    return { ...coil, points };
+  });
+}
+
 const solveInput = (e: NearaxDatabaseEntry, fourierOrder: number) => {
   const target = entryToFieldJetTarget(e);
   if (!target) throw new Error(`No coil target for ${e.slug}`);
@@ -102,4 +124,20 @@ describe("a higher coil Fourier order never gives worse coils", () => {
       expect(Math.max(...r.coils.map((c) => c.lengthM))).toBeLessThan(1.01 * maxCoilLength);
     }
   }, 60_000);
+
+  it("shows the same B.n/B as a finer calculation, also for strongly bent coils", () => {
+    const e = entries.find((item) => item.slug === "precise-qh")!;
+    for (const maxCurvatureTarget of [6, 12]) {
+      const r = solveFieldJetCoils({ ...solveInput(e, 6), maxCurvatureTarget });
+      const fine = independentBnOverB(withMorePoints(r.coils, 6, 512), e);
+      expect(Math.abs(r.plasmaBnOverB! / fine - 1)).toBeLessThan(0.03);
+    }
+  }, 60_000);
+
+  it("says so when the step limit ends the solve before the chosen order", () => {
+    const e = entries.find((item) => item.slug === "precise-qa")!;
+    const r = solveFieldJetCoils({ ...solveInput(e, 6), maxIterations: 20 });
+    expect(r.keptOrder).toBe(2);
+    expect(r.physicsNotes.join(" ")).toContain("stopped at its limit of 20 steps at Fourier order 2 of 6");
+  });
 });
