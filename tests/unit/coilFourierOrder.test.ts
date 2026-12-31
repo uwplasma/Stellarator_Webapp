@@ -31,7 +31,8 @@ function independentBnOverB(coils: CoilFilament[], e: NearaxDatabaseEntry): numb
         const b = (i + r.length - 3) % r.length;
         const tx = r[a] - r[b], ty = r[a + 1] - r[b + 1], tz = r[a + 2] - r[b + 2];
         const dx = x - r[i], dy = y - r[i + 1], dz = z - r[i + 2];
-        const f = (dx * dx + dy * dy + dz * dz) ** -1.5;
+        const r2 = dx * dx + dy * dy + dz * dz;
+        const f = 1.0 / (r2 * Math.sqrt(r2));
         bx += f * (ty * dz - tz * dy);
         by += f * (tz * dx - tx * dz);
         bz += f * (tx * dy - ty * dx);

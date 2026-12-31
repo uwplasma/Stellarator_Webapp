@@ -64,7 +64,7 @@ export interface FieldJetCoilInput {
   gradBWeight?: number;
   /** Longest coil allowed [m]. Default: DEFAULT_LENGTH_FACTOR times the first circle. */
   maxCoilLength?: number;
-  /** L-BFGS iteration cap for each Fourier order. */
+  /** L-BFGS iteration cap, over all Fourier orders. */
   maxIterations?: number;
   /** Points per coil (even, default 64). */
   pointsPerCoil?: number;
@@ -497,7 +497,7 @@ export function solveFieldJetCoils(
   const wCurv = Math.max(0.0, input.curvatureWeight);
   const wClear = Math.max(0.0, input.clearanceWeight);
   const wGradB = input.gradBWeight ?? 0.35;
-  const maxIter = Math.max(20, Math.min(1000, input.maxIterations ?? 600));
+  const maxIter = Math.max(20, Math.min(3000, input.maxIterations ?? 3000));
 
   // Finite I2 / finite p2 handling: modular external coils always generate a curl-free vacuum field.
   // When allowVacuumApproximation is true (default), project grad B_target to its curl-free
@@ -818,7 +818,7 @@ export function solveFieldJetCoils(
             const dx = cx - target.axisPoints[p * 3];
             const dy = cy - target.axisPoints[p * 3 + 1];
             const dz = cz - target.axisPoints[p * 3 + 2];
-            const d = Math.hypot(dx, dy, dz);
+            const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
             if (d < minAxisClearTarget && d > 1e-9) {
               const gap = minAxisClearTarget - d;
               loss += axScale * gap * gap;
@@ -966,6 +966,10 @@ export function solveFieldJetCoils(
     bTargetMag[p] = Math.hypot(target.BTarget[p * 3], target.BTarget[p * 3 + 1], target.BTarget[p * 3 + 2]);
   }
 
+  const pNTheta = target.plasmaBoundary ? CHECK_N_THETA : 0;
+  const pNPhi = target.plasmaBoundary ? 2 * nBase * CHECK_N_PHI_PER_COIL : 0;
+  const pGrid = target.plasmaBoundary && evaluateVmecSurface(target.plasmaBoundary, nfp, pNTheta, pNPhi, false);
+
   // Coils, checks and texts for the current x
   const describe = (order: number, run: MinimizeResult): FieldJetCoilResult => {
     valueAndGrad(x, g);
@@ -1033,14 +1037,9 @@ export function solveFieldJetCoils(
     let plasmaBnOverB: number | null = null;
     let minCpDist = Number.POSITIVE_INFINITY;
     let plasmaBnGrid = new Float32Array(0);
-    let pNTheta = 0;
-    let pNPhi = 0;
 
-    if (target.plasmaBoundary) {
-      pNTheta = CHECK_N_THETA;
-      pNPhi = 2 * nBase * CHECK_N_PHI_PER_COIL;
-      const pGrid = evaluateVmecSurface(target.plasmaBoundary, nfp, pNTheta, pNPhi, false);
-      const nP = pNTheta * pNPhi;
+    if (pGrid) {
+      const nP = pGrid.areaElement.length;
       plasmaBnGrid = new Float32Array(nP);
       const prefF = MU0_OVER_4PI * finalCurrentA * (TWO_PI / (nSeg / 2));
       let sumArea = 0.0, sumB = 0.0;
@@ -1190,7 +1189,7 @@ export function solveFieldJetCoils(
   let kept: FieldJetCoilResult | null = null;
   for (let order = 2; order <= M; order++) {
     activeModes = 2 * order + 1;
-    const run = minimizeLbfgs(valueAndGrad, x, maxIter);
+    const run = minimizeLbfgs(valueAndGrad, x, maxIter - totalIterations);
     totalIterations += run.iterations;
     const next = describe(order, run);
     if (!kept || isNoWorse(next, kept, wCurv > 0, wClear > 0)) kept = next;
