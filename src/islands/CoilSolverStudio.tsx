@@ -438,6 +438,8 @@ export default function CoilSolverStudio({ baseUrl, purpose }: CoilSolverStudioP
     let active = true;
     const params = new URLSearchParams(window.location.search);
     if (purpose === "surface" && params.get("method") === "winding-surface") setMethod("regcoil");
+    const vmexParam = params.get("vmex");
+    if (purpose === "surface" && vmexParam && /^[a-z0-9-]{1,64}$/.test(vmexParam)) setSourceId(VMEX + vmexParam);
     const srcParam = params.get("source");
     const handoffParam = params.get("handoff");
     const isExplicitBuilder = srcParam === "builder";
