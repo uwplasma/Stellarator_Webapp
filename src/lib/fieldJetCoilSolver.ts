@@ -1252,18 +1252,16 @@ export function solveFieldJetCoils(input: FieldJetCoilInput): FieldJetCoilResult
   }
   const hasQualityWarning = warnings.length > 0;
   if (!lbfgsConverged) {
-    const stopMsg =
+    const reasonClause =
       itersDone >= maxIter
-        ? `L-BFGS reached the ${maxIter}-iteration cap before full stationarity. Refine further in ESSOS if tighter tolerances are required.`
+        ? `at the ${maxIter}-iteration cap`
         : staleCount >= 25
-          ? `L-BFGS stalled at iteration ${itersDone} before full stationarity. Refine further in ESSOS if tighter tolerances are required.`
-          : `L-BFGS line search stopped at iteration ${itersDone} before full stationarity. Refine further in ESSOS if tighter tolerances are required.`;
-    if (hasQualityWarning) {
-      warnings.push(stopMsg);
-    } else {
-      // Quality and clearance targets hold, so keep warnings clean while surfacing optimizer nonconvergence transparently
-      physicsNotes.push(stopMsg);
-    }
+          ? `after ${itersDone} iterations`
+          : `during step-size search at iteration ${itersDone}`;
+    const guidance = hasQualityWarning
+      ? "Review the coil quality warnings and refine the coils further in ESSOS."
+      : "The coils are usable as a starting point; refine them further in ESSOS.";
+    physicsNotes.push(`The optimizer stopped early ${reasonClause}. ${guidance}`);
   }
   const converged = lbfgsConverged && warnings.length === 0;
 

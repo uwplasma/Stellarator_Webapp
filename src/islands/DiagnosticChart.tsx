@@ -48,6 +48,14 @@ type CurveSpec = { values: Float64Array; color: string; label: string; dash?: st
 
 const SLICE_COLORS = ["#c5050c", "#1d3e6a", "#1b6b3a"];
 
+/** Format SVG y-axis tick labels, snapping near-zero floating-point noise (e.g. 1.1e-15) cleanly to "0". */
+export function formatAxisTick(val: number, span: number): string {
+  const zeroTol = Math.max(1e-12, 1e-9 * Math.abs(span));
+  if (Math.abs(val) <= zeroTol) return "0";
+  if (Math.abs(val) >= 100 || Math.abs(val) < 0.01) return val.toExponential(1);
+  return val.toFixed(2);
+}
+
 function LinePlotCard({
   title,
   subtitle,
@@ -131,9 +139,7 @@ function LinePlotCard({
                 fontFamily="ui-monospace, monospace"
                 fill="#5a616d"
               >
-                {Math.abs(yVal) >= 100 || (Math.abs(yVal) > 0 && Math.abs(yVal) < 0.01)
-                  ? yVal.toExponential(1)
-                  : yVal.toFixed(2)}
+                {formatAxisTick(yVal, yMax - yMin)}
               </text>
             </g>
           );

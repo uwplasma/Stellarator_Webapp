@@ -15,19 +15,22 @@ import {
   evaluateCoilMethodEligibility,
   parseValidatedBuilderHandoff,
   reconcileConfigDetailState,
+  resolveBuilderModeSwitchMetadata,
 } from "../../src/lib/builderWorkerState";
-import { buildNearaxPythonScript } from "../../src/lib/exportFormats";
+import { buildNearaxPythonScript, builderSpecToJson } from "../../src/lib/exportFormats";
 import {
   buildEssosQuickScriptFromSpec,
   buildNearaxEssosFieldJetScript,
   buildNearaxWave2Script,
   buildVmexPythonScript,
   formatEssosCoilsJson,
+  formatVmecInputNamelist,
   sanitizeDocText,
   sanitizeExportSlug,
   type NearaxDatabaseEntry,
   type NearaxScriptSpec,
 } from "../../src/lib/wave2Exports";
+import { formatAxisTick } from "../../src/islands/DiagnosticChart";
 import { validateVmecBoundary } from "../../src/lib/vmecSurface";
 
 const CATALOG_PATH = path.resolve(process.cwd(), "public/data/nearax-db-v1/catalog.json");
@@ -937,13 +940,153 @@ describe("Wave 3 overhaul: coil eligibility, finite I2/p2 REGCOIL & filaments, g
       if (chk.expectZeroWarnings) {
         expect(res.warnings, `${chk.slug} unexpected warnings: ${res.warnings.join("; ")}`).toEqual([]);
         if (!res.converged) {
-          // Non-converged L-BFGS stop must still be surfaced transparently in physicsNotes
+          // Non-converged optimizer stop must still be surfaced transparently in plain English in physicsNotes
           expect(
-            res.physicsNotes.some((n) => n.startsWith("L-BFGS ")),
-            `${chk.slug} non-converged L-BFGS must appear in physicsNotes`
+            res.physicsNotes.some((n) => n.startsWith("The optimizer stopped early")),
+            `${chk.slug} non-converged optimizer note must appear in physicsNotes`
           ).toBe(true);
         }
       }
     }
+  });
+
+  it("resets activePresetSlug, activeCatalog, and activeName on QS <-> QI mode switch across every export and Coil Studio handoff", () => {
+    const qi2 = getEntry("qi-nfp2-smooth");
+    const qh4 = getEntry("precise-qh");
+
+    // Switching from Precise QH (nfp=4) to Smooth QI (nfp=2) without picking a QI preset
+    const qiMeta = resolveBuilderModeSwitchMetadata("qi", qi2.nfp);
+    expect(qiMeta.activePresetSlug).toBeNull();
+    expect(qiMeta.activeCatalog).toBeNull();
+    expect(qiMeta.activeName).toBe("Custom Smooth QI (nfp=2)");
+    expect(qiMeta.activeName).not.toContain("Precise QH");
+
+    const qiSpec: NearaxScriptSpec = {
+      title: qiMeta.activeName,
+      slug: qiMeta.activePresetSlug ?? `custom_qi_nfp${qi2.nfp}`,
+      mode: "qi",
+      order: "r1",
+      nfp: qi2.nfp,
+      rc: qi2.inputs.rc,
+      zs: qi2.inputs.zs,
+      evalRadius: qi2.metrics.eval_radius,
+      nphi: 99,
+      B0_vals: qi2.inputs.B0_vals ?? [1.0, 0.14],
+      d_over_curvature: qi2.inputs.d_over_curvature ?? 0.6,
+      d_svals: qi2.inputs.d_svals ?? [0.0],
+      omn_method: qi2.inputs.omn_method ?? "simple-fourier",
+      k_buffer: qi2.inputs.k_buffer ?? 4,
+      p_buffer: qi2.inputs.p_buffer ?? 5,
+      delta: qi2.inputs.delta,
+      sigma0: 0.0,
+      I2: 0.0,
+      vmecMpol: qi2.vmec_boundary.mpol,
+      vmecNtor: qi2.vmec_boundary.ntor,
+    };
+
+    const nearaxPy = buildNearaxWave2Script(qiSpec);
+    const jsonText = builderSpecToJson(qiSpec, {
+      mode: "qi",
+      order: "r1",
+      iota: qi2.metrics.iota,
+      iotaN: qi2.metrics.iotaN,
+      helicity: qi2.metrics.helicity,
+      axis_length: qi2.metrics.axis_length,
+      min_R0: qi2.metrics.min_R0,
+      max_elongation: qi2.metrics.max_elongation,
+      min_L_grad_B: qi2.metrics.min_L_grad_B,
+    });
+    const vmecText = formatVmecInputNamelist(qi2.vmec_boundary, qi2.nfp, qiMeta.activeName);
+    const essosPy = buildEssosQuickScriptFromSpec(qiSpec);
+    const handoff = parseValidatedBuilderHandoff(
+      JSON.stringify({
+        schemaVersion: BUILDER_HANDOFF_SCHEMA_VERSION,
+        handoffId: "mode_switch_tok1",
+        createdAt: 1_750_000_000_000,
+        name: qiMeta.activeName,
+        slug: qiSpec.slug,
+        nfp: qi2.nfp,
+        B0: 1.0,
+        I2: 0.0,
+        p2: 0.0,
+        boundary: qi2.vmec_boundary,
+        scriptSpec: qiSpec,
+        fieldJetTarget: null,
+      }),
+      "mode_switch_tok1",
+      1_750_000_005_000,
+      { requireHandoffId: true }
+    );
+
+    expect(handoff.ok).toBe(true);
+    if (handoff.ok) {
+      expect(handoff.data.name).toBe("Custom Smooth QI (nfp=2)");
+      expect(handoff.data.slug).toBe("custom_qi_nfp2");
+      expect(handoff.data.scriptSpec.title).toBe("Custom Smooth QI (nfp=2)");
+    }
+
+    for (const exported of [nearaxPy, jsonText, vmecText, essosPy]) {
+      expect(exported).toContain("Custom Smooth QI (nfp=2)");
+      expect(exported).not.toContain("Precise QH");
+      expect(exported).not.toContain("precise-qh");
+    }
+
+    // Switching back from QI to QS (nfp=4) without picking a QS preset
+    const qsMeta = resolveBuilderModeSwitchMetadata("qs", qh4.nfp);
+    expect(qsMeta.activePresetSlug).toBeNull();
+    expect(qsMeta.activeCatalog).toBeNull();
+    expect(qsMeta.activeName).toBe("Custom QS (nfp=4)");
+    expect(qsMeta.activeName).not.toContain("Smooth QI");
+  });
+
+  it("formats near-zero SVG axis ticks (like 1.1e-15 on the sigma plot) cleanly as 0", () => {
+    expect(formatAxisTick(1.11e-15, 4.0)).toBe("0");
+    expect(formatAxisTick(-2.22e-16, 2.0)).toBe("0");
+    expect(formatAxisTick(0, 1.0)).toBe("0");
+    expect(formatAxisTick(-1.5, 4.0)).toBe("-1.50");
+    expect(formatAxisTick(0.0025, 0.01)).toBe("2.5e-3");
+    expect(formatAxisTick(250, 500)).toBe("2.5e+2");
+  });
+
+  it("surfaces early-stop notes in physicsNotes alongside quality warnings without promising usable coils when quality/gap targets fail", () => {
+    const qh = getEntry("precise-qh");
+    const sol = solveNearAxis({
+      nfp: qh.nfp,
+      rc: qh.inputs.rc,
+      zs: qh.inputs.zs,
+      etabar: qh.inputs.etabar ?? 1.0,
+      B0: qh.inputs.B0 ?? 1.0,
+      nphi: 51,
+    });
+    const target = buildFieldJetTargetFromNearAxis(sol, {
+      name: qh.name,
+      slug: qh.slug,
+      B0: qh.inputs.B0 ?? 1.0,
+      etabar: qh.inputs.etabar ?? 1.0,
+      plasmaRadius: qh.metrics.eval_radius,
+      plasmaBoundary: qh.vmec_boundary,
+      nEval: 18,
+    });
+    // Planted non-convergence + tight curvature/gap miss
+    const res = solveFieldJetCoils({
+      target,
+      coilsPerHalfPeriod: 6,
+      coilRadius: 0.24,
+      fourierOrder: 4,
+      maxCurvatureTarget: 3.0,
+      curvatureWeight: 0.2,
+      clearanceWeight: 0.2,
+      maxIterations: 20,
+    });
+    expect(res.status).toBe("ok");
+    expect(res.converged).toBe(false);
+    expect(res.warnings.length).toBeGreaterThan(0);
+    expect(res.warnings.some((w) => w.includes("gap") || w.includes("curvature") || w.includes("error"))).toBe(true);
+    // Early-stop note must appear once in physicsNotes, NOT duplicated in warnings, and MUST NOT promise usable coils
+    expect(res.warnings.filter((w) => w.startsWith("The optimizer stopped early")).length).toBe(0);
+    const earlyStopNotes = res.physicsNotes.filter((n) => n.startsWith("The optimizer stopped early"));
+    expect(earlyStopNotes.length).toBe(1);
+    expect(earlyStopNotes[0]).not.toContain("usable as a starting point");
+    expect(earlyStopNotes[0]).toContain("Review the coil quality warnings");
   });
 });

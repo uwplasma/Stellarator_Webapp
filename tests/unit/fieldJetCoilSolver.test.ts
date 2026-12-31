@@ -350,8 +350,10 @@ describe("Near-axis plasma-coil field-jet filament optimizer", () => {
     });
     expect(capped.status).toBe("ok");
     expect(capped.converged).toBe(false);
-    expect(capped.warnings.some((w) => w.includes("iteration cap"))).toBe(true);
     expect(capped.warnings.some((w) => w.includes("curvature"))).toBe(true);
+    expect(capped.warnings.some((w) => w.includes("The optimizer stopped early"))).toBe(false);
+    expect(capped.physicsNotes.some((n) => n.includes("iteration cap"))).toBe(true);
+    expect(capped.physicsNotes.some((n) => n.includes("usable as a starting point"))).toBe(false);
 
     // Full optimization drives precise-qh |B| error well below 1%
     const qhRes = solveFieldJetCoils({
