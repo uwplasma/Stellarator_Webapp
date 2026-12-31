@@ -115,8 +115,8 @@ export default function HeroStellarator3D({ baseUrl }: HeroStellarator3DProps) {
     worker.onmessage = (
       ev: MessageEvent<{ result?: { status?: string; coils?: CoilFilament[] } }>
     ) => {
-      if (!active) return;
-      if (ev.data.result?.status === "ok" && ev.data.result.coils) {
+      if (!active || !ev.data.result) return;
+      if (ev.data.result.status === "ok" && ev.data.result.coils) {
         setCoils(ev.data.result.coils);
       }
       worker.terminate();
