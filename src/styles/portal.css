@@ -859,6 +859,27 @@ table.data-table tr.selected td {
   }
 }
 
+/* Narrow screens show messages first, then a plot, then numbers and controls. */
+@media (max-width: 640px) {
+  .msg-first {
+    order: -2;
+  }
+  .plot-first {
+    order: -1;
+  }
+  .explorer-root,
+  .scatter-card {
+    display: flex;
+    flex-direction: column;
+  }
+  .panel-split > .studio-rail,
+  .bench-table,
+  .scatter-controls,
+  .explorer-root > :first-child {
+    order: 1;
+  }
+}
+
 .canvas-box {
   position: relative;
   border: none;

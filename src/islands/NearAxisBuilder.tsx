@@ -35,6 +35,7 @@ import {
   type QiPresetSpec,
 } from "../lib/builderPresets";
 export { QS_BUILDER_PRESETS, QI_BUILDER_PRESETS };
+import { hasUsableRadius, mercierText, plainName, plasmaNotes, wellText } from "../lib/resultText";
 import BoozerContourCanvas from "./BoozerContourCanvas";
 import DiagnosticChart from "./DiagnosticChart";
 import FluxSurface3D from "./FluxSurface3D";
@@ -626,6 +627,10 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
   // Full-fidelity JSON/CSV exports use currentScriptSpec() + exportSolution directly
 
   const r2Data = solution?.r2 ?? null;
+  const noRadius = Boolean(mesh) && !hasUsableRadius(activeRadius);
+  const notes = solution
+    ? plasmaNotes(mode === "qi" ? qiI2 : qsI2, mode === "qs" && r2Data ? p2 : null)
+    : [];
 
   const handleSwitchMode = (nextMode: "qs" | "qi") => {
     if (nextMode === mode) return;
@@ -741,6 +746,7 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
                 <div className="slider-row">
                   <span>nfp</span>
                   <input
+                    aria-label="Field periods nfp"
                     type="range"
                     min={1}
                     max={6}
@@ -751,8 +757,9 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
                   <span className="mono">{nfp}</span>
                 </div>
                 <div className="slider-row">
-                  <span>rc1</span>
+                  <span>{plainName("rc1")}</span>
                   <input
+                    aria-label={plainName("rc1")}
                     type="range"
                     min={-0.75}
                     max={0.75}
@@ -761,6 +768,7 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
                     onChange={(e) => editQs(setRc1)(Number(e.target.value))}
                   />
                   <input
+                    aria-label={plainName("rc1")}
                     className="input-sm"
                     type="number"
                     step="0.005"
@@ -769,8 +777,9 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
                   />
                 </div>
                 <div className="slider-row">
-                  <span>rc2</span>
+                  <span>{plainName("rc2")}</span>
                   <input
+                    aria-label={plainName("rc2")}
                     type="range"
                     min={-0.25}
                     max={0.25}
@@ -779,6 +788,7 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
                     onChange={(e) => editQs(setRc2)(Number(e.target.value))}
                   />
                   <input
+                    aria-label={plainName("rc2")}
                     className="input-sm"
                     type="number"
                     step="0.002"
@@ -787,8 +797,9 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
                   />
                 </div>
                 <div className="slider-row">
-                  <span>rc3</span>
+                  <span>{plainName("rc3")}</span>
                   <input
+                    aria-label={plainName("rc3")}
                     type="range"
                     min={-0.08}
                     max={0.08}
@@ -797,6 +808,7 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
                     onChange={(e) => editQs(setRc3)(Number(e.target.value))}
                   />
                   <input
+                    aria-label={plainName("rc3")}
                     className="input-sm"
                     type="number"
                     step="0.001"
@@ -805,8 +817,9 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
                   />
                 </div>
                 <div className="slider-row">
-                  <span>zs1</span>
+                  <span>{plainName("zs1")}</span>
                   <input
+                    aria-label={plainName("zs1")}
                     type="range"
                     min={-0.75}
                     max={0.75}
@@ -815,6 +828,7 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
                     onChange={(e) => editQs(setZs1)(Number(e.target.value))}
                   />
                   <input
+                    aria-label={plainName("zs1")}
                     className="input-sm"
                     type="number"
                     step="0.005"
@@ -823,8 +837,9 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
                   />
                 </div>
                 <div className="slider-row">
-                  <span>zs2</span>
+                  <span>{plainName("zs2")}</span>
                   <input
+                    aria-label={plainName("zs2")}
                     type="range"
                     min={-0.25}
                     max={0.25}
@@ -833,6 +848,7 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
                     onChange={(e) => editQs(setZs2)(Number(e.target.value))}
                   />
                   <input
+                    aria-label={plainName("zs2")}
                     className="input-sm"
                     type="number"
                     step="0.002"
@@ -841,8 +857,9 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
                   />
                 </div>
                 <div className="slider-row">
-                  <span>zs3</span>
+                  <span>{plainName("zs3")}</span>
                   <input
+                    aria-label={plainName("zs3")}
                     type="range"
                     min={-0.08}
                     max={0.08}
@@ -851,6 +868,7 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
                     onChange={(e) => editQs(setZs3)(Number(e.target.value))}
                   />
                   <input
+                    aria-label={plainName("zs3")}
                     className="input-sm"
                     type="number"
                     step="0.001"
@@ -861,6 +879,7 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
                 <div className="slider-row">
                   <span>etabar</span>
                   <input
+                    aria-label="etabar"
                     type="range"
                     min={-2.5}
                     max={2.5}
@@ -869,6 +888,7 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
                     onChange={(e) => editQs(setEtabar)(Number(e.target.value))}
                   />
                   <input
+                    aria-label="etabar"
                     className="input-sm"
                     type="number"
                     step="0.02"
@@ -881,6 +901,7 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
                     <div className="slider-row">
                       <span>B2c</span>
                       <input
+                        aria-label="B2c"
                         type="range"
                         min={-3.0}
                         max={3.0}
@@ -889,6 +910,7 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
                         onChange={(e) => editQs(setB2c)(Number(e.target.value))}
                       />
                       <input
+                        aria-label="B2c"
                         className="input-sm"
                         type="number"
                         step="0.02"
@@ -899,6 +921,7 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
                     <div className="slider-row">
                       <span>p2 (kPa/m2)</span>
                       <input
+                        aria-label="Pressure p2 in kPa per m^2"
                         type="range"
                         min={-2000}
                         max={0}
@@ -913,6 +936,7 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
                 <div className="slider-row">
                   <span>radius r</span>
                   <input
+                    aria-label="Minor radius r in m"
                     type="range"
                     min={0.01}
                     max={0.14}
@@ -920,7 +944,7 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
                     value={minorRadius}
                     onChange={(e) => setMinorRadius(Number(e.target.value))}
                   />
-                  <span className="mono">{activeRadius.toFixed(3)} m</span>
+                  <span className="mono">{noRadius ? "none" : `${activeRadius.toFixed(3)} m`}</span>
                 </div>
               </div>
             ) : (
@@ -928,6 +952,7 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
                 <div className="slider-row">
                   <span>nfp</span>
                   <input
+                    aria-label="Field periods nfp"
                     type="range"
                     min={1}
                     max={5}
@@ -943,8 +968,9 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
                   <span className="mono">{qiNfp}</span>
                 </div>
                 <div className="slider-row">
-                  <span>zs2</span>
+                  <span>{plainName("zs2")}</span>
                   <input
+                    aria-label={plainName("zs2")}
                     type="range"
                     min={-0.38}
                     max={0.38}
@@ -953,6 +979,7 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
                     onChange={(e) => editQi(setQiZs2)(Number(e.target.value))}
                   />
                   <input
+                    aria-label={plainName("zs2")}
                     className="input-sm"
                     type="number"
                     step="0.005"
@@ -961,8 +988,9 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
                   />
                 </div>
                 <div className="slider-row">
-                  <span>zs4</span>
+                  <span>{plainName("zs4")}</span>
                   <input
+                    aria-label={plainName("zs4")}
                     type="range"
                     min={-0.1}
                     max={0.1}
@@ -971,6 +999,7 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
                     onChange={(e) => editQi(setQiZs4)(Number(e.target.value))}
                   />
                   <input
+                    aria-label={plainName("zs4")}
                     className="input-sm"
                     type="number"
                     step="0.002"
@@ -979,8 +1008,9 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
                   />
                 </div>
                 <div className="slider-row">
-                  <span>rc4</span>
+                  <span>{plainName("rc4")}</span>
                   <input
+                    aria-label={plainName("rc4")}
                     type="range"
                     min={-0.1}
                     max={0.1}
@@ -989,6 +1019,7 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
                     onChange={(e) => editQi(setQiRc4)(Number(e.target.value))}
                   />
                   <input
+                    aria-label={plainName("rc4")}
                     className="input-sm"
                     type="number"
                     step="0.002"
@@ -999,6 +1030,7 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
                 <div className="slider-row">
                   <span>B0_1 (mod)</span>
                   <input
+                    aria-label="Field modulation B0_1 in T"
                     type="range"
                     min={0.03}
                     max={0.3}
@@ -1011,6 +1043,7 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
                 <div className="slider-row">
                   <span>d / kappa</span>
                   <input
+                    aria-label="d / kappa"
                     type="range"
                     min={0.0}
                     max={1.4}
@@ -1023,6 +1056,7 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
                 <div className="slider-row">
                   <span>QI label</span>
                   <select
+                    aria-label="QI label"
                     className="select-sm"
                     value={qiOmnMethod}
                     onChange={(e) => setQiOmnMethod(e.target.value as QiOmnMethod)}
@@ -1038,6 +1072,7 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
                 <div className="slider-row">
                   <span>k_buffer</span>
                   <input
+                    aria-label="k_buffer"
                     type="range"
                     min={2}
                     max={7}
@@ -1054,6 +1089,7 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
                 <div className="slider-row">
                   <span>radius r</span>
                   <input
+                    aria-label="Minor radius r in m"
                     type="range"
                     min={0.01}
                     max={0.08}
@@ -1061,7 +1097,7 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
                     value={qiRadius}
                     onChange={(e) => setQiRadius(Number(e.target.value))}
                   />
-                  <span className="mono">{activeRadius.toFixed(3)} m</span>
+                  <span className="mono">{noRadius ? "none" : `${activeRadius.toFixed(3)} m`}</span>
                 </div>
                 {solution?.effectiveRc && (
                   <p style={{ margin: "0.4rem 0 0", fontSize: "0.75rem", color: "var(--ink-muted)" }}>
@@ -1188,44 +1224,52 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
             )}
           </div>
 
-          <div className="card">
-            <strong style={{ fontSize: "0.86rem", display: "block", marginBottom: "0.45rem" }}>
-              Boozer |B| Contours
-            </strong>
-            <BoozerContourCanvas
-              heatmap={boozer}
-              nfp={activeNfp}
-              iota={solution?.iota}
-              height={195}
-              caption={
-                mode === "qi"
-                  ? "Poloidally closed contours of smooth quasi-isodynamic |B|."
-                  : solution?.helicity === 0
-                    ? "Horizontal bands show quasiaxisymmetry along toroidal angle varphi."
-                    : `Diagonal bands follow helical symmetry (N = ${solution?.helicity ?? 0}).`
-              }
-            />
-          </div>
+          {!noRadius && (
+            <div className="card">
+              <strong style={{ fontSize: "0.86rem", display: "block", marginBottom: "0.45rem" }}>
+                Boozer |B| Contours
+              </strong>
+              <BoozerContourCanvas
+                heatmap={boozer}
+                nfp={activeNfp}
+                iota={solution?.iota}
+                height={195}
+                caption={
+                  mode === "qi"
+                    ? "Poloidally closed contours of smooth quasi-isodynamic |B|."
+                    : solution?.helicity === 0
+                      ? "Horizontal bands show quasiaxisymmetry along toroidal angle varphi."
+                      : `Diagonal bands follow helical symmetry (N = ${solution?.helicity ?? 0}).`
+                }
+              />
+            </div>
+          )}
         </aside>
 
         <div style={{ display: "flex", flexDirection: "column", gap: "1rem", minWidth: 0 }}>
           {infeasibleReason && (
-            <div className="alert-banner">
+            <div className="alert-banner msg-first">
               Infeasible geometry: {infeasibleReason}. Results cleared and exports disabled until inputs are valid.
             </div>
           )}
-          {!infeasibleReason && vmecBoundaryError && (
-            <div className="alert-banner">
+          {!infeasibleReason && !noRadius && vmecBoundaryError && (
+            <div className="alert-banner msg-first">
               VMEC / VMEX / coil export blocked: {vmecBoundaryError}
             </div>
           )}
           {!infeasibleReason && validityWarnings.length > 0 && (
             <div
-              className="alert-banner"
+              className="alert-banner msg-first"
               style={{ borderLeftColor: "var(--warn)", background: "#fdf7ee", color: "#6b3b09" }}
             >
               <strong>Expansion validity warning:</strong> {validityWarnings.join(" ")}
             </div>
+          )}
+
+          {notes.length > 0 && (
+            <p className="msg-first" style={{ margin: 0, fontSize: "0.86rem" }}>
+              {notes.join(" ")}
+            </p>
           )}
 
           {solution && (
@@ -1245,7 +1289,7 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
                   <div className="stat-value">{solution.max_elongation.toFixed(3)}</div>
                 </div>
                 <div className="stat-card">
-                  <div className="stat-label">min L_grad_B</div>
+                  <div className="stat-label">{plainName("min_L_grad_B")}</div>
                   <div className="stat-value">{solution.min_L_grad_B.toFixed(4)} m</div>
                 </div>
                 <div className="stat-card">
@@ -1259,30 +1303,40 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
               {r2Data && mode === "qs" && (
                 <div className="grid-4" style={{ borderTop: "none" }}>
                   <div className="stat-card">
-                    <div className="stat-label">r_sing (r / r_sing)</div>
+                    <div className="stat-label">Singularity radius (r / r_sing)</div>
                     <div className="stat-value">
-                      {r2Data.r_singularity.toFixed(4)} m
-                      <span style={{ fontSize: "0.78rem", color: "var(--ink-muted)", marginLeft: "0.3rem" }}>
-                        ({(activeRadius / Math.max(r2Data.r_singularity, 1e-6)).toFixed(2)})
-                      </span>
+                      {noRadius ? (
+                        "not defined"
+                      ) : (
+                        <>
+                          {r2Data.r_singularity.toFixed(4)} m
+                          <span style={{ fontSize: "0.78rem", color: "var(--ink-muted)", marginLeft: "0.3rem" }}>
+                            ({(activeRadius / Math.max(r2Data.r_singularity, 1e-6)).toFixed(2)})
+                          </span>
+                        </>
+                      )}
                     </div>
                   </div>
                   <div className="stat-card">
-                    <div className="stat-label">B20 Variation (T/m^2)</div>
-                    <div className="stat-value">{r2Data.B20_variation.toFixed(4)} T/m²</div>
+                    <div className="stat-label">{plainName("B20_variation")}</div>
+                    <div className="stat-value">
+                      {noRadius ? "not defined" : `${r2Data.B20_variation.toFixed(4)} T/m²`}
+                    </div>
                   </div>
                   <div className="stat-card">
-                    <div className="stat-label">Magnetic Well d2V/dpsi2</div>
+                    <div className="stat-label">Magnetic well or hill (d2V/dpsi2)</div>
                     <div
                       className="stat-value"
-                      style={{ color: r2Data.d2_volume_d_psi2 < 0 ? "var(--ok)" : "var(--ink)" }}
+                      style={{ color: !noRadius && r2Data.d2_volume_d_psi2 < 0 ? "var(--ok)" : "var(--ink)" }}
                     >
-                      {r2Data.d2_volume_d_psi2.toExponential(2)}
+                      {noRadius ? "not defined" : wellText(r2Data.d2_volume_d_psi2)}
                     </div>
                   </div>
                   <div className="stat-card">
                     <div className="stat-label">DMerc * r^2</div>
-                    <div className="stat-value">{r2Data.DMerc_times_r2.toExponential(2)}</div>
+                    <div className="stat-value">
+                      {noRadius ? "not defined" : mercierText(p2, r2Data.DMerc_times_r2)}
+                    </div>
                   </div>
                 </div>
               )}
@@ -1290,9 +1344,10 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
           )}
 
           <div
+            className="plot-first"
             style={{ opacity: isComputing && mesh ? 0.6 : 1, transition: "opacity 120ms ease" }}
           >
-            {infeasibleReason ? (
+            {infeasibleReason || noRadius ? (
               <div
                 style={{
                   height: 500,
@@ -1306,7 +1361,9 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
                   background: "var(--paper-soft)",
                 }}
               >
-                3D flux surface cleared because the current inputs do not form a valid near-axis configuration.
+                {noRadius
+                  ? "No flux surface to show. These inputs leave no usable radius."
+                  : "3D flux surface cleared because the current inputs do not form a valid near-axis configuration."}
               </div>
             ) : (
               <FluxSurface3D
@@ -1317,7 +1374,7 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
             )}
           </div>
 
-          {solution && mesh && (
+          {solution && mesh && !noRadius && (
             <div style={{ opacity: isComputing ? 0.6 : 1, transition: "opacity 120ms ease" }}>
               <DiagnosticChart
                 series={solution}

@@ -2,15 +2,15 @@
   "schema_version": 1,
   "pack_id": "curated-v1",
   "license": "CC-BY-4.0",
-  "license_policy": "Curated data licensed under CC-BY-4.0 for public reuse with attribution. Starter configurations below are drawn directly from XGStels.db with full-precision near-axis inputs and stored 2nd-order diagnostics.",
+  "license_policy": "Curated data licensed under CC-BY-4.0 for public reuse with attribution. Starter configurations below are drawn directly from the near-axis survey with full-precision near-axis inputs and stored 2nd-order diagnostics.",
   "benchmarks": [
     {
       "slug": "xgstels-149171",
       "xgstels_id": 149171,
-      "name": "2-Period QH (XGStels #149171)",
+      "name": "2-Period QH (survey #149171)",
       "family": "Quasihelically Symmetric (N = -2)",
-      "method_badge": "XGStels.db (2nd Order)",
-      "provenance": "XGStels.db configuration #149171 (nfp = 2)",
+      "method_badge": "Near-axis survey (2nd order)",
+      "provenance": "Survey configuration #149171 (nfp = 2)",
       "nfp": 2,
       "rc": [
         1.0,
@@ -45,10 +45,10 @@
     {
       "slug": "xgstels-102598",
       "xgstels_id": 102598,
-      "name": "3-Period QH (XGStels #102598)",
+      "name": "3-Period QH (survey #102598)",
       "family": "Quasihelically Symmetric (N = 3)",
-      "method_badge": "XGStels.db (2nd Order)",
-      "provenance": "XGStels.db configuration #102598 (nfp = 3)",
+      "method_badge": "Near-axis survey (2nd order)",
+      "provenance": "Survey configuration #102598 (nfp = 3)",
       "nfp": 3,
       "rc": [
         1.0,
@@ -83,10 +83,10 @@
     {
       "slug": "xgstels-61083",
       "xgstels_id": 61083,
-      "name": "4-Period QH (XGStels #61083)",
+      "name": "4-Period QH (survey #61083)",
       "family": "Quasihelically Symmetric (N = -4)",
-      "method_badge": "XGStels.db (2nd Order)",
-      "provenance": "XGStels.db configuration #61083 (nfp = 4)",
+      "method_badge": "Near-axis survey (2nd order)",
+      "provenance": "Survey configuration #61083 (nfp = 4)",
       "nfp": 4,
       "rc": [
         1.0,
@@ -121,10 +121,10 @@
     {
       "slug": "xgstels-112264",
       "xgstels_id": 112264,
-      "name": "5-Period QH (XGStels #112264)",
+      "name": "5-Period QH (survey #112264)",
       "family": "Quasihelically Symmetric (N = 5)",
-      "method_badge": "XGStels.db (2nd Order)",
-      "provenance": "XGStels.db configuration #112264 (nfp = 5)",
+      "method_badge": "Near-axis survey (2nd order)",
+      "provenance": "Survey configuration #112264 (nfp = 5)",
       "nfp": 5,
       "rc": [
         1.0,

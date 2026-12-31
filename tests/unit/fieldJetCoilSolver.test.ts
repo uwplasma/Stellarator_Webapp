@@ -229,7 +229,7 @@ describe("Near-axis plasma-coil field-jet filament optimizer", () => {
     expect(betaGraceful.excludedPlasmaPressure).toBe(true);
     expect(betaGraceful.physicsNotes.length).toBeGreaterThanOrEqual(2);
     expect(betaGraceful.physicsNotes[0]).toContain("plasma current");
-    expect(betaGraceful.physicsNotes[1]).toContain("finite-pressure");
+    expect(betaGraceful.physicsNotes[1]).toContain("This design has pressure");
     expect(Number.isFinite(betaGraceful.finalBRelError)).toBe(true);
 
     const betaStrict = solveFieldJetCoils({
@@ -281,7 +281,7 @@ describe("Near-axis plasma-coil field-jet filament optimizer", () => {
     expect(p2Graceful.excludedPlasmaCurrent).toBe(false);
     expect(p2Graceful.excludedPlasmaPressure).toBe(true);
     expect(p2Graceful.physicsNotes.length).toBeGreaterThanOrEqual(1);
-    expect(p2Graceful.physicsNotes[0]).toContain("finite-pressure");
+    expect(p2Graceful.physicsNotes[0]).toContain("This design has pressure");
 
     const p2Strict = solveFieldJetCoils({
       target: p2Target,

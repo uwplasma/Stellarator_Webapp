@@ -26,7 +26,52 @@ const appSchema = {
     <h1 class="page-title">Modular Coil Studio</h1>
     <p class="page-lead">
       Optimize smooth modular filament coils directly around the magnetic axis or cut winding-surface coils with REGCOIL, inspect Biot-Savart accuracy and curvature live, and export ready-to-run ESSOS JSON, Python scripts, and MAKEGRID files.
+      <a href="#computed">What is computed</a>.
     </p>
   </header>
   <CoilSolverStudio client:load baseUrl={baseUrl} />
+
+  <section id="computed" class="prose" style="margin-top: 2rem; max-width: 72ch;">
+    <h2>What is computed</h2>
+    <p>
+      <strong>Near-axis filament coils</strong> are fitted to the magnetic field and its first derivatives on the
+      magnetic axis, taken from the first-order near-axis expansion. The plasma surface is not
+      part of the fit.
+    </p>
+    <p>
+      <strong>Winding-surface coils</strong> follow the REGCOIL method. A current on a surface around the plasma is
+      chosen to make the normal field on the plasma surface small. That surface also comes from the near-axis
+      expansion.
+    </p>
+    <p>
+      <strong>Left out:</strong> the magnetic field made by currents in the plasma. With no pressure and no current
+      there are none. Otherwise the coils miss the design by that field, more so at higher pressure or current.
+      Check with a free-boundary equilibrium calculation.
+    </p>
+    <details>
+      <summary>Equations and models</summary>
+      <p>
+        Both methods use the Biot-Savart law, B(r) = (mu0 I / 4 pi) &int; dl &times; (r &minus; r') / |r &minus; r'|^3,
+        and repeat the coils by field periods and stellarator symmetry.
+      </p>
+      <p>
+        <strong>Filament coils.</strong> Each coil is a closed Fourier curve with harmonics up to Fourier M. All carry the
+        same current. An L-BFGS optimizer minimizes
+        |B &minus; B_t|^2 / |B_t|^2 + 0.35 |&nabla;B &minus; &nabla;B_t|^2 / |&nabla;B_t|^2,
+        summed over points on the axis, plus penalties on curvature above kappa_max, on length, and on coils that
+        come close to each other or to the axis. B_t = B0 t, where t is the unit tangent of the axis. A plasma
+        current I2 changes the near-axis shaping, and its curl is removed from the target: &nabla;B_t is replaced by
+        (&nabla;B_t + &nabla;B_t^T) / 2. Pressure p2 does not appear in B_t or &nabla;B_t.
+      </p>
+      <p>
+        <strong>Winding-surface coils.</strong> The surface current is K = n &times; &nabla;Phi, with
+        Phi = G phi / (2 pi) plus a Fourier series. The net current is fixed by the field on the axis,
+        mu0 G = &int; B0 dl. The series minimizes &int; (B&middot;n)^2 dA over the plasma surface plus
+        lambda &int; |K|^2 dA over the winding surface, which is the plasma surface moved outward by the chosen
+        distance. Coils are contour lines of Phi. At second order the plasma surface depends on pressure, so
+        pressure changes its shape here, but not the field of the plasma currents, which stays left out.
+      </p>
+      <p><a href={`${base}science/`}>Physics background</a></p>
+    </details>
+  </section>
 </BaseLayout>

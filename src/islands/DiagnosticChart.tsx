@@ -61,14 +61,14 @@ function LinePlotCard({
   subtitle,
   phi,
   curves,
-  yUnit = "",
+  yLabel,
   refLine = null,
 }: {
   title: string;
   subtitle?: string;
   phi: Float64Array;
   curves: CurveSpec[];
-  yUnit?: string;
+  yLabel: string;
   refLine?: { value: number; label: string } | null;
 }) {
   const n = phi.length;
@@ -102,7 +102,7 @@ function LinePlotCard({
 
   const W = 420;
   const H = 198;
-  const pL = 52;
+  const pL = 64;
   const pR = 12;
   const pT = 12;
   const pB = 28;
@@ -197,7 +197,16 @@ function LinePlotCard({
           fontFamily="ui-monospace, monospace"
           fill="#5a616d"
         >
-          Toroidal angle phi [0, 2pi/nfp]{yUnit ? ` (${yUnit})` : ""}
+          Toroidal angle phi [0, 2pi/nfp]
+        </text>
+        <text
+          transform={`translate(10 ${pT + ph * 0.5}) rotate(-90)`}
+          textAnchor="middle"
+          fontSize="9"
+          fontFamily="ui-monospace, monospace"
+          fill="#5a616d"
+        >
+          {yLabel}
         </text>
       </svg>
 
@@ -448,7 +457,7 @@ export default function DiagnosticChart({
             title="Magnetic Field Strength |B|(phi)"
             subtitle="Axis & surface cuts"
             phi={series.phi}
-            yUnit="T"
+            yLabel="|B| (T)"
             curves={[
               { values: series.B0Profile, color: "#17191c", label: "Axis B0(phi)" },
               { values: series.bSurfOut, color: "#c5050c", label: "Outboard (theta=0)", dash: "4 2" },
@@ -462,7 +471,7 @@ export default function DiagnosticChart({
             title="Magnetic Field Strength |B|(phi)"
             subtitle="Axis & surface cuts"
             phi={series.phi}
-            yUnit="T"
+            yLabel="|B| (T)"
             curves={[
               { values: series.B0Profile, color: "#17191c", label: "Axis B0(phi)" },
               { values: series.bSurfOut, color: "#c5050c", label: "Outboard (theta=0)", dash: "4 2" },
@@ -473,6 +482,7 @@ export default function DiagnosticChart({
 
         <LinePlotCard
           title="Flux-Surface Elongation"
+          yLabel="Elongation"
           subtitle="Cross-section shaping"
           phi={series.phi}
           curves={[{ values: series.elongation, color: "#c5050c", label: "Elongation" }]}
@@ -482,7 +492,7 @@ export default function DiagnosticChart({
           title="Axis Curvature & Torsion"
           subtitle="Magnetic axis geometry"
           phi={series.phi}
-          yUnit="1/m"
+          yLabel="kappa, tau (1/m)"
           curves={[
             { values: series.curvature, color: "#c5050c", label: "Curvature kappa" },
             { values: series.torsion, color: "#1d3e6a", label: "Torsion tau", dash: "4 3" },
@@ -490,15 +500,16 @@ export default function DiagnosticChart({
         />
 
         <LinePlotCard
-          title="Field-Gradient Scale L_grad_B"
+          title="Field-Gradient Length"
           subtitle="Coil complexity indicator"
           phi={series.phi}
-          yUnit="m"
-          curves={[{ values: series.L_grad_B, color: "#1b6b3a", label: "L_grad_B (m)" }]}
+          yLabel="L_grad_B (m)"
+          curves={[{ values: series.L_grad_B, color: "#1b6b3a", label: "Field-gradient length" }]}
         />
 
         <LinePlotCard
           title="Shaping Twist sigma(phi)"
+          yLabel="sigma"
           subtitle="Flux-surface rotation"
           phi={series.phi}
           curves={[{ values: series.sigma, color: "#1d3e6a", label: "sigma(phi)" }]}
@@ -510,7 +521,7 @@ export default function DiagnosticChart({
               title="2nd-Order Field Uniformity B20(phi)"
               subtitle={`variation ${series.r2.B20_variation.toFixed(4)} T/m^2`}
               phi={series.phi}
-              yUnit="T/m^2"
+              yLabel="B20 (T/m^2)"
               curves={[{ values: series.r2.B20, color: "#c5050c", label: "B20(phi)" }]}
               refLine={{
                 value: series.r2.B20_mean,
@@ -521,7 +532,7 @@ export default function DiagnosticChart({
               title="Singularity Radius r_sing(phi)"
               subtitle={`min ${series.r2.r_singularity.toFixed(4)} m`}
               phi={series.phi}
-              yUnit="m"
+              yLabel="r_sing (m)"
               curves={[
                 { values: series.r2.r_singularity_vs_varphi, color: "#1d3e6a", label: "r_sing(phi)" },
               ]}

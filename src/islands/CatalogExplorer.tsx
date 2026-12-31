@@ -1,3 +1,4 @@
+import { plainName } from "../lib/resultText";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   fetchCatalogMeta,
@@ -45,11 +46,11 @@ interface StarterExample {
 const AXIS_OPTIONS = [
   { key: "beta", label: "beta", defaultMax: true },
   { key: "iota", label: "iota", defaultMax: true },
-  { key: "r_singularity", label: "r_singularity (m)", defaultMax: true },
-  { key: "max_elongation", label: "max_elongation", defaultMax: false },
-  { key: "B20_variation", label: "B20_variation", defaultMax: false },
-  { key: "DMerc_times_r2", label: "DMerc_times_r2", defaultMax: true },
-  { key: "min_L_grad_B", label: "min_L_grad_B (m)", defaultMax: true },
+  { key: "r_singularity", label: plainName("r_singularity"), defaultMax: true },
+  { key: "max_elongation", label: plainName("max_elongation"), defaultMax: false },
+  { key: "B20_variation", label: plainName("B20_variation"), defaultMax: false },
+  { key: "DMerc_times_r2", label: plainName("DMerc_times_r2"), defaultMax: true },
+  { key: "min_L_grad_B", label: plainName("min_L_grad_B"), defaultMax: true },
 ];
 
 const DEFAULT_PARETO_MAX: Record<string, boolean> = Object.fromEntries(
@@ -94,7 +95,6 @@ export default function CatalogExplorer({ baseUrl }: CatalogExplorerProps) {
   const [nfpCounts, setNfpCounts] = useState<Record<number, number>>({ 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0 });
   const [pageRows, setPageRows] = useState<CatalogRow[]>([]);
   const [scatterData, setScatterData] = useState<ScatterBuffers | null>(null);
-  const [filterMs, setFilterMs] = useState<number>(0);
 
   // Selected row, quick 3D inspect, and compare tray
   const [selectedId, setSelectedId] = useState<number | null>(null);
@@ -107,6 +107,12 @@ export default function CatalogExplorer({ baseUrl }: CatalogExplorerProps) {
   const physicsWorkerRef = useRef<Worker | null>(null);
   const reqIdRef = useRef(0);
   const physReqRef = useRef(0);
+  const viewerRef = useRef<HTMLElement | null>(null);
+  const [viewerRequest, setViewerRequest] = useState(0);
+
+  useEffect(() => {
+    if (viewerRequest) viewerRef.current?.scrollIntoView({ block: "start" });
+  }, [viewerRequest]);
 
   useEffect(() => {
     let cancelled = false;
@@ -125,7 +131,6 @@ export default function CatalogExplorer({ baseUrl }: CatalogExplorerProps) {
         setTotalMatched(msg.totalMatched);
         setNfpCounts(msg.nfpCounts);
         setPageRows(msg.pageRows);
-        setFilterMs(msg.elapsedMs);
         setScatterData({
           x: msg.scatterX,
           y: msg.scatterY,
@@ -369,16 +374,16 @@ export default function CatalogExplorer({ baseUrl }: CatalogExplorerProps) {
 
   const totalPages = Math.max(1, Math.ceil(totalMatched / pageSize));
   const xLabel = useMemo(
-    () => (xAxis === "iota" && iotaMode === "abs" ? "|iota|" : xAxis),
+    () => (xAxis === "iota" && iotaMode === "abs" ? "|iota|" : plainName(xAxis)),
     [xAxis, iotaMode]
   );
   const yLabel = useMemo(
-    () => (yAxis === "iota" && iotaMode === "abs" ? "|iota|" : yAxis),
+    () => (yAxis === "iota" && iotaMode === "abs" ? "|iota|" : plainName(yAxis)),
     [yAxis, iotaMode]
   );
 
   return (
-    <div>
+    <div className="explorer-root">
       <MagneticTwistCompare />
 
       <div className="tabs-bar">
@@ -406,12 +411,12 @@ export default function CatalogExplorer({ baseUrl }: CatalogExplorerProps) {
           {loadPhase === "loading" && <span className="badge">Loading preview...</span>}
           {loadPhase === "preview" && (
             <span className="badge badge-warn">
-              Preview sample (6,164 of 245,028) loading full catalog...
+              Showing 6,164 of 245,028 while the rest loads...
             </span>
           )}
           {loadPhase === "full" && (
             <span className="badge badge-ok">
-              Full catalog loaded: 245,028 configurations ({filterMs.toFixed(1)} ms)
+              All 245,028 configurations loaded
             </span>
           )}
           {loadPhase === "error" && <span className="badge badge-bad">Error: {errorMsg}</span>}
@@ -539,11 +544,11 @@ export default function CatalogExplorer({ baseUrl }: CatalogExplorerProps) {
             {[
               { key: "iota", label: iotaMode === "abs" ? "|iota|" : "signed iota" },
               { key: "beta", label: "beta (stored 2nd order)" },
-              { key: "r_singularity", label: "r_singularity (m)" },
-              { key: "max_elongation", label: "max_elongation" },
-              { key: "B20_variation", label: "B20_variation (T/m^2)" },
-              { key: "DMerc_times_r2", label: "DMerc * r^2" },
-              { key: "min_L_grad_B", label: "min_L_grad_B (m)" },
+              { key: "r_singularity", label: plainName("r_singularity") },
+              { key: "max_elongation", label: plainName("max_elongation") },
+              { key: "B20_variation", label: plainName("B20_variation") },
+              { key: "DMerc_times_r2", label: plainName("DMerc_times_r2") },
+              { key: "min_L_grad_B", label: plainName("min_L_grad_B") },
             ].map((item) => (
               <div key={item.key} style={{ marginBottom: "0.55rem" }}>
                 <div style={{ fontSize: "0.78rem", fontWeight: 600, marginBottom: "0.2rem" }}>{item.label}</div>
@@ -578,21 +583,21 @@ export default function CatalogExplorer({ baseUrl }: CatalogExplorerProps) {
                 onClick={() => setShowShapeFilters((v) => !v)}
                 style={{ width: "100%" }}
               >
-                {showShapeFilters ? "Hide Axis Shape Filters" : "Axis Shape Filters (rc, zs, etabar, B2c)"}
+                {showShapeFilters ? "Hide Axis Shape Filters" : "Filter by axis shape, etabar and B2c"}
               </button>
               {showShapeFilters && (
                 <div style={{ marginTop: "0.65rem" }}>
                   {SHAPE_FILTERS.map((col) => (
                     <div key={col} style={{ marginBottom: "0.5rem" }}>
                       <div style={{ fontSize: "0.78rem", fontWeight: 600, marginBottom: "0.2rem" }}>
-                        {col} {!loadedShapeCols[col] && <span style={{ color: "var(--ink-muted)" }}>(loading...)</span>}
+                        {plainName(col)} {!loadedShapeCols[col] && <span style={{ color: "var(--ink-muted)" }}>(loading...)</span>}
                       </div>
                       <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: "0.35rem" }}>
                         <input
                           className="input-sm"
                           type="number"
                           step="any"
-                          aria-label={`${col} minimum`}
+                          aria-label={`${plainName(col)} minimum`}
                           placeholder="min"
                           value={ranges[col]?.min ?? ""}
                           onChange={(e) => setRangeBound(col, "min", e.target.value)}
@@ -601,7 +606,7 @@ export default function CatalogExplorer({ baseUrl }: CatalogExplorerProps) {
                           className="input-sm"
                           type="number"
                           step="any"
-                          aria-label={`${col} maximum`}
+                          aria-label={`${plainName(col)} maximum`}
                           placeholder="max"
                           value={ranges[col]?.max ?? ""}
                           onChange={(e) => setRangeBound(col, "max", e.target.value)}
@@ -617,8 +622,8 @@ export default function CatalogExplorer({ baseUrl }: CatalogExplorerProps) {
           {/* Main Right Column */}
           <div style={{ display: "flex", flexDirection: "column", gap: "1rem", minWidth: 0 }}>
             {/* Scatter & Pareto Card */}
-            <section className="card">
-              <div style={{ display: "flex", flexWrap: "wrap", gap: "0.55rem", alignItems: "center", marginBottom: "0.65rem" }}>
+            <section className="card scatter-card">
+              <div className="scatter-controls" style={{ display: "flex", flexWrap: "wrap", gap: "0.55rem", alignItems: "center", marginBottom: "0.65rem" }}>
                 <label style={{ fontSize: "0.82rem", display: "inline-flex", alignItems: "center", gap: "0.35rem" }}>
                   X:
                   <select className="select-sm" value={xAxis} onChange={(e) => handleXAxisChange(e.target.value)}>
@@ -681,6 +686,7 @@ export default function CatalogExplorer({ baseUrl }: CatalogExplorerProps) {
 
               {showPareto && !facetByNfp && (
                 <div
+                  className="scatter-controls"
                   style={{
                     display: "flex",
                     flexWrap: "wrap",
@@ -740,7 +746,7 @@ export default function CatalogExplorer({ baseUrl }: CatalogExplorerProps) {
               >
                 <span>
                   <strong className="mono">{totalMatched.toLocaleString()}</strong> matching configurations
-                  {loadPhase === "preview" ? " (stratified preview)" : " across full catalog"}
+                  {loadPhase === "preview" ? " in the sample" : " in the full set"}
                 </span>
                 <span>
                   {facetByNfp
@@ -752,7 +758,7 @@ export default function CatalogExplorer({ baseUrl }: CatalogExplorerProps) {
 
             {/* Quick 3D Inspect Drawer */}
             {selectedId !== null && (
-              <section className="card">
+              <section className="card" ref={viewerRef}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.5rem", marginBottom: "0.65rem" }}>
                   <div>
                     <strong>Quick Inspect: Configuration #{selectedId}</strong>
@@ -849,8 +855,8 @@ export default function CatalogExplorer({ baseUrl }: CatalogExplorerProps) {
                         <th>iota</th>
                         <th>beta</th>
                         <th>r_sing (m)</th>
-                        <th>max_elong</th>
-                        <th>B20_var</th>
+                        <th>Max elong.</th>
+                        <th>B20 variation</th>
                         <th></th>
                       </tr>
                     </thead>
@@ -952,10 +958,10 @@ export default function CatalogExplorer({ baseUrl }: CatalogExplorerProps) {
                       <th>iota (signed)</th>
                       <th>beta</th>
                       <th>r_sing (m)</th>
-                      <th>max_elong</th>
-                      <th>B20_var</th>
-                      <th>DMerc*r^2</th>
-                      <th>min_L_grad_B</th>
+                      <th>Max elong.</th>
+                      <th>B20 variation</th>
+                      <th>Mercier DMerc r^2</th>
+                      <th>Min. gradient length (m)</th>
                       <th>Actions</th>
                     </tr>
                   </thead>
@@ -990,7 +996,10 @@ export default function CatalogExplorer({ baseUrl }: CatalogExplorerProps) {
                               type="button"
                               className={`btn btn-sm ${selectedId === row.id ? "btn-active" : ""}`}
                               aria-pressed={selectedId === row.id}
-                              onClick={() => setSelectedId(row.id)}
+                              onClick={() => {
+                                setSelectedId(row.id);
+                                setViewerRequest((n) => n + 1);
+                              }}
                             >
                               3D
                             </button>{" "}
