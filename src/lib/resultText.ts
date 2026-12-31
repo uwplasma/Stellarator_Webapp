@@ -49,7 +49,7 @@ export function boundaryFitProblem(boundary: VmecBoundaryData): string | null {
     Math.hypot(boundary.max_R_error ?? 0, boundary.max_Z_error ?? 0);
   const relErr = boundary.rel_reconstruction_error ?? (boundary.r > 0 ? maxErr / boundary.r : 0);
   if (!(relErr > MAX_BOUNDARY_FIT_ERROR)) return null;
-  return `The stored plasma boundary is wrong by up to ${(100 * relErr).toFixed(1)}% of the minor radius (${(1000 * maxErr).toFixed(2)} mm). The limit is ${100 * MAX_BOUNDARY_FIT_ERROR}%.`;
+  return `The saved plasma boundary is wrong by up to ${(100 * relErr).toFixed(1)}% of the minor radius (${(1000 * maxErr).toFixed(2)} mm). The limit is ${100 * MAX_BOUNDARY_FIT_ERROR}%.`;
 }
 
 /** NEARAX sign convention: d2V/dpsi2 < 0 is a magnetic well. */

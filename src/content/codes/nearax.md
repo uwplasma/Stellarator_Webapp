@@ -7,4 +7,4 @@ install: "pip install nearax"
 order: 1
 ---
 
-Computes magnetic axis Frenet frames, Garren-Boozer expansion coefficients, elongation, `L_grad_B`, `B20` diagnostics, Mercier stability, and VMEC/VMEX boundary surfaces with full automatic differentiation.
+Computes magnetic axis Frenet frames, Garren-Boozer expansion coefficients, elongation, `L_grad_B`, `B20` measures, Mercier stability, and VMEC/VMEX boundary surfaces with full automatic differentiation.

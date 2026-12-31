@@ -393,7 +393,7 @@ export default function CatalogExplorer({ baseUrl }: CatalogExplorerProps) {
           aria-pressed={activeTab === "xgstels"}
           onClick={() => setActiveTab("xgstels")}
         >
-          Near-Axis QS Survey (245,028)
+          Near-Axis QS Designs (245,028)
         </button>
         <button
           type="button"
@@ -408,7 +408,7 @@ export default function CatalogExplorer({ baseUrl }: CatalogExplorerProps) {
           aria-live="polite"
           style={{ marginLeft: "auto", display: "flex", gap: "0.45rem", alignItems: "center", flexWrap: "wrap" }}
         >
-          {loadPhase === "loading" && <span className="badge">Loading preview...</span>}
+          {loadPhase === "loading" && <span className="badge">Loading a first set...</span>}
           {loadPhase === "preview" && (
             <span className="badge badge-warn">
               Showing 6,164 of 245,028 while the rest loads...
@@ -416,7 +416,7 @@ export default function CatalogExplorer({ baseUrl }: CatalogExplorerProps) {
           )}
           {loadPhase === "full" && (
             <span className="badge badge-ok">
-              All 245,028 configurations loaded
+              All 245,028 designs loaded
             </span>
           )}
           {loadPhase === "error" && <span className="badge badge-bad">Error: {errorMsg}</span>}
@@ -442,7 +442,7 @@ export default function CatalogExplorer({ baseUrl }: CatalogExplorerProps) {
                   </p>
                   <p style={{ fontSize: "0.9rem" }}>{b.summary}</p>
                   <div style={{ fontSize: "0.78rem", color: "var(--ink-muted)", marginBottom: "0.7rem" }}>
-                    <div>Source note: {b.provenance}</div>
+                    <div>Source: {b.provenance}</div>
                   </div>
                   <div className="btn-row">
                     <a className="btn btn-sm btn-primary" href={exploreHref}>
@@ -453,7 +453,7 @@ export default function CatalogExplorer({ baseUrl }: CatalogExplorerProps) {
                         className="btn btn-sm"
                         href={`${joinBase(baseUrl, "config/")}?catalog=xg&v=1&id=${b.xgstels_id}`}
                       >
-                        Full Diagnostics
+                        All details
                       </a>
                     )}
                   </div>
@@ -464,7 +464,7 @@ export default function CatalogExplorer({ baseUrl }: CatalogExplorerProps) {
         </div>
       ) : (
         <div className="panel-split">
-          <aside className="studio-rail" aria-label="Catalog filters">
+          <aside className="studio-rail" aria-label="Database filters">
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.65rem" }}>
               <strong>Filters</strong>
               <button type="button" className="btn btn-sm" onClick={resetFilters}>
@@ -524,7 +524,7 @@ export default function CatalogExplorer({ baseUrl }: CatalogExplorerProps) {
 
             <div style={{ marginBottom: "0.8rem" }}>
               <label htmlFor="flt-id" style={{ fontSize: "0.8rem", fontWeight: 600, display: "block", marginBottom: "0.25rem" }}>
-                Exact Configuration ID (1 to 245028)
+                Design number (1 to 245028)
               </label>
               <input
                 id="flt-id"
@@ -543,7 +543,7 @@ export default function CatalogExplorer({ baseUrl }: CatalogExplorerProps) {
 
             {[
               { key: "iota", label: iotaMode === "abs" ? "|iota|" : "signed iota" },
-              { key: "beta", label: "beta (stored 2nd order)" },
+              { key: "beta", label: "beta (2nd order)" },
               { key: "r_singularity", label: plainName("r_singularity") },
               { key: "max_elongation", label: plainName("max_elongation") },
               { key: "B20_variation", label: plainName("B20_variation") },
@@ -672,7 +672,7 @@ export default function CatalogExplorer({ baseUrl }: CatalogExplorerProps) {
                   aria-pressed={showPareto}
                   onClick={() => setShowPareto((v) => !v)}
                 >
-                  Pareto Frontier
+                  Best trade-offs
                 </button>
                 <button
                   type="button"
@@ -697,7 +697,7 @@ export default function CatalogExplorer({ baseUrl }: CatalogExplorerProps) {
                     color: "var(--ink-muted)",
                   }}
                 >
-                  <span>Exact Pareto direction:</span>
+                  <span>Which way is better:</span>
                   <button
                     type="button"
                     className="btn btn-sm"
@@ -715,7 +715,7 @@ export default function CatalogExplorer({ baseUrl }: CatalogExplorerProps) {
                     {paretoMaxY ? "Maximize" : "Minimize"} {yLabel}
                   </button>
                   {scatterData && (
-                    <span className="mono">({scatterData.paretoX.length} non-dominated points)</span>
+                    <span className="mono">({scatterData.paretoX.length} points that no other design beats on both)</span>
                   )}
                 </div>
               )}
@@ -745,7 +745,7 @@ export default function CatalogExplorer({ baseUrl }: CatalogExplorerProps) {
                 }}
               >
                 <span>
-                  <strong className="mono">{totalMatched.toLocaleString()}</strong> matching configurations
+                  <strong className="mono">{totalMatched.toLocaleString()}</strong> matching designs
                   {loadPhase === "preview" ? " in the sample" : " in the full set"}
                 </span>
                 <span>
@@ -761,7 +761,7 @@ export default function CatalogExplorer({ baseUrl }: CatalogExplorerProps) {
               <section className="card" ref={viewerRef}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.5rem", marginBottom: "0.65rem" }}>
                   <div>
-                    <strong>Quick Inspect: Configuration #{selectedId}</strong>
+                    <strong>Quick look: design #{selectedId}</strong>
                     {selectedFullRow && (
                       <span className="mono" style={{ marginLeft: "0.6rem", fontSize: "0.82rem", color: "var(--ink-muted)" }}>
                         nfp={selectedFullRow.nfp} / iota={selectedFullRow.iota.toFixed(4)} / stored r_sing={selectedFullRow.r_singularity.toFixed(4)} m
@@ -773,7 +773,7 @@ export default function CatalogExplorer({ baseUrl }: CatalogExplorerProps) {
                       className="btn btn-sm btn-primary"
                       href={`${joinBase(baseUrl, "config/")}?catalog=xg&v=1&id=${selectedId}`}
                     >
-                      Full Diagnostics Page
+                      Full details page
                     </a>
                     <a
                       className="btn btn-sm btn-accent"
@@ -822,7 +822,7 @@ export default function CatalogExplorer({ baseUrl }: CatalogExplorerProps) {
                   <FluxSurface3D
                     mesh={quickMesh}
                     height={300}
-                    title={`Configuration #${selectedId} (1st-order flux surface)`}
+                    title={`Design #${selectedId} (1st-order flux surface)`}
                   />
                 )}
               </section>
@@ -1018,7 +1018,7 @@ export default function CatalogExplorer({ baseUrl }: CatalogExplorerProps) {
                     {pageRows.length === 0 && (
                       <tr>
                         <td colSpan={10} style={{ textAlign: "center", padding: "1.25rem", color: "var(--ink-muted)" }}>
-                          No configurations match these filter bounds.
+                          No designs match these filters.
                         </td>
                       </tr>
                     )}

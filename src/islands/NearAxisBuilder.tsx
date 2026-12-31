@@ -455,7 +455,7 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
           solution: null,
           mesh: null,
           boozer: null,
-          reason: msg.reason || "Infeasible near-axis configuration",
+          reason: msg.reason || "These inputs do not give a near-axis design",
         });
         setAcceptedAux({
           key: reqKey,
@@ -514,14 +514,14 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
   const editQs = (setter: (v: number) => void) => (v: number) => {
     setActiveCatalog(null);
     setActivePresetSlug(null);
-    setActiveName("Custom QS configuration");
+    setActiveName("Custom QS design");
     setter(v);
   };
 
   const editQi = (setter: (v: number) => void) => (v: number) => {
     setActiveCatalog(null);
     setActivePresetSlug(null);
-    setActiveName("Custom Smooth QI configuration");
+    setActiveName("Custom Smooth QI design");
     setter(v);
   };
 
@@ -618,7 +618,7 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
         })
       );
     } catch {
-      setCopyStatus("Could not save configuration to browser session storage. Enable session storage or export VMEC/NEARAX files instead.");
+      setCopyStatus("Could not save the design in this browser tab. Enable session storage or export VMEC/NEARAX files instead.");
       return;
     }
     window.location.href = `${base}coils/?source=builder&handoff=${encodeURIComponent(handoffId)}`;
@@ -715,7 +715,7 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
         <aside className="studio-rail">
           <div className="card" style={{ paddingTop: 0 }}>
             <strong style={{ fontSize: "0.86rem", display: "block", marginBottom: "0.45rem" }}>
-              {mode === "qs" ? "QS Presets" : "Smooth QI Presets (1 to 5 periods)"}
+              {mode === "qs" ? "QS starting designs" : "Smooth QI starting designs (1 to 5 periods)"}
             </strong>
             <div className="btn-row" style={{ marginBottom: "0.85rem" }}>
               {mode === "qs"
@@ -1363,7 +1363,7 @@ export default function NearAxisBuilder({ baseUrl }: NearAxisBuilderProps) {
               >
                 {noRadius
                   ? "No flux surface to show. These inputs leave no usable radius."
-                  : "3D flux surface cleared because the current inputs do not form a valid near-axis configuration."}
+                  : "3D flux surface cleared because the current inputs do not form a valid near-axis design."}
               </div>
             ) : (
               <FluxSurface3D

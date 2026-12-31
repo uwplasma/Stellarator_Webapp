@@ -30,7 +30,7 @@ const base = import.meta.env.BASE_URL.endsWith("/")
       if (Number.isInteger(idNum) && idNum >= 1 && idNum <= 245028) {
         const note = document.getElementById("redirect-note");
         if (note) {
-          note.textContent = `Redirecting legacy configuration #${idNum} to the diagnostics page...`;
+          note.textContent = `Opening design #${idNum}...`;
         }
         window.location.replace(`${base}config/?catalog=xg&v=1&id=${idNum}`);
       }

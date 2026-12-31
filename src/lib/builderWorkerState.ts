@@ -556,7 +556,7 @@ export function parseValidatedBuilderHandoff(
   if (!raw) {
     return {
       ok: false,
-      reason: "No saved Live Builder configuration was found in this browser session.",
+      reason: "No saved Live Builder design was found in this browser session.",
     };
   }
   let parsed: Record<string, unknown>;
@@ -763,7 +763,7 @@ export function evaluateCoilMethodEligibility(params: {
   const regcoilReason = !validNums
     ? `Invalid plasma parameters on ${params.name}.`
     : !boundaryValid
-      ? `Stored boundary exceeds the 2% surface fit tolerance (${boundaryErrorReason}).`
+      ? `The saved boundary exceeds the 2% surface fit limit (${boundaryErrorReason}).`
       : null;
 
   const recommendedMethod: "field-jet" | "regcoil" =
@@ -908,7 +908,7 @@ export function reconcileConfigDetailState<TSolution extends { order: "r1" | "r2
   if (fellBackToR1) {
     const detail = accepted.r2FailureReason ? ` (${accepted.r2FailureReason})` : "";
     warnings.push(
-      `2nd-order solve failed for this configuration${detail}; showing 1st-order (r1) fallback. Exports and coil handoffs use order="r1" and omit 2nd-order shaping.`
+      `2nd-order solve failed for this design${detail}; showing 1st-order (r1) instead. Downloads and coils use order="r1" and omit 2nd-order shaping.`
     );
   }
   if (wasRadiusClamped) {
@@ -924,8 +924,8 @@ export function reconcileConfigDetailState<TSolution extends { order: "r1" | "r2
   const isR2 = acceptedOrder === "r2";
   const scriptSpec: NearaxScriptSpec = {
     title: isR2
-      ? `Database Configuration #${row.id}`
-      : `Database Configuration #${row.id} (1st-order fallback)`,
+      ? `Database design #${row.id}`
+      : `Database design #${row.id} (1st-order only)`,
     slug: `uwplasma_config_${row.id}`,
     mode: "qs",
     order: acceptedOrder,

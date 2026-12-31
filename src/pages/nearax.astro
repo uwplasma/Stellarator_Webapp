@@ -8,28 +8,28 @@ const siteOrigin = Astro.site?.origin ?? "https://uwplasma.github.io";
 
 const benchmarkSchema = {
   "@type": "Dataset",
-  name: "UWPlasma Curated QA, QH & QI Stellarator Benchmarks",
+  name: "UWPlasma QA, QH & QI Stellarator Designs",
   description:
-    "Twenty curated quasiaxisymmetric (QA), quasihelical (QH), and smooth quasi-isodynamic (QI) stellarator configurations across 1 to 5 field periods and expansion orders r1 to r3 with VMEC, VMEX, NEARAX, and ESSOS exports.",
+    "Twenty quasiaxisymmetric (QA), quasihelical (QH), and smooth quasi-isodynamic (QI) stellarator designs across 1 to 5 field periods and expansion orders r1 to r3, with downloads for VMEC, VMEX, NEARAX, and ESSOS.",
   url: new URL(`${base}nearax/`, siteOrigin).href,
   license: "https://creativecommons.org/licenses/by/4.0/",
 };
 ---
 
 <BaseLayout
-  title="Curated QA, QH & QI Benchmarks"
-  description="Twenty curated quasiaxisymmetric, quasihelical, and smooth quasi-isodynamic stellarator benchmarks with 3D surfaces, cross-sections, Boozer |B| maps, and VMEC, VMEX, NEARAX, and ESSOS exports."
+  title="QA, QH & QI Designs"
+  description="Twenty quasiaxisymmetric, quasihelical, and smooth quasi-isodynamic stellarator designs with 3D surfaces, cross-sections, Boozer |B| maps, and downloads for VMEC, VMEX, NEARAX, and ESSOS."
   structuredData={benchmarkSchema}
 >
   <header class="page-header">
-    <p class="page-kicker">UWPlasma Stellarator Database · Curated Benchmarks</p>
-    <h1 class="page-title">Curated QA, QH &amp; QI Benchmarks</h1>
+    <p class="page-kicker">UWPlasma Stellarator Database</p>
+    <h1 class="page-title">QA, QH &amp; QI Designs</h1>
     <p class="page-lead">
-      Twenty reference stellarators generated with NEARAX across 1 to 5 field periods and expansion orders r1 to r3, with 3D surfaces, poloidal cross-sections, Boozer |B| contours, and one-click VMEC, VMEX, NEARAX, and ESSOS exports.
+      Twenty reference stellarators generated with NEARAX across 1 to 5 field periods and expansion orders r1 to r3, with 3D surfaces, poloidal cross-sections, Boozer |B| contours, and downloads for VMEC, VMEX, NEARAX, and ESSOS.
     </p>
     <div class="subdb-strip" role="navigation" aria-label="Database sections">
-      <a class="btn btn-sm" href={`${base}catalog/`}>Near-Axis QS Survey (245,028) &rarr;</a>
-      <a class="btn btn-sm btn-active" href={`${base}nearax/`}>Curated QA / QH / QI Benchmarks (20)</a>
+      <a class="btn btn-sm" href={`${base}catalog/`}>Near-Axis QS Designs (245,028) &rarr;</a>
+      <a class="btn btn-sm btn-active" href={`${base}nearax/`}>QA / QH / QI Designs (20)</a>
       <a class="btn btn-sm" href={`${base}explore/`}>Live Builder &rarr;</a>
     </div>
   </header>

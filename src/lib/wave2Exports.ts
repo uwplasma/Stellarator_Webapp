@@ -139,7 +139,7 @@ export function buildNearaxWave2Script(spec: NearaxScriptSpec): string {
   const effectiveRadius = isQhNfp5 ? Math.min(spec.evalRadius, 0.04) : spec.evalRadius;
   const rEval = effectiveRadius.toPrecision(5);
   const radiusNote = isQhNfp5
-    ? "# Uses r = 0.04 m (MPOL=12, NTOR=30) for a < 2% VMEC boundary (r = 0.06 m catalog reference has 37.5% fit error)\n"
+    ? "# Uses r = 0.04 m (MPOL=12, NTOR=30) for a < 2% VMEC boundary (r = 0.06 m boundary in the database has 37.5% fit error)\n"
     : "";
 
   const guardBlock = `export = nax.to_vmec(

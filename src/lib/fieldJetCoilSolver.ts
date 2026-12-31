@@ -275,7 +275,7 @@ export function solveFieldJetCoils(input: FieldJetCoilInput): FieldJetCoilResult
     if (hasPressure) parts.push(`p2 = ${(target.p2 ?? 0).toExponential(2)} Pa/m^2`);
     return {
       status: "infeasible",
-      reason: `Strict vacuum mode requires I2 = 0 and p2 = 0, but this configuration has ${parts.join(" and ")}.`,
+      reason: `Strict vacuum mode requires I2 = 0 and p2 = 0, but this design has ${parts.join(" and ")}.`,
       converged: false,
       warnings: [`Non-vacuum equilibrium (${parts.join(", ")}): strict vacuum mode enabled.`],
       physicsNotes: [],

@@ -192,7 +192,7 @@ def build_catalog() -> list[dict[str, Any]]:
             "nphi": 71,
             "eval_radius": 0.06,
             "reference": "Landreman, Sengupta & Plunk, J. Plasma Phys. 85, 905850103 (2019), sec. 5.1",
-            "summary": "Classic 1st-order 3-period quasiaxisymmetric benchmark with circular cross-section scale.",
+            "summary": "Classic 1st-order 3-period quasiaxisymmetric test case with circular cross-section scale.",
         },
         {
             "slug": "r2-section-5-1",
@@ -203,7 +203,7 @@ def build_catalog() -> list[dict[str, Any]]:
             "nphi": 71,
             "eval_radius": 0.08,
             "reference": "Landreman & Sengupta, J. Plasma Phys. 85, 815850601 (2019), sec. 5.1",
-            "summary": "Two-period vacuum quasiaxisymmetric benchmark solved through 3rd order in radius.",
+            "summary": "Two-period vacuum quasiaxisymmetric test case solved through 3rd order in radius.",
         },
         {
             "slug": "r2-section-5-2",
@@ -259,7 +259,7 @@ def build_catalog() -> list[dict[str, Any]]:
             "nphi": 71,
             "eval_radius": 0.05,
             "reference": "Landreman, Sengupta & Plunk, J. Plasma Phys. 85, 905850103 (2019), sec. 5.2",
-            "summary": "Classic 1st-order 4-period quasihelically symmetric benchmark with strong rotational transform.",
+            "summary": "Classic 1st-order 4-period quasihelically symmetric test case with strong rotational transform.",
         },
         {
             "slug": "2022-qh-nfp2",
@@ -436,9 +436,9 @@ def build_catalog() -> list[dict[str, Any]]:
         },
         {
             "slug": "qi-nfp1-plh-buffer",
-            "name": "QI PLH Benchmark (nfp=1, buffer)",
+            "name": "QI PLH test case (nfp=1, buffer)",
             "reference": "Plunk, Landreman & Helander, J. Plasma Phys. 85, 905850602 (2019), sec. 8.2",
-            "summary": "Classic 1-period quasi-isodynamic benchmark with quartic C2 buffer zones near the field maximum.",
+            "summary": "Classic 1-period quasi-isodynamic test case with quartic C2 buffer zones near the field maximum.",
             "eval_radius": 0.04,
             "kw": dict(
                 nfp=1,
@@ -765,7 +765,7 @@ def main() -> int:
         "schema_version": 1,
         "pack_id": "nearax-db-v1",
         "license": "CC-BY-4.0",
-        "attribution": "Generated with uwplasma/NEARAX (CPU float64). Presets include Landreman/pyQSC BSD-2-Clause cases and published QI benchmarks with full citations.",
+        "attribution": "Made with uwplasma/NEARAX in double precision. Includes Landreman/pyQSC cases (BSD-2-Clause) and published QI designs, each with its citation.",
         "count": len(entries),
         "entries": entries,
     }

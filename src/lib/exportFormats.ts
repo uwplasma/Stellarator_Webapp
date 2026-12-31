@@ -110,7 +110,7 @@ export function buildNearaxPythonScript(
     options?.evalRadius !== undefined && Number.isFinite(options.evalRadius) && options.evalRadius > 0
       ? options.evalRadius
       : defaultREval;
-  const baseTitle = row.id > 0 ? `UWPlasma Stellarator Database configuration #${row.id}` : "Custom near-axis configuration";
+  const baseTitle = row.id > 0 ? `UWPlasma Stellarator Database design #${row.id}` : "Custom near-axis design";
   const title = isR2 ? baseTitle : `${baseTitle} (1st-order fallback)`;
 
   const r2Kwargs = isR2
