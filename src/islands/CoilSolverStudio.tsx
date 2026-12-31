@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { CoilFilament, CoilSolveInput, CoilSolveResult } from "../lib/coilSolver";
+import type { CoilSolveInput, CoilSolveResult } from "../lib/coilSolver";
 import { COIL_TERMS, type CoilMethod, type CoilObjectives, type CoilTermId, type CoilTermSetting } from "../lib/coilObjectives";
 import {
   defaultCoilObjectives,
