@@ -225,7 +225,7 @@ def build_catalog() -> list[dict[str, Any]]:
             "nphi": 71,
             "eval_radius": 0.05,
             "reference": "Landreman & Sengupta, J. Plasma Phys. 85, 815850601 (2019), sec. 5.3",
-            "summary": "Two-period finite-beta QA configuration with plasma current I2 = 0.9 and pressure p2 = -6e5 Pa/m^2.",
+            "summary": "Two-period finite-beta QA design with plasma current I2 = 0.9 and pressure p2 = -6e5 Pa/m^2.",
         },
         {
             "slug": "precise-qa",
@@ -247,7 +247,7 @@ def build_catalog() -> list[dict[str, Any]]:
             "nphi": 99,
             "eval_radius": 0.08,
             "reference": "Landreman & Paul, Phys. Rev. Lett. 128, 035001 (2022)",
-            "summary": "Two-period precise QA configuration with an intrinsic vacuum magnetic well (d2V/dpsi2 < 0).",
+            "summary": "Two-period precise QA design with an intrinsic vacuum magnetic well (d2V/dpsi2 < 0).",
         },
         # --- QH entries ---
         {
@@ -270,7 +270,7 @@ def build_catalog() -> list[dict[str, Any]]:
             "nphi": 99,
             "eval_radius": 0.07,
             "reference": "Landreman, J. Plasma Phys. 88, 905880616 (2022)",
-            "summary": "Two-period quasihelically symmetric configuration with strong helical axis excursion.",
+            "summary": "Two-period quasihelically symmetric design with strong helical axis excursion.",
         },
         {
             "slug": "2022-qh-nfp3-vacuum",
@@ -281,7 +281,7 @@ def build_catalog() -> list[dict[str, Any]]:
             "nphi": 99,
             "eval_radius": 0.07,
             "reference": "Landreman, J. Plasma Phys. 88, 905880616 (2022)",
-            "summary": "Three-period vacuum QH configuration solved through 3rd order with compact B20 variation.",
+            "summary": "Three-period vacuum QH design solved through 3rd order with compact B20 variation.",
         },
         {
             "slug": "2022-qh-nfp3-beta",
@@ -292,7 +292,7 @@ def build_catalog() -> list[dict[str, Any]]:
             "nphi": 99,
             "eval_radius": 0.07,
             "reference": "Landreman, J. Plasma Phys. 88, 905880616 (2022)",
-            "summary": "Three-period finite-beta QH configuration (p2 = -2e6 Pa/m^2) with a deep magnetic well (d2V/dpsi2 < 0) and Mercier unstable (DMerc * r^2 = -1.73).",
+            "summary": "Three-period finite-beta QH design (p2 = -2e6 Pa/m^2) with a deep magnetic well (d2V/dpsi2 < 0) and Mercier unstable (DMerc * r^2 = -1.73).",
         },
         {
             "slug": "precise-qh",
@@ -303,7 +303,7 @@ def build_catalog() -> list[dict[str, Any]]:
             "nphi": 99,
             "eval_radius": 0.07,
             "reference": "Landreman & Paul, Phys. Rev. Lett. 128, 035001 (2022)",
-            "summary": "Four-period precise quasihelical configuration with high rotational transform and smooth flux surfaces.",
+            "summary": "Four-period precise quasihelical design with high rotational transform and smooth flux surfaces.",
         },
         {
             "slug": "precise-qh-well",
@@ -314,7 +314,7 @@ def build_catalog() -> list[dict[str, Any]]:
             "nphi": 99,
             "eval_radius": 0.07,
             "reference": "Landreman & Paul, Phys. Rev. Lett. 128, 035001 (2022)",
-            "summary": "Near-axis fit of the Landreman-Paul precise QH+well stellarator; on axis the near-axis expansion gives d2V/dpsi2 = +1.88 (slight hill), while the full 3D equilibrium achieves a magnetic well.",
+            "summary": "Near-axis fit of the Landreman-Paul precise QH+well stellarator. On axis the near-axis expansion gives d2V/dpsi2 = +1.88 (slight hill), while the full 3D equilibrium achieves a magnetic well.",
         },
         {
             "slug": "qh-nfp5-r2",
@@ -336,7 +336,7 @@ def build_catalog() -> list[dict[str, Any]]:
             "nphi": 71,
             "eval_radius": 0.06,
             "reference": "XGStels #112264 recomputed with NEARAX r2",
-            "summary": "Five-period QH configuration with low elongation (2.41), wide r_singularity, and positive Mercier stability.",
+            "summary": "Five-period QH design with low elongation (2.41), wide r_singularity, and positive Mercier stability.",
         },
     ]
 
@@ -393,7 +393,7 @@ def build_catalog() -> list[dict[str, Any]]:
             "slug": "qi-nfp1-jorge-sf",
             "name": "Smooth QI Jorge (nfp=1, simple-fourier)",
             "reference": "Jorge et al., J. Plasma Phys. 88, 175880504 (2022) with Rodriguez et al. (2024) simple-fourier label",
-            "summary": "One-period smooth quasi-isodynamic configuration using a 5-mode Fourier field-line label for spectral smoothness.",
+            "summary": "One-period smooth quasi-isodynamic design using a 5-mode Fourier field-line label for spectral smoothness.",
             "eval_radius": 0.035,
             "kw": dict(
                 nfp=1,
@@ -415,7 +415,7 @@ def build_catalog() -> list[dict[str, Any]]:
             "slug": "qi-nfp1-jorge-nzs",
             "name": "Smooth QI Jorge (nfp=1, non-zone-smoother)",
             "reference": "Camacho Mata et al. (2022) and Jorge et al. (2022), C2-smooth two-power departure",
-            "summary": "One-period smooth QI configuration with continuous second derivative at the field maximum.",
+            "summary": "One-period smooth QI design with continuous second derivative at the field maximum.",
             "eval_radius": 0.035,
             "kw": dict(
                 nfp=1,
@@ -456,7 +456,7 @@ def build_catalog() -> list[dict[str, Any]]:
             "slug": "qi-nfp2-smooth",
             "name": "Smooth QI (nfp=2, simple-fourier)",
             "reference": "NEARAX smooth QI construction (nfp=2, simple-fourier k=4)",
-            "summary": "Two-period smooth quasi-isodynamic configuration with poloidally closed |B| contours and zero-curvature symmetry points.",
+            "summary": "Two-period smooth quasi-isodynamic design with poloidally closed |B| contours and zero-curvature symmetry points.",
             "eval_radius": 0.035,
             "kw": dict(
                 nfp=2,
@@ -474,7 +474,7 @@ def build_catalog() -> list[dict[str, Any]]:
             "slug": "qi-nfp3-smooth",
             "name": "Smooth QI (nfp=3, simple-fourier)",
             "reference": "NEARAX smooth QI construction (nfp=3, simple-fourier k=4)",
-            "summary": "Three-period smooth quasi-isodynamic configuration balancing elongation and rotational transform.",
+            "summary": "Three-period smooth quasi-isodynamic design balancing elongation and rotational transform.",
             "eval_radius": 0.03,
             "kw": dict(
                 nfp=3,
@@ -492,7 +492,7 @@ def build_catalog() -> list[dict[str, Any]]:
             "slug": "qi-nfp4-smooth",
             "name": "Smooth QI (nfp=4, simple-fourier)",
             "reference": "NEARAX smooth QI construction (nfp=4, simple-fourier k=4)",
-            "summary": "Four-period smooth quasi-isodynamic configuration with mirror ratio 1.25 and poloidally closed |B| contours.",
+            "summary": "Four-period smooth quasi-isodynamic design with mirror ratio 1.25 and poloidally closed |B| contours.",
             "eval_radius": 0.025,
             "kw": dict(
                 nfp=4,
@@ -510,7 +510,7 @@ def build_catalog() -> list[dict[str, Any]]:
             "slug": "qi-nfp5-smooth",
             "name": "Smooth QI (nfp=5, simple-fourier)",
             "reference": "NEARAX smooth QI construction (nfp=5, simple-fourier k=4)",
-            "summary": "Five-period smooth quasi-isodynamic configuration with fivefold toroidal symmetry.",
+            "summary": "Five-period smooth quasi-isodynamic design with fivefold toroidal symmetry.",
             "eval_radius": 0.022,
             "kw": dict(
                 nfp=5,

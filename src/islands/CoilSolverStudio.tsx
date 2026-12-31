@@ -581,7 +581,7 @@ export default function CoilSolverStudio({ baseUrl }: CoilSolverStudioProps) {
       : null;
   const regBlockedReason =
     method === "regcoil" && eligibility && !eligibility.regcoilAvailable
-      ? `Winding-Surface Coils (REGCOIL) cannot use this saved boundary because ${eligibility.regcoilReason} ${eligibility.filamentAvailable ? "Switch to Near-Axis Filament Coils (axis-based) or open this configuration in the Live Builder at a smaller minor radius." : "Open this configuration in the Live Builder at a smaller minor radius."}`
+      ? `Winding-Surface Coils (REGCOIL) cannot use this saved boundary because ${eligibility.regcoilReason} ${eligibility.filamentAvailable ? "Switch to Near-Axis Filament Coils (axis-based) or open this design in the Live Builder at a smaller minor radius." : "Open this design in the Live Builder at a smaller minor radius."}`
       : null;
   const activeBlockedReason = handoffError ?? fjBlockedReason ?? regBlockedReason;
 

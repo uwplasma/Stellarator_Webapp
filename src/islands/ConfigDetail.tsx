@@ -360,7 +360,7 @@ export default function ConfigDetail({ baseUrl }: ConfigDetailProps) {
                 isSolving
                   ? "Waiting for current surface radius solve to finish"
                   : !vmecBoundary
-                    ? vmecBoundaryError || "Boundary fit unavailable at this radius; try a smaller radius"
+                    ? vmecBoundaryError || "Boundary fit unavailable at this radius. Try a smaller radius"
                     : "Transfer the active evaluated surface to Modular Coil Studio"
               }
               onClick={handleDesignCoils}
@@ -400,7 +400,7 @@ export default function ConfigDetail({ baseUrl }: ConfigDetailProps) {
             {solution?.order === "r2"
               ? "2nd-Order 3D Flux Surface"
               : solution?.order === "r1"
-                ? "1st-Order Fallback 3D Flux Surface"
+                ? "1st-Order 3D Flux Surface"
                 : "Solving Flux Surface..."}
           </span>
           <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flex: 1, minWidth: 0, flexWrap: "wrap" }}>
@@ -440,7 +440,7 @@ export default function ConfigDetail({ baseUrl }: ConfigDetailProps) {
               color: "#6b3b09",
             }}
           >
-            <strong>{fellBackToR1 ? "1st-order fallback & radius note:" : "Surface radius note:"}</strong>{" "}
+            <strong>{fellBackToR1 ? "1st order shown, radius note:" : "Surface radius note:"}</strong>{" "}
             {warnings.join(" ")}
           </div>
         )}

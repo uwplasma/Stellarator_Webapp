@@ -20,4 +20,4 @@ UWPlasma is a fusion theory and computational plasma physics group in the Depart
 
 ## Licensing and Data Attribution
 
-The website source code is at `github.com/uwplasma/Stellarator_Webapp` and is released under the **MIT License** (`LICENSE`). The **UWPlasma Stellarator Database** — made of the 20 NEARAX QA/QH/QI reference designs (BSD-2-Clause `pyQSC` paper cases and published QI designs, each with its citation) and the 245,028 near-axis quasisymmetric designs from the original `XGStels.db` file — is licensed under **CC-BY-4.0** for public reuse with attribution.
+The website source code is at `github.com/uwplasma/Stellarator_Webapp` and is released under the **MIT License** (`LICENSE`). The **UWPlasma Stellarator Database** is licensed under **CC-BY-4.0** for public reuse with attribution. It is made of the 20 NEARAX QA/QH/QI reference designs (BSD-2-Clause `pyQSC` paper cases and published QI designs, each with its citation) and the 245,028 near-axis quasisymmetric designs from the original `XGStels.db` file.

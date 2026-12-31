@@ -78,7 +78,7 @@
         "beta": 0.0015867617817995,
         "DMerc_times_r2": 0.0177111988049295
       },
-      "summary": "Three-period positive-iota design combining large r_singularity (0.249 m) with low B20 variation (0.441 T)."
+      "summary": "Three-period positive-iota design combining large r_singularity (0.249 m) with low B20 variation (0.441 T/m²)."
     },
     {
       "slug": "xgstels-61083",
@@ -116,7 +116,7 @@
         "beta": 0.0025109466707982,
         "DMerc_times_r2": 0.0062340949633536
       },
-      "summary": "Four-period quasihelical stellarator with wide r_singularity (0.346 m), modest elongation (3.33), and tight B20 variation (0.231 T)."
+      "summary": "Four-period quasihelical stellarator with wide r_singularity (0.346 m), modest elongation (3.33), and tight B20 variation (0.231 T/m²)."
     },
     {
       "slug": "xgstels-112264",
@@ -154,7 +154,7 @@
         "beta": 0.0101539870524068,
         "DMerc_times_r2": 0.0256181310229097
       },
-      "summary": "Five-period design with low elongation (2.41), strong r_singularity (0.296 m), and 1.0% stored plasma beta."
+      "summary": "Five-period design with low elongation (2.41), strong r_singularity (0.296 m), and 1.0% plasma beta."
     }
   ]
 }

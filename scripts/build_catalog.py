@@ -35,7 +35,7 @@ COLUMN_SPECS: list[dict[str, Any]] = [
     {"name": "beta", "dtype": "i16_log10", "tier": 1, "unit": "1"},
     {"name": "r_singularity", "dtype": "i16_linear", "tier": 1, "unit": "m"},
     {"name": "max_elongation", "dtype": "i16_linear", "tier": 1, "unit": "1"},
-    {"name": "B20_variation", "dtype": "i16_linear", "tier": 1, "unit": "T"},
+    {"name": "B20_variation", "dtype": "i16_linear", "tier": 1, "unit": "T/m^2"},
     {"name": "DMerc_times_r2", "dtype": "i16_log10", "tier": 1, "unit": "1"},
     {"name": "min_L_grad_B", "dtype": "i16_linear", "tier": 1, "unit": "m"},
     {"name": "rc1", "dtype": "f32", "tier": 2, "unit": "m"},

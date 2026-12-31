@@ -680,7 +680,7 @@ export default function CatalogExplorer({ baseUrl }: CatalogExplorerProps) {
                   aria-pressed={facetByNfp}
                   onClick={() => setFacetByNfp((v) => !v)}
                 >
-                  Facet nfp (1 to 6)
+                  One plot per nfp (1 to 6)
                 </button>
               </div>
 
@@ -715,7 +715,7 @@ export default function CatalogExplorer({ baseUrl }: CatalogExplorerProps) {
                     {paretoMaxY ? "Maximize" : "Minimize"} {yLabel}
                   </button>
                   {scatterData && (
-                    <span className="mono">({scatterData.paretoX.length} points that no other design beats on both)</span>
+                    <span className="mono">({scatterData.paretoX.length} points that no other matching design beats on both)</span>
                   )}
                 </div>
               )}
@@ -750,7 +750,7 @@ export default function CatalogExplorer({ baseUrl }: CatalogExplorerProps) {
                 </span>
                 <span>
                   {facetByNfp
-                    ? "Turn off Facet nfp to click individual points, or click any table row to inspect its 3D flux surface"
+                    ? "Turn off One plot per nfp to click single points, or click any table row to see its 3D flux surface"
                     : "Click any scatter point or table row to inspect its 3D flux surface"}
                 </span>
               </div>
@@ -764,7 +764,7 @@ export default function CatalogExplorer({ baseUrl }: CatalogExplorerProps) {
                     <strong>Quick look: design #{selectedId}</strong>
                     {selectedFullRow && (
                       <span className="mono" style={{ marginLeft: "0.6rem", fontSize: "0.82rem", color: "var(--ink-muted)" }}>
-                        nfp={selectedFullRow.nfp} / iota={selectedFullRow.iota.toFixed(4)} / stored r_sing={selectedFullRow.r_singularity.toFixed(4)} m
+                        nfp={selectedFullRow.nfp} / iota={selectedFullRow.iota.toFixed(4)} / database r_sing={selectedFullRow.r_singularity.toFixed(4)} m
                       </span>
                     )}
                   </div>
