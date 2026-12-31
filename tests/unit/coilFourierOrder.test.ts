@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 import { entryToFieldJetTarget } from "../../src/lib/catalogCoilTarget";
@@ -15,6 +15,10 @@ import type { NearaxDatabaseEntry } from "../../src/lib/wave2Exports";
 const { entries } = JSON.parse(
   fs.readFileSync(path.resolve(process.cwd(), "public/data/nearax-db-v1/catalog.json"), "utf8")
 ) as { entries: NearaxDatabaseEntry[] };
+
+/** Lets the test runner send its messages. Long solves in a row would block it until it gives up. */
+const pause = () => new Promise((resolve) => setImmediate(resolve));
+afterEach(pause);
 
 /** <|B.n|>/<|B|> from the coil points alone, on a surface grid that the solver does not use. */
 function independentBnOverB(coils: CoilFilament[], e: NearaxDatabaseEntry): number {
@@ -133,10 +137,14 @@ describe("a higher coil Fourier order never gives worse coils", () => {
 
   // Rounding errors lead the search to different coils of similar quality. For 24 such starts B.n/B was
   // between 0.85 and 0.99 percent, so the order must agree but B.n/B only within 20 percent.
-  it("keeps the same order when rounding errors change the start", () => {
+  it("keeps the same order when rounding errors change the start", async () => {
     const e = entries.find((item) => item.slug === "qi-nfp2-smooth")!;
     const input = { ...solveInput(e, 6), coilsPerHalfPeriod: 8 };
-    const runs = [0, 1, -1, 2].map((k) => solveFieldJetCoils({ ...input, coilRadius: input.coilRadius * (1 + k * 1e-13) }));
+    const runs: FieldJetCoilResult[] = [];
+    for (const k of [0, 1, -1, 2]) {
+      runs.push(solveFieldJetCoils({ ...input, coilRadius: input.coilRadius * (1 + k * 1e-13) }));
+      await pause();
+    }
     for (const r of runs) {
       expect(r.keptOrder).toBe(runs[0].keptOrder);
       expect(Math.abs(r.plasmaBnOverB! / runs[0].plasmaBnOverB! - 1)).toBeLessThan(0.2);

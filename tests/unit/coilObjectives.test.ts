@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 import { entryToFieldJetTarget } from "../../src/lib/catalogCoilTarget";
@@ -28,6 +28,9 @@ const { entries } = JSON.parse(
   fs.readFileSync(path.resolve(process.cwd(), "public/data/nearax-db-v1/catalog.json"), "utf8")
 ) as { entries: NearaxDatabaseEntry[] };
 const entry = (slug: string) => entries.find((e) => e.slug === slug)!;
+
+// Lets the test runner send its messages between long solves
+afterEach(() => new Promise((resolve) => setImmediate(resolve)));
 
 /** Two bent base coils and their images under a half turn, with r', r'' from the formulas. */
 function bentCoils(): CoilState {
