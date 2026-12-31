@@ -39,8 +39,8 @@ const designs = [
     <div>
       <h1>Design a stellarator in your browser</h1>
       <p class="lead">
-        A stellarator holds hot fusion plasma in a twisted magnetic field. Shape one here, find coils for it and
-        download the files.
+        A stellarator is a fusion device that uses a twisted magnetic field to hold hot plasma. Shape one here, design
+        coils for it and download the files.
       </p>
       <a class="editorial-cta big" href={`${base}explore/`}>Create a stellarator</a>
       <ul class="jump">
@@ -81,7 +81,7 @@ const designs = [
         <div class="feature">
           <img {...large("filament-coils")} loading="lazy" alt="Separate coils around the same stellarator plasma" />
           <h3>Filament coils</h3>
-          <p>Each coil is one closed wire, bent until the field along the centre of the plasma is right.</p>
+          <p>The solver bends each closed wire to bring the magnetic field closer to the one the plasma needs.</p>
           <a class="editorial-cta" href={`${base}coils/?method=filament`}>Design filament coils</a>
         </div>
         <div class="feature">
@@ -116,8 +116,8 @@ const designs = [
         <div>
           <h2>Or start from the database</h2>
           <p class="intro">
-            Over 245,000 stellarators to search. Filter by rotational transform, beta and elongation, and open any
-            of them in 3D.
+            Over 245,000 stellarator designs to search. Filter by rotational transform, beta and elongation, and open a
+            design in 3D.
           </p>
         </div>
         <a class="editorial-cta" href={`${base}catalog/`}>Browse the database</a>
@@ -133,7 +133,7 @@ const designs = [
           </li>
         ))}
       </ul>
-      <p class="note">QA, QH and QI are three kinds of magnetic field that keep particles well confined.</p>
+      <p class="note">QA, QH and QI are three ways to shape the magnetic field that help confine particles.</p>
     </div>
   </section>
 
