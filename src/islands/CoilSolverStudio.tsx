@@ -389,6 +389,7 @@ export default function CoilSolverStudio({ baseUrl }: CoilSolverStudioProps) {
   useEffect(() => {
     let active = true;
     const params = new URLSearchParams(window.location.search);
+    if (params.get("method") === "winding-surface") setMethod("regcoil");
     const srcParam = params.get("source");
     const handoffParam = params.get("handoff");
     const isExplicitBuilder = srcParam === "builder";

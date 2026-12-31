@@ -1,7 +1,6 @@
 ---
 import { getCollection, getEntry, render } from "astro:content";
 import BaseLayout from "../layouts/BaseLayout.astro";
-import HeroStellarator3D from "../islands/HeroStellarator3D";
 
 const entry = await getEntry("pages", "home");
 if (!entry) throw new Error("Missing content/pages/home.md");
@@ -12,135 +11,361 @@ const codeEntries = (await getCollection("codes")).sort((a, b) => a.data.order -
 const base = import.meta.env.BASE_URL.endsWith("/")
   ? import.meta.env.BASE_URL
   : `${import.meta.env.BASE_URL}/`;
+
+// Pictures come from scripts/render_front_pictures.mjs.
+const picture = (name: string) => `${base}images/front/${name}.webp`;
+const large = (name: string, sizes = "(max-width: 860px) 92vw, 640px") => ({
+  src: picture(name),
+  srcset: `${picture(`${name}-small`)} 720w, ${picture(name)} 1280w`,
+  sizes,
+  width: 1280,
+  height: 880,
+});
+
+const designs = [
+  { slug: "qi-nfp2-smooth", name: "Smooth QI", periods: 2 },
+  { slug: "precise-qh", name: "Precise QH", periods: 4 },
+  { slug: "r1-section-5-1", name: "First-order QA", periods: 3 },
+  { slug: "2022-qh-nfp2", name: "2022 QH", periods: 2 },
+  { slug: "qi-nfp3-smooth", name: "Smooth QI", periods: 3 },
+  { slug: "2022-qh-nfp3-vacuum", name: "2022 QH", periods: 3 },
+  { slug: "precise-qa", name: "Precise QA", periods: 2 },
+  { slug: "r1-section-5-2", name: "First-order QH", periods: 4 },
+];
 ---
 
 <BaseLayout title="UWPlasma Stellarators" description={entry.data.subtitle} fullBleed>
-  <section class="band band-white" style="padding-top: 2rem; padding-bottom: 3.5rem;">
-    <div class="band-inner">
-      <div class="editorial-hero">
-        <div>
-          <p class="page-kicker">University of Wisconsin-Madison · Plasma Physics</p>
-          <h1>Three-dimensional magnetic fields for steady-state fusion.</h1>
-          <p class="editorial-hero-lead">
-            Explore the UWPlasma Stellarator Database, shape quasisymmetric and quasi-isodynamic stellarators interactively, and design smooth modular coils directly in your browser.
-          </p>
-          <div class="hero-actions">
-            <a class="editorial-cta" href={`${base}catalog/`}>Browse Stellarator Database &rarr;</a>
-            <a class="btn" href={`${base}explore/`}>Launch Live Builder</a>
-            <a class="btn" href={`${base}coils/`}>Design Modular Coils</a>
-          </div>
-          <div class="hero-ledger">
-            <div>
-              <div class="ledger-value">245,000+</div>
-              <div class="ledger-label">Equilibria in the UWPlasma Stellarator Database</div>
-            </div>
-            <div>
-              <div class="ledger-value">QA · QH · QI</div>
-              <div class="ledger-label">Near-axis and 3D MHD reference designs</div>
-            </div>
-            <div>
-              <div class="ledger-value">Live in Browser</div>
-              <div class="ledger-label">3D surfaces, side-by-side plots and ESSOS coils</div>
-            </div>
-          </div>
-        </div>
-        <div>
-          <HeroStellarator3D client:load baseUrl={base} />
-        </div>
-      </div>
+  <section class="hero band-inner">
+    <div>
+      <h1>Design a stellarator in your browser</h1>
+      <p class="lead">
+        A stellarator holds hot fusion plasma in a twisted magnetic field. Shape one here, find coils for it and
+        download the files.
+      </p>
+      <a class="editorial-cta big" href={`${base}explore/`}>Create a stellarator</a>
+      <ul class="jump">
+        <li><a href={`${base}coils/`}>Design filament coils</a></li>
+        <li><a href={`${base}coils/?method=winding-surface`}>Design coils on a winding surface</a></li>
+        <li><a href={`${base}catalog/`}>Browse the database</a></li>
+      </ul>
     </div>
+    <img
+      {...large("hero")}
+      fetchpriority="high"
+      alt="A twisted plasma with four field periods inside a ring of copper-coloured coils"
+    />
   </section>
 
   <section class="band band-stone">
-    <div class="band-inner">
-      <p class="page-kicker">Try it in your browser</p>
-      <h2 style="margin: 0 0 2rem; font-size: clamp(1.65rem, 2.6vw, 2.15rem);">
-        From stellarator equilibria to modular coil sets
-      </h2>
-
-      <div class="feature-list">
-        <div class="feature-row">
-          <h3>UWPlasma Stellarator Database</h3>
-          <p>
-            Search over 245,000 quasisymmetric near-axis stellarators across 1 to 6 field periods alongside QA, QH and quasi-isodynamic (QI) reference designs. Filter by rotational transform, beta and elongation, plot the best trade-offs between two quantities, and see 3D surfaces with plots side by side. The reference designs can also be limited to those with a magnetic well.
-          </p>
-          <a class="editorial-link" href={`${base}catalog/`}>Browse database &rarr;</a>
-        </div>
-
-        <div class="feature-row">
-          <h3>QA, QH &amp; QI Designs</h3>
-          <p>
-            Twenty reference quasiaxisymmetric (QA), quasihelical (QH), and smooth quasi-isodynamic (QI) stellarators spanning 1 to 5 field periods and expansion orders r1 through r3, with 3D VMEC surfaces, poloidal cross-sections, Boozer |B| contours, and downloads for VMEC, VMEX, NEARAX and ESSOS.
-          </p>
-          <a class="editorial-link" href={`${base}nearax/`}>See the designs &rarr;</a>
-        </div>
-
-        <div class="feature-row">
-          <h3>Live Near-Axis Builder</h3>
-          <p>
-            Choose a starting stellarator, adjust its magnetic axis and shaping in real time, and watch the 3D flux surface, cross-sections, Boozer |B| map, and 2nd-order confinement measures update immediately in your browser. Then send it straight to modular coil design or export Python scripts.
-          </p>
-          <a class="editorial-link" href={`${base}explore/`}>Launch builder &rarr;</a>
-        </div>
-
-        <div class="feature-row">
-          <h3>Modular Coil Studio</h3>
-          <p>
-            Design smooth modular stellarator coils directly around the magnetic axis (Near-Axis Filament Coils) or on an outer winding surface (REGCOIL), verify magnetic-field accuracy and coil curvature in real time, and export ready-to-load ESSOS JSON, Python scripts, and MAKEGRID coils.* files.
-          </p>
-          <a class="editorial-link" href={`${base}coils/`}>Design coils &rarr;</a>
-        </div>
+    <div class="band-inner split feature">
+      <img {...large("shape")} loading="lazy" alt="The outer surface of a stellarator plasma, coloured by magnetic field strength" />
+      <div>
+        <p class="step">Step 1</p>
+        <h2>Create the shape</h2>
+        <p>Start from a ready-made design, bend it with sliders and watch the plasma change in 3D.</p>
+        <a class="editorial-cta" href={`${base}explore/?nearax=precise-qa`}>Open the builder</a>
+        <p class="note">Colour shows the strength of the magnetic field.</p>
       </div>
     </div>
   </section>
 
   <section class="band band-white">
     <div class="band-inner">
-      <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 1rem; margin-bottom: 1.75rem;">
-        <div>
-          <p class="page-kicker">Open-Source Software</p>
-          <h2 style="margin: 0; font-size: clamp(1.65rem, 2.6vw, 2.15rem);">
-            UWPlasma differentiable JAX codes
-          </h2>
+      <p class="step">Step 2</p>
+      <h2>Get the coils</h2>
+      <p class="intro">
+        Coils carry the current that makes the magnetic field. Press Build Coils in the builder to use your own
+        shape, or start with the one shown here. There are two ways to design them.
+      </p>
+      <div class="pair">
+        <div class="feature">
+          <img {...large("filament-coils")} loading="lazy" alt="Separate coils around the same stellarator plasma" />
+          <h3>Filament coils</h3>
+          <p>Each coil is one closed wire, bent until the field along the centre of the plasma is right.</p>
+          <a class="editorial-cta" href={`${base}coils/?method=filament`}>Design filament coils</a>
         </div>
-        <a class="editorial-link" href={`${base}codes/`}>All software &rarr;</a>
+        <div class="feature">
+          <img {...large("winding-surface-coils")} loading="lazy" alt="Coils lying on a surface that wraps around the plasma, cut open to show the plasma inside" />
+          <h3>Coils on a winding surface</h3>
+          <p>All coils lie on one surface around the plasma, and you choose how far away it is.</p>
+          <a class="editorial-cta" href={`${base}coils/?method=winding-surface`}>Design winding-surface coils</a>
+        </div>
       </div>
+    </div>
+  </section>
 
-      <div class="table-wrap">
-        <table class="index-list">
-          <thead>
-            <tr>
-              <th>Package</th>
-              <th>Domain</th>
-              <th>Description</th>
-              <th>Repository</th>
-            </tr>
-          </thead>
-          <tbody>
-            {codeEntries.map((c) => (
-              <tr>
-                <td class="index-name">{c.data.name}</td>
-                <td class="index-cat">{c.data.category}</td>
-                <td style="color: var(--ink-secondary); white-space: normal; max-width: 56ch;">
-                  {c.data.summary}
-                </td>
-                <td style="white-space: nowrap;">
-                  <a href={c.data.repo} target="_blank" rel="noopener noreferrer">
-                    GitHub &rarr;
-                  </a>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+  <section class="band band-stone export">
+    <div class="band-inner split">
+      <div>
+        <p class="step">Step 3</p>
+        <h2>Export your design</h2>
+        <p>Download buttons in the builder and on the coil page save files for open-source codes.</p>
       </div>
+      <dl>
+        <dt>Shape</dt>
+        <dd>VMEC input file, and Python scripts for VMEX, NEARAX and ESSOS</dd>
+        <dt>Coils</dt>
+        <dd>ESSOS JSON, MAKEGRID coils file and Python script</dd>
+      </dl>
+    </div>
+  </section>
+
+  <section class="band band-white">
+    <div class="band-inner">
+      <div class="head">
+        <div>
+          <h2>Or start from the database</h2>
+          <p class="intro">
+            Over 245,000 stellarators to search. Filter by rotational transform, beta and elongation, and open any
+            of them in 3D.
+          </p>
+        </div>
+        <a class="editorial-cta" href={`${base}catalog/`}>Browse the database</a>
+      </div>
+      <ul class="gallery">
+        {designs.map((d) => (
+          <li>
+            <a href={`${base}nearax/?slug=${d.slug}`}>
+              <img src={picture(`design-${d.slug}`)} width="480" height="330" loading="lazy" alt="" />
+              <span>{d.name}</span>
+              <small>{d.periods} field periods</small>
+            </a>
+          </li>
+        ))}
+      </ul>
+      <p class="note">QA, QH and QI are three kinds of magnetic field that keep particles well confined.</p>
     </div>
   </section>
 
   <section class="band band-stone">
-    <div class="band-inner-narrow prose">
-      <p class="page-kicker">Background</p>
+    <div class="band-inner">
+      <div class="head">
+        <div>
+          <h2>Our codes</h2>
+          <p class="intro">Free, open-source programs for fusion research, written in Python with JAX.</p>
+        </div>
+        <a class="editorial-link" href={`${base}codes/`}>What each code does &rarr;</a>
+      </div>
+      <ul class="codes">
+        {codeEntries.map((c) => (
+          <li>
+            <a href={c.data.repo} target="_blank" rel="noopener noreferrer">{c.data.name}</a>
+            <small>{c.data.category}</small>
+          </li>
+        ))}
+      </ul>
+    </div>
+  </section>
+
+  <section class="band band-white">
+    <div class="band-inner-narrow about">
       <Content />
+      <a class="editorial-link" href={`${base}science/`}>How stellarators work &rarr;</a>
     </div>
   </section>
 </BaseLayout>
+
+<style>
+  h1,
+  h2,
+  h3 {
+    margin: 0;
+    text-wrap: balance;
+  }
+  h1 {
+    font-size: clamp(2.3rem, 4.6vw, 3.9rem);
+    line-height: 1.06;
+  }
+  h2 {
+    font-size: clamp(1.7rem, 3vw, 2.5rem);
+  }
+  h3 {
+    font-size: 1.4rem;
+  }
+  p {
+    margin: 0;
+    color: var(--ink-secondary);
+  }
+  img {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+  ul,
+  dl {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .band {
+    padding: clamp(2.75rem, 5vw, 4rem) 0;
+  }
+
+  .hero,
+  .split {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
+    gap: 2rem 4rem;
+    align-items: center;
+  }
+  .hero {
+    padding-top: 2.5rem;
+    padding-bottom: 3rem;
+  }
+  .lead {
+    margin: 1.2rem 0 1.8rem;
+    font-size: 1.15rem;
+    max-width: 38ch;
+  }
+  .big {
+    font-size: 1.08rem;
+    padding: 0.9rem 1.7rem;
+  }
+  .jump {
+    margin-top: 1.5rem;
+  }
+  .jump a {
+    display: inline-block;
+    padding: 0.3rem 0;
+    font-weight: 500;
+    text-decoration: underline;
+    text-decoration-color: var(--rule-strong);
+  }
+
+  .step {
+    margin-bottom: 0.4rem;
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .intro {
+    margin-top: 0.6rem;
+    font-size: 1.05rem;
+    max-width: 60ch;
+  }
+  .note {
+    margin-top: 1.4rem;
+    font-size: 0.85rem;
+    color: var(--ink-muted);
+  }
+
+  /* The action covers its whole feature, so the picture is clickable too. */
+  .feature {
+    position: relative;
+  }
+  .feature .editorial-cta::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+  }
+  .feature:hover .editorial-cta {
+    background: var(--accent-dark);
+  }
+  .split.feature {
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  }
+  .split h2 + p {
+    margin: 0.8rem 0 1.5rem;
+    font-size: 1.1rem;
+    max-width: 40ch;
+  }
+
+  .pair {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 2.5rem 4rem;
+    margin-top: 1.5rem;
+  }
+  .pair p {
+    margin: 0.5rem 0 1.2rem;
+    max-width: 46ch;
+  }
+
+  .export {
+    padding: 3rem 0;
+  }
+  .export h2 + p {
+    margin-bottom: 0;
+  }
+  dt {
+    font-family: var(--display);
+    font-size: 1.15rem;
+    font-weight: 600;
+  }
+  dd {
+    margin: 0.1rem 0 1rem;
+    color: var(--ink-secondary);
+  }
+
+  .head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: end;
+    gap: 1.25rem 2rem;
+  }
+  .gallery {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 2rem;
+    margin-top: 2rem;
+  }
+  .gallery a {
+    display: block;
+    color: var(--ink);
+  }
+  .gallery img {
+    transition: transform 200ms ease;
+  }
+  .gallery a:hover img {
+    transform: scale(1.04);
+  }
+  .gallery span,
+  small {
+    display: block;
+  }
+  .gallery span {
+    margin-top: 0.5rem;
+    font-weight: 600;
+  }
+  small {
+    font-size: 0.85rem;
+    color: var(--ink-muted);
+  }
+
+  .codes {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(200px, 44%), 1fr));
+    gap: 1.25rem 1.5rem;
+    margin-top: 2rem;
+  }
+  .codes a {
+    font-family: var(--display);
+    font-size: 1.1rem;
+    font-weight: 600;
+  }
+
+  .about :global(h2) {
+    margin: 0 0 0.8rem;
+    font-size: 1.6rem;
+  }
+  .about :global(p) {
+    margin: 0 0 1rem;
+    color: var(--ink-secondary);
+  }
+
+  @media (max-width: 860px) {
+    .hero,
+    .split,
+    .split.feature,
+    .pair {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .hero {
+      padding-top: 1.75rem;
+    }
+    .gallery {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 1.5rem 1rem;
+    }
+  }
+</style>
