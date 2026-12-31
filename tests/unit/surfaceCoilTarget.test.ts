@@ -81,7 +81,8 @@ describe("plasma surfaces from VMEC files", () => {
     );
     const s = parseWout(file, "test");
     expect([s.nfp, s.scale, s.hasPlasmaField]).toEqual([4, 3, true]);
-    expect(s.B0).toBeCloseTo(2, 2);
+    // The centre line moves up and down with slope 0.4 / 3, so it is longer than the circle by 0.16 / 18
+    expect(s.B0).toBeCloseTo(2 * (1 + 0.16 / 18), 2);
     expect(s.boundary.modes[1]).toEqual([0, 1, 0.1 / 3, 0.1 / 3]);
   });
 

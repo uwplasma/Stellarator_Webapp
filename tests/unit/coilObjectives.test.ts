@@ -183,7 +183,7 @@ describe("augmented Lagrangian", () => {
     const missedBy = (r: FieldJetCoilResult) =>
       r.limits
         .filter((l) => !l.met)
-        .reduce((sum, { id, value, limit }) => sum + Math.log(id.endsWith("Distance") ? limit / value : value / limit), 0);
+        .reduce((sum, { id, value, limit }) => sum + Math.log(limitRatio(id, value, limit)), 0);
     const seen: number[] = [];
     const r = solveFieldJetCoils({ ...input, objectives, method: "augmented" }, (present) => seen.push(missedBy(present)));
     expect(missedBy(r)).toBeLessThanOrEqual(Math.min(...seen));
@@ -252,7 +252,7 @@ describe("continuing and exporting", () => {
     const run = { ...input, method: "augmented" as const, maxIterations: 20 };
     const circles = solveFieldJetCoils({ ...run, objectives });
     expect([circles.isStart, circles.startedFrom]).toEqual([true, "circles"]);
-    const next = solveFieldJetCoils({ ...run, start: { dofs: circles.dofs, fourierOrder: circles.fourierOrder } });
+    const next = solveFieldJetCoils({ ...run, method: "weighted", start: { dofs: circles.dofs, fourierOrder: circles.fourierOrder } });
     expect([next.isStart, next.startedFrom]).toEqual([false, "coils"]);
   });
 
