@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CoilFilament, CoilSolveInput, CoilSolveResult } from "../lib/coilSolver";
-import { COIL_TERMS, type CoilMethod, type CoilObjectives, type CoilTermId, type CoilTermSetting } from "../lib/coilObjectives";
+import { COIL_TERMS, limitRatio, type CoilMethod, type CoilObjectives, type CoilTermId, type CoilTermSetting } from "../lib/coilObjectives";
 import {
   defaultCoilObjectives,
   getRecommendedCoilDefaults,
@@ -9,7 +9,7 @@ import {
   type FieldJetCoilResult,
   type NearAxisFieldJetTarget,
 } from "../lib/fieldJetCoilSolver";
-import { entryToFieldJetTarget } from "../lib/catalogCoilTarget";
+import { entryBoundaryAt, entryToFieldJetTarget } from "../lib/catalogCoilTarget";
 import { parseVmecInput, parseWout, surfaceCoilTarget, type PlasmaSurface } from "../lib/surfaceCoilTarget";
 import type { BoozerHeatmap } from "../lib/nearAxisMath";
 import {
@@ -25,6 +25,7 @@ import {
   coilPressureNote,
   coilSpacing,
   failsSpacingSlug,
+  fieldLineVerdict,
   nameWithPeriods,
   SPACING_RULE_FAILED,
   windingSurfaceNote,
@@ -48,6 +49,7 @@ import {
   type NearaxScriptSpec,
 } from "../lib/wave2Exports";
 import CoilObjectivesPanel from "./CoilObjectivesPanel";
+import FieldLinePlot from "./FieldLinePlot";
 import CoilRunPlot from "./CoilRunPlot";
 import FluxSurface3D from "./FluxSurface3D";
 
@@ -152,8 +154,9 @@ const SEARCH_SUMMARY = {
   axis: "The solver makes the field error on the magnetic axis small, within the limits you set.",
 };
 
-/** Name of the choice that holds an uploaded surface. */
+/** Choices that hold an exact surface: a file of the user, or a design solved with VMEX, as "vmex:" and its slug. */
 const UPLOAD = "upload";
+const VMEX = "vmex:";
 
 /** B.n/B on one field period of the plasma surface, blue inward and red outward. */
 function NormalFieldMap({ res }: { res: FieldJetCoilResult }) {
@@ -374,10 +377,14 @@ export default function CoilSolverStudio({ baseUrl, purpose }: CoilSolverStudioP
   const [entries, setEntries] = useState<NearaxDatabaseEntry[]>([]);
   const [builderSurface, setBuilderSurface] = useState<ValidatedBuilderHandoff | null>(null);
   const [handoffError, setHandoffError] = useState<string | null>(null);
-  const [sourceId, setSourceId] = useState<string>("precise-qa");
+  const [sourceId, setSourceId] = useState<string>(purpose === "surface" ? `${VMEX}qa-precise` : "precise-qa");
   const [method, setMethod] = useState<"field-jet" | "regcoil">("field-jet");
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [upload, setUpload] = useState<PlasmaSurface | null>(null);
+  // Exact surfaces read so far, by their choice, and the VMEX designs on offer
+  const [surfaces, setSurfaces] = useState<Record<string, PlasmaSurface>>({});
+  const [vmexDesigns, setVmexDesigns] = useState([{ slug: "qa-precise", name: "Precise QA", nfp: 2 }]);
+  /** Minor radius of a near-axis surface as chosen on the page [m]. */
+  const [chosenRadius, setChosenRadius] = useState<number | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
 
   // Smooth, well-conditioned defaults for Near-Axis Filament Coils
@@ -389,7 +396,7 @@ export default function CoilSolverStudio({ baseUrl, purpose }: CoilSolverStudioP
   const [edits, setEdits] = useState<CoilRun["edits"]>({});
   const [coilMethod, setCoilMethod] = useState<CoilMethod>("weighted");
   const [run, setRun] = useState<CoilRun>({ edits: {}, coilMethod: "weighted", id: 0 });
-  const startRun = (start?: CoilRun["start"]) => setRun({ edits, coilMethod, start, id: run.id + 1 });
+  const startRun = (start?: CoilRun["start"], by = coilMethod) => setRun({ edits, coilMethod: by, start, id: run.id + 1 });
 
   // Smooth defaults for Winding-Surface Coils (REGCOIL)
   const [coilDistance, setCoilDistance] = useState<number>(initDefs.regcoilDistance);
@@ -516,29 +523,56 @@ export default function CoilSolverStudio({ baseUrl, purpose }: CoilSolverStudioP
     };
   }, [base]);
 
+  const chooseSurface = (id: string, surface: PlasmaSurface) => {
+    const { plasmaRadius } = surfaceCoilTarget(surface);
+    setSurfaces((last) => ({ ...last, [id]: surface }));
+    setUploadError(null);
+    setSourceId(id);
+    applyRecommendedDefaults(surface.nfp, 1, plasmaRadius);
+  };
+
   const readUpload = async (file: File) => {
     try {
       const name = sanitizeExportSlug(file.name.replace(/^(input\.|wout_)|\.(nc|txt)$/g, ""));
       const isWout = /\.nc$/i.test(file.name);
-      const surface = isWout ? parseWout(await file.arrayBuffer(), name) : parseVmecInput(await file.text(), name);
-      const target = surfaceCoilTarget(surface);
-      setUpload(surface);
-      setUploadError(null);
-      setSourceId(UPLOAD);
-      applyRecommendedDefaults(surface.nfp, 1, target.plasmaRadius);
+      chooseSurface(UPLOAD, isWout ? parseWout(await file.arrayBuffer(), name) : parseVmecInput(await file.text(), name));
     } catch (err) {
       setUploadError(err instanceof RangeError ? "This is not a VMEC wout file." : err instanceof Error ? err.message : String(err));
     }
   };
 
+  useEffect(() => {
+    if (purpose !== "surface") return;
+    fetch(`${base}data/vmex-db-v1/index.json`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { designs?: typeof vmexDesigns } | null) => data?.designs?.length && setVmexDesigns(data.designs))
+      .catch(() => undefined); // the first design is always there
+  }, [base, purpose]);
+
+  useEffect(() => {
+    if (!sourceId.startsWith(VMEX) || surfaces[sourceId]) return;
+    let active = true;
+    const slug = sourceId.slice(VMEX.length);
+    fetch(`${base}data/vmex-db-v1/inputs/input.${slug}`)
+      .then((res) => (res.ok ? res.text() : Promise.reject(new Error(`HTTP ${res.status}`))))
+      .then((text) => active && chooseSurface(sourceId, parseVmecInput(text, slug)))
+      .catch((err) => active && setUploadError(`Could not load this design: ${err instanceof Error ? err.message : err}`));
+    return () => {
+      active = false;
+    };
+  }, [base, sourceId, surfaces]);
+
+  const exact = surfaces[sourceId] ?? null;
+  const isExact = sourceId === UPLOAD || sourceId.startsWith(VMEX);
+
   const activePlasma = useMemo(() => {
-    if (sourceId === UPLOAD) {
-      if (!upload) return null;
-      const target = surfaceCoilTarget(upload);
+    if (isExact) {
+      if (!exact) return null;
+      const target = surfaceCoilTarget(exact);
       return {
-        name: upload.name,
-        slug: upload.slug,
-        nfp: upload.nfp,
+        name: vmexDesigns.find(({ slug }) => VMEX + slug === sourceId)?.name ?? exact.name,
+        slug: exact.slug,
+        nfp: exact.nfp,
         minR0: 1,
         minLGradB: undefined,
         plasmaRadius: target.plasmaRadius,
@@ -547,7 +581,7 @@ export default function CoilSolverStudio({ baseUrl, purpose }: CoilSolverStudioP
         axisG0: undefined,
         I2: 0,
         p2: 0,
-        boundary: upload.boundary,
+        boundary: exact.boundary,
         boozer: null as BoozerHeatmap | null,
         fieldJetTarget: target,
         scriptSpec: null,
@@ -597,6 +631,7 @@ export default function CoilSolverStudio({ baseUrl, purpose }: CoilSolverStudioP
     }
     const found = entries.find((e) => e.slug === sourceId) ?? entries[0] ?? null;
     if (!found) return null;
+    const boundary = (chosenRadius && entryBoundaryAt(found, chosenRadius)) || found.vmec_boundary;
     const boozer: BoozerHeatmap = {
       nPhi: found.boozer_b.nPhi,
       nTheta: found.boozer_b.nTheta,
@@ -610,18 +645,18 @@ export default function CoilSolverStudio({ baseUrl, purpose }: CoilSolverStudioP
       nfp: found.nfp,
       minR0: found.metrics.min_R0,
       minLGradB: found.metrics.min_L_grad_B,
-      plasmaRadius: found.metrics.eval_radius,
+      plasmaRadius: boundary.r,
       B0: found.inputs.B0 ?? found.inputs.B0_vals?.[0] ?? 1.0,
       B0Vals: found.inputs.B0_vals,
       axisG0: found.metrics.G0,
       I2: found.inputs.I2 ?? 0.0,
       p2: found.inputs.p2 ?? 0.0,
-      boundary: found.vmec_boundary,
-      boozer,
-      fieldJetTarget: entryToFieldJetTarget(found),
+      boundary,
+      boozer: chosenRadius ? null : boozer,
+      fieldJetTarget: entryToFieldJetTarget(found, boundary),
       scriptSpec: entryToSpec(found),
     };
-  }, [sourceId, builderSurface, entries, upload]);
+  }, [sourceId, builderSurface, entries, exact, vmexDesigns, chosenRadius]);
 
   const eligibility = useMemo(() => {
     if (!activePlasma) return null;
@@ -675,6 +710,12 @@ export default function CoilSolverStudio({ baseUrl, purpose }: CoilSolverStudioP
     return out;
   };
   const objectives = withEdits(edits);
+  const { second, I2, p2 } = activePlasma?.fieldJetTarget ?? {};
+  const noSecondReason = second
+    ? null
+    : I2 || p2
+      ? "Off, because pressure and current in the plasma make a part of them that is not known here."
+      : "Not available, because this design is known only to first order.";
   const noFieldReason =
     method === "field-jet" && activePlasma?.fieldJetTarget && !hasFieldObjective(withEdits(run.edits), purpose)
       ? `${NO_FIELD_OBJECTIVE[purpose]} Then press Start again.`
@@ -694,6 +735,7 @@ export default function CoilSolverStudio({ baseUrl, purpose }: CoilSolverStudioP
               "field-jet",
               sourceId,
               activePlasma.slug,
+              activePlasma.boundary.r,
               coilsPerHalfPeriod,
               coilRadius,
               fourierOrder,
@@ -705,6 +747,7 @@ export default function CoilSolverStudio({ baseUrl, purpose }: CoilSolverStudioP
               "regcoil",
               sourceId,
               activePlasma.slug,
+              activePlasma.boundary.r,
               coilsPerHalfPeriod,
               coilDistance,
               log10Lambda,
@@ -845,6 +888,27 @@ export default function CoilSolverStudio({ baseUrl, purpose }: CoilSolverStudioP
     method === "field-jet" && !activeBlockedReason && fjReconciled.canExport
       ? fjReconciled.currentResult
       : null;
+  // Field lines of the final coils, in a space around the plasma that stays clear of them
+  const fieldLines = useMemo(
+    () =>
+      validFj && activePlasma && boundaryValid
+        ? {
+            coils: validFj.coils,
+            nfp: validFj.nfp,
+            boundary: activePlasma.boundary,
+            margin: Math.min(0.6 * validFj.minCoilPlasmaDistance, activePlasma.plasmaRadius),
+          }
+        : null,
+    [validFj, activePlasma, boundaryValid]
+  );
+
+  const [lineResult, setLineResult] = useState<{ of: object; closed: number | null; plasmaRadius: number } | null>(null);
+  const onFieldLines = (closed: number | null, plasmaRadius: number) =>
+    fieldLines && setLineResult({ of: fieldLines, closed, plasmaRadius });
+  const lineVerdict =
+    lineResult && lineResult.of === fieldLines
+      ? fieldLineVerdict({ closedRadius: lineResult.closed, plasmaRadius: lineResult.plasmaRadius, onAxis: purpose === "axis" })
+      : null;
   const validReg =
     method === "regcoil" && !activeBlockedReason && regReconciled.canExport
       ? regReconciled.currentResult
@@ -897,7 +961,11 @@ export default function CoilSolverStudio({ baseUrl, purpose }: CoilSolverStudioP
   const verdict = validFj
     ? coilVerdict({
         failsSpacing: spacingProblem !== null,
-        limits: validFj.limits.map(({ id, met }) => ({ label: COIL_TERMS.find((term) => term.id === id)!.label, met })),
+        limits: validFj.limits.map(({ id, met, value, limit }) => ({
+          label: COIL_TERMS.find((term) => term.id === id)!.label,
+          met,
+          excess: limitRatio(id, value, limit) - 1,
+        })),
         bnOverB: purpose === "surface" ? validFj.plasmaBnOverB : null,
         axisError: purpose === "axis" ? validFj.finalBRelError : 0,
         gradientError: purpose === "axis" ? validFj.finalGradBRelError : 0,
@@ -910,8 +978,8 @@ export default function CoilSolverStudio({ baseUrl, purpose }: CoilSolverStudioP
 
   /** Coils in the size and field of an uploaded plasma. */
   const inFileSize = (coils: CoilFilament[]): CoilFilament[] => {
-    if (sourceId !== UPLOAD || !upload) return coils;
-    const { scale, B0 } = upload;
+    if (!exact) return coils;
+    const { scale, B0 } = exact;
     return coils.map((c) => ({
       ...c,
       points: c.points.map((v) => v * scale),
@@ -1067,6 +1135,7 @@ export default function CoilSolverStudio({ baseUrl, purpose }: CoilSolverStudioP
               onChange={(e) => {
                 const next = e.target.value;
                 setSourceId(next);
+                setChosenRadius(null);
                 if (next !== "live-builder") setHandoffError(null);
                 if (next === "live-builder" && builderSurface) {
                   applyRecommendedDefaults(
@@ -1075,8 +1144,8 @@ export default function CoilSolverStudio({ baseUrl, purpose }: CoilSolverStudioP
                     builderSurface.boundary.r || 0.05,
                     builderSurface.minLGradB
                   );
-                } else if (next === UPLOAD && upload) {
-                  applyRecommendedDefaults(upload.nfp, 1, surfaceCoilTarget(upload).plasmaRadius);
+                } else if (surfaces[next]) {
+                  chooseSurface(next, surfaces[next]);
                 } else {
                   const hit = entries.find((item) => item.slug === next);
                   if (hit) {
@@ -1095,12 +1164,25 @@ export default function CoilSolverStudio({ baseUrl, purpose }: CoilSolverStudioP
                   Live Builder: {nameWithPeriods(builderSurface.name, builderSurface.nfp)}
                 </option>
               )}
-              {upload && <option value={UPLOAD}>Your file: {nameWithPeriods(upload.name, upload.nfp)}</option>}
-              {entries.map((e) => (
-                <option key={e.slug} value={e.slug}>
-                  [{e.family} {e.order}] {e.name}
-                </option>
-              ))}
+              {surfaces[UPLOAD] && (
+                <option value={UPLOAD}>Your file: {nameWithPeriods(surfaces[UPLOAD].name, surfaces[UPLOAD].nfp)}</option>
+              )}
+              {purpose === "surface" && (
+                <optgroup label="Exact surfaces, solved with VMEX">
+                  {vmexDesigns.map(({ slug, name, nfp }) => (
+                    <option key={slug} value={VMEX + slug}>
+                      {nameWithPeriods(name, nfp)}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+              <optgroup label={purpose === "surface" ? "Near-axis surfaces, approximate" : "Near-axis designs"}>
+                {entries.map((e) => (
+                  <option key={e.slug} value={e.slug}>
+                    [{e.family} {e.order}] {e.name}
+                  </option>
+                ))}
+              </optgroup>
             </select>
 
             {purpose === "surface" && (
@@ -1112,11 +1194,37 @@ export default function CoilSolverStudio({ baseUrl, purpose }: CoilSolverStudioP
                   onChange={(e) => e.target.files?.[0] && void readUpload(e.target.files[0])}
                 />
                 {uploadError && <p role="alert">{uploadError}</p>}
-                <p>
-                  {sourceId === UPLOAD && upload
-                    ? `The page works at a major radius of 1 m and a field of 1 T. Downloads have the size of your file, ${upload.scale.toPrecision(3)} m and ${upload.B0.toPrecision(3)} T.${upload.hasPlasmaField ? " Your plasma has pressure or current. The field it makes is left out, so B·n of the coils alone is not the full answer." : ""}`
-                    : "This surface comes from a near-axis expansion, so it is approximate. The error grows with the minor radius. To choose another radius, use the Live Builder."}
-                </p>
+                {isExact ? (
+                  exact && (
+                    <p>
+                      {`The page works at a major radius of 1 m and a field of 1 T. Downloads have the size of the design, ${exact.scale.toPrecision(3)} m and ${exact.B0.toPrecision(3)} T.`}
+                      {exact.hasPlasmaField &&
+                        " This plasma has pressure or current. The field it makes is left out, so B·n of the coils alone is not the full answer."}
+                    </p>
+                  )
+                ) : (
+                  <>
+                    {sourceId !== "live-builder" && activePlasma && (
+                      <div className="slider-row">
+                        <label htmlFor="surface-radius">Minor radius</label>
+                        <input
+                          id="surface-radius"
+                          type="range"
+                          min={0.02}
+                          max={0.15}
+                          step={0.005}
+                          value={activePlasma.boundary.r}
+                          onChange={(e) => setChosenRadius(Number(e.target.value))}
+                        />
+                        <span className="mono">{activePlasma.boundary.r.toFixed(3)} m</span>
+                      </div>
+                    )}
+                    <p>
+                      This surface comes from a near-axis expansion, so it is approximate. The error grows with the minor
+                      radius.
+                    </p>
+                  </>
+                )}
               </div>
             )}
 
@@ -1206,6 +1314,7 @@ export default function CoilSolverStudio({ baseUrl, purpose }: CoilSolverStudioP
                     method={coilMethod}
                     purpose={purpose}
                     hasSurface={boundaryValid}
+                    noSecond={noSecondReason}
                     onChange={(id, change) => setEdits({ ...edits, [id]: { ...edits[id], ...change } })}
                     onMethod={setCoilMethod}
                   />
@@ -1545,10 +1654,27 @@ export default function CoilSolverStudio({ baseUrl, purpose }: CoilSolverStudioP
           )}
 
           {verdict && (
-            <div className={`${verdict.good ? "info-banner" : "alert-banner"} msg-first`} role="status">
+            <div className={`${verdict.good && lineVerdict?.good !== false ? "info-banner" : "alert-banner"} msg-first`} role="status">
               <strong>{verdict.text}</strong>
+              {fieldLines && ` ${lineVerdict?.text ?? "Following the field lines of these coils."}`}
               {validFj && (validFj.excludedPlasmaCurrent || validFj.excludedPlasmaPressure) && " The field made by the plasma is left out."}
               {stopped && " You stopped the search, so these are the coils at that step."}
+              {validFj && run.coilMethod === "weighted" && validFj.limits.some(({ met }) => !met) && (
+                <p className="coil-enforce">
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    disabled={isSolving}
+                    onClick={() => {
+                      setCoilMethod("augmented");
+                      startRun({ dofs: validFj.dofs, fourierOrder: validFj.fourierOrder }, "augmented");
+                    }}
+                  >
+                    Enforce the limits
+                  </button>{" "}
+                  goes on from these coils with the augmented Lagrangian.
+                </p>
+              )}
               {(spacingProblem || boundaryErrorReason || coilWarnings.length > 0 || physicsNotes.length > 0) && (
                 <ul className="coil-notes">
                   {spacingProblem && (
@@ -1631,6 +1757,12 @@ export default function CoilSolverStudio({ baseUrl, purpose }: CoilSolverStudioP
                     <div className="stat-label">Field gradient error on the axis</div>
                     <div className="stat-value">{(100 * validFj.finalGradBRelError).toFixed(1)}%</div>
                   </div>
+                  {validFj.finalSecondError !== null && (
+                    <div className="stat-card">
+                      <div className="stat-label">Second derivative error on the axis</div>
+                      <div className="stat-value">{(100 * validFj.finalSecondError).toFixed(1)}%</div>
+                    </div>
+                  )}
                 </>
               )}
               <div className="stat-card">
@@ -1727,6 +1859,7 @@ export default function CoilSolverStudio({ baseUrl, purpose }: CoilSolverStudioP
 
           {shownFj && <CoilRunPlot history={shownFj.history} purpose={purpose} />}
           {validFj && <FilamentDiagnosticsPlots res={validFj} purpose={purpose} />}
+          {fieldLines && <FieldLinePlot request={fieldLines} onDone={onFieldLines} />}
         </div>
       </div>
     </div>

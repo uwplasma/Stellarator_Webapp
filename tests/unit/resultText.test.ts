@@ -7,6 +7,7 @@ import {
   coilPressureNote,
   coilSpacing,
   coilVerdict,
+  fieldLineVerdict,
   failsSpacingSlug,
   windingSurfaceNote,
   hasUsableRadius,
@@ -147,11 +148,11 @@ describe("boundary fit error", () => {
 
   it("sums up filament coils in one line", () => {
     const base = { failsSpacing: false, bnOverB: 0.0016, axisError: 0.002, gradientError: 0.02 };
-    const length = { label: "Coil length", met: true };
+    const length = { label: "Coil length", met: true, excess: -0.1 };
     expect(coilVerdict({ ...base, limits: [length] })).toEqual({ good: true, text: "All limits met. B·n/B 0.16 %." });
-    expect(coilVerdict({ ...base, limits: [{ ...length, met: false }] })).toEqual({
+    expect(coilVerdict({ ...base, limits: [{ ...length, met: false, excess: 0.043 }] })).toEqual({
       good: false,
-      text: "Limits not met: Coil length. B·n/B 0.16 %.",
+      text: "Limits not met: Coil length by 4 %. B·n/B 0.16 %.",
     });
     expect(coilVerdict({ ...base, limits: [length], unchangedFrom: "circles" }).text).toContain("still the circles at the start");
     expect(coilVerdict({ ...base, limits: [length], unchangedFrom: "coils" }).text).toContain("still the coils you continued from");
@@ -160,5 +161,17 @@ describe("boundary fit error", () => {
     expect(bad.text).toBe(
       "These coils fail our 50 mm spacing rule. No limits are switched on. B·n/B 50.00 %. The field is not close to the target."
     );
+  });
+
+  it("does not call coils a success when their field lines leave", () => {
+    const plasma = { plasmaRadius: 0.07, onAxis: true };
+    expect(fieldLineVerdict({ ...plasma, closedRadius: 0.079 })).toEqual({
+      good: true,
+      text: "Field lines close out to a mean radius of 7.9 cm. The design has 7.0 cm.",
+    });
+    expect(fieldLineVerdict({ ...plasma, closedRadius: 0.01 }).good).toBe(false);
+    const none = fieldLineVerdict({ ...plasma, closedRadius: null });
+    expect(none.good).toBe(false);
+    expect(none.text).toContain("do not close");
   });
 });

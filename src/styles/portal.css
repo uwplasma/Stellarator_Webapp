@@ -738,8 +738,10 @@ table.data-table tr.selected td {
 /* Coil objectives */
 .coil-objectives { margin: 0.6rem 0; font-size: 0.8rem; }
 .coil-objectives h3 { font-size: 0.86rem; margin: 0.9rem 0 0.35rem; }
-.coil-terms, .coil-term { display: grid; grid-template-columns: minmax(0, 1fr) 54px 84px; gap: 0.3rem 0.4rem; align-items: center; }
+.coil-terms, .coil-term { display: grid; grid-template-columns: minmax(0, 1fr) 62px 104px; gap: 0.3rem 0.5rem; align-items: center; }
 .coil-term { grid-column: 1 / -1; }
+.coil-terms { margin-top: 0.9rem; }
+.coil-terms h4 { font-size: 0.8rem; margin: 0; }
 .coil-terms-head { color: var(--ink-muted); font-size: 0.74rem; }
 .coil-term-name, .coil-term-extra, .coil-method label { display: flex; gap: 0.4rem; align-items: flex-start; }
 .coil-term-extra { grid-column: 1 / -1; padding-left: 1.2rem; }
@@ -764,12 +766,13 @@ table.data-table tr.selected td {
   .coil-split .studio-rail > .card:not(.coil-controls) { order: 1; }
 }
 .coil-objectives input[type="checkbox"], .coil-objectives input[type="radio"] { accent-color: var(--accent); margin-top: 0.15rem; }
-.coil-number { width: 54px; padding: 0.2rem 0.3rem; font: inherit; font-family: var(--mono); border: 1px solid var(--rule); border-radius: var(--radius); }
+.coil-number { width: 62px; padding: 0.2rem 0.3rem; font: inherit; font-family: var(--mono); border: 1px solid var(--rule); border-radius: var(--radius); }
 .coil-limit { display: flex; gap: 0.25rem; align-items: center; white-space: nowrap; }
 .coil-limit small { font-size: 0.68rem; }
 .coil-method { border: 0; padding: 0; margin: 0.7rem 0 0; display: grid; gap: 0.35rem; }
 .coil-method legend { font-weight: 600; padding: 0 0 0.25rem; }
 .coil-limits { width: 100%; border-collapse: collapse; font-size: 0.8rem; }
+.coil-limits .mono { white-space: nowrap; }
 .coil-limits th, .coil-limits td { text-align: left; padding: 0.25rem 0.5rem 0.25rem 0; border-bottom: 1px solid var(--rule); }
 
 /* Studio split: slim rail (~26%) + expansive visual canvas (~74%) */
@@ -1098,3 +1101,14 @@ select:focus-visible {
   .models { margin-top: 2.5rem; }
   .model { grid-template-columns: minmax(0, 1fr); padding: 1.25rem 0; }
 }
+
+/* Field lines of the coils */
+.field-lines { padding-top: 1.25rem; border-top: 1px solid var(--rule); }
+.field-lines header { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
+.field-lines h3 { margin: 0; }
+.field-lines p { max-width: 68ch; font-size: 0.9rem; }
+.field-line-plots { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 1rem; }
+.field-line-plots figure { margin: 0; }
+.field-line-plots svg { display: block; width: 100%; height: auto; }
+.field-line-plots figcaption { text-align: center; font-size: 0.8rem; color: var(--ink-muted); }
+.field-lines .field-line-key { font-size: 0.8rem; color: var(--ink-muted); }

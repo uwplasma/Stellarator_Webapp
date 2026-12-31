@@ -50,13 +50,15 @@ function TermRow(props: {
   setting: CoilTermSetting;
   method: CoilMethod;
   hasSurface: boolean;
+  /** Why the design has no second derivatives, or null if it has them. */
+  noSecond: string | null;
   onChange: (change: Partial<CoilTermSetting>) => void;
 }) {
-  const { term, setting, method, hasSurface, onChange } = props;
+  const { term, setting, method, hasSurface, noSecond, onChange } = props;
   const { id, label, help, unit, scale, kind, isMinimum } = term;
   const [weightOk, setWeightOk] = useState(true);
   const [limitOk, setLimitOk] = useState(true);
-  const missing = id === "normalField" && !hasSurface;
+  const missing = (id === "normalField" && !hasSurface) || (id === "axisSecond" && noSecond !== null);
   const canLimit = id === "normalField" && method === "augmented" && !missing;
   const hasLimit = kind === "limit" || (canLimit && setting.asLimit === true);
   return (
@@ -96,7 +98,10 @@ function TermRow(props: {
       )}
       <p className="coil-term-help">
         {help}
-        {missing && " Off, because this design has no valid surface."}
+        {missing &&
+          (id === "normalField"
+            ? " Off, because this design has no valid surface."
+            : ` ${noSecond}`)}
       </p>
       {canLimit && (
         <label className="coil-term-extra">
@@ -120,7 +125,7 @@ const APPROXIMATE_SURFACE = {
 
 /** The objectives of a page, in its own order. */
 function termsFor(purpose: CoilPurpose): CoilTermInfo[] {
-  if (purpose === "surface") return COIL_TERMS.filter(({ id }) => id !== "axisField" && id !== "axisGradient");
+  if (purpose === "surface") return COIL_TERMS.filter(({ id }) => !id.startsWith("axis"));
   const surface = COIL_TERMS.find(({ id }) => id === "normalField")!;
   return [...COIL_TERMS.filter((term) => term !== surface), { ...surface, ...APPROXIMATE_SURFACE }];
 }
@@ -133,10 +138,12 @@ export default function CoilObjectivesPanel(props: {
   method: CoilMethod;
   purpose: CoilPurpose;
   hasSurface: boolean;
+  /** Why the design has no second derivatives, or null if it has them. */
+  noSecond: string | null;
   onChange: (id: CoilTermId, change: Partial<CoilTermSetting>) => void;
   onMethod: (method: CoilMethod) => void;
 }) {
-  const { objectives, resets, method, purpose, hasSurface, onChange, onMethod } = props;
+  const { objectives, resets, method, purpose, hasSurface, noSecond, onChange, onMethod } = props;
   const terms = termsFor(purpose);
   return (
     <section id="coil-objectives" className="coil-objectives">
@@ -145,21 +152,26 @@ export default function CoilObjectivesPanel(props: {
         Weight: how much an objective counts compared with the others. Limit: the largest value allowed, or the smallest for
         a distance.
       </p>
-      <div className="coil-terms">
-        <span />
-        <span className="coil-terms-head">Weight</span>
-        <span className="coil-terms-head">Limit</span>
-        {terms.map((term) => (
-          <TermRow
-            key={`${term.id} ${resets}`}
-            term={term}
-            setting={objectives[term.id]}
-            method={method}
-            hasSurface={hasSurface}
-            onChange={(change) => onChange(term.id, change)}
-          />
-        ))}
-      </div>
+      {(["field", "limit"] as const).map((kind) => (
+        <div key={kind} className="coil-terms">
+          <h4>{kind === "field" ? "What the coils must do" : "Limits"}</h4>
+          <span className="coil-terms-head">Weight</span>
+          <span className="coil-terms-head">{(kind === "limit" || method === "augmented") && "Limit"}</span>
+          {terms
+            .filter((term) => term.kind === kind)
+            .map((term) => (
+              <TermRow
+                key={`${term.id} ${resets}`}
+                term={term}
+                setting={objectives[term.id]}
+                method={method}
+                hasSurface={hasSurface}
+                noSecond={noSecond}
+                onChange={(change) => onChange(term.id, change)}
+              />
+            ))}
+        </div>
+      ))}
       <fieldset className="coil-method">
         <legend>Method</legend>
         <label>

@@ -13,6 +13,7 @@ import { MIN_COIL_GAP_M, coilCurrentNote, coilPressureNote } from "./resultText"
 import type { CoilFilament } from "./coilSolver";
 import {
   axisFieldTerm,
+  axisSecondTerm,
   COIL_TERMS,
   coilDistanceTerm,
   curvatureTerm,
@@ -30,12 +31,13 @@ import {
   type CoilObjectives,
   type CoilState,
   type CoilTermId,
+  type AxisSecondDerivatives,
   type KeepOut,
 } from "./coilObjectives";
 import { minimizeLbfgs, type MinimizeResult } from "./lbfgs";
 import type { NearAxisResult } from "./nearAxisMath";
 import type { NearAxisQiResult } from "./nearAxisQi";
-import { computeAxisFieldJetQs } from "./nearAxisSecondOrder";
+import { axisSecondDerivativesQs, computeAxisFieldJetQs, type NearAxisSecondOrderResult } from "./nearAxisSecondOrder";
 import type { VmecBoundaryData } from "./vmecSurface";
 import { evaluateVmecSurface } from "./vmecSurface";
 
@@ -61,6 +63,8 @@ export interface NearAxisFieldJetTarget {
   I2?: number;
   /** Pressure profile coefficient p2 [Pa/m^2]; vacuum filament optimization requires p2 = 0. */
   p2?: number;
+  /** Second derivatives, for designs of second order. */
+  second?: AxisSecondDerivatives;
   /** Plasma minor radius [m]. */
   plasmaRadius: number;
   /** Optional plasma VMEC boundary for discrete B.n/|B| and coil-plasma clearance checks. */
@@ -115,6 +119,7 @@ export interface CoilRunPoint {
   bnOverB: number | null;
   axisField: number;
   axisGradient: number;
+  axisSecond: number | null;
   /** For each limit in use, how far it is used: 1 at the limit, above 1 if broken. */
   limitUse: Partial<Record<CoilTermId, number>>;
 }
@@ -156,6 +161,8 @@ export interface FieldJetCoilResult {
   finalGradBRelError: number;
   /** Combined field-jet relative error after optimization. */
   finalJetError: number;
+  /** Relative error of the second derivatives on the axis, or null if they are not an objective. */
+  finalSecondError: number | null;
   /** Discrete plasma <|B.n|>/<|B|> if plasmaBoundary was provided. */
   plasmaBnOverB: number | null;
   /** Maximum coil curvature across all base coils [1/m]. */
@@ -246,6 +253,8 @@ export function buildFieldJetTargetFromNearAxis(
     etabar?: number;
     I2?: number;
     p2?: number;
+    /** Second-order solution on the same grid. Used in vacuum only, where coils make the whole field. */
+    r2?: NearAxisSecondOrderResult | null;
     plasmaRadius: number;
     plasmaBoundary?: VmecBoundaryData;
     nEval?: number;
@@ -285,6 +294,11 @@ export function buildFieldJetTargetFromNearAxis(
   const axisBinormals = new Float64Array(nEval * 3);
   const BTarget = new Float64Array(nEval * 3);
   const gradBTarget = new Float64Array(nEval * 9);
+  const full =
+    options.r2?.status === "ok" && !qiSol && I2Val === 0 && p2Val === 0
+      ? axisSecondDerivativesQs(sol as NearAxisResult, options.r2, B0Ref)
+      : null;
+  const second = { normals: axisNormals, binormals: axisBinormals, nnn: new Float64Array(nEval), nnb: new Float64Array(nEval), norm2: 0.0 };
 
   for (let k = 0; k < nEval; k++) {
     const idx = Math.floor((k * nSrc) / nEval) % nSrc;
@@ -309,6 +323,11 @@ export function buildFieldJetTargetFromNearAxis(
     BTarget[k * 3 + 1] = BFull[idx * 3 + 1];
     BTarget[k * 3 + 2] = BFull[idx * 3 + 2];
 
+    if (full) {
+      second.nnn[k] = full.nnn[idx];
+      second.nnb[k] = full.nnb[idx];
+      second.norm2 += 4.0 * (second.nnn[k] ** 2 + second.nnb[k] ** 2);
+    }
     for (let j = 0; j < 9; j++) {
       gradBTarget[k * 9 + j] = gradBFull[idx * 9 + j];
     }
@@ -326,6 +345,7 @@ export function buildFieldJetTargetFromNearAxis(
     axisBinormals,
     BTarget,
     gradBTarget,
+    second: full ? second : undefined,
     I2: I2Val,
     p2: p2Val,
     plasmaRadius: options.plasmaRadius,
@@ -392,7 +412,7 @@ export function isVacuumZeroCurrentZeroPressure(
  */
 export function defaultCoilObjectives(
   input: {
-    target: Pick<NearAxisFieldJetTarget, "nfp" | "B0" | "axisLength" | "plasmaRadius" | "plasmaBoundary">;
+    target: Pick<NearAxisFieldJetTarget, "nfp" | "B0" | "axisLength" | "plasmaRadius" | "plasmaBoundary" | "second">;
   } & Pick<
     FieldJetCoilInput,
     | "coilsPerHalfPeriod"
@@ -414,6 +434,7 @@ export function defaultCoilObjectives(
     normalField: { on: forSurface, weight: NORMAL_FIELD_WEIGHT, limit: 0.005 },
     axisField: { on: !forSurface, weight: 1, limit: 0 },
     axisGradient: { on: !forSurface, weight: input.gradBWeight ?? 0.35, limit: 0 },
+    axisSecond: { on: !forSurface && Boolean(target.second), weight: 0.015, limit: 0 },
     length: { on: true, weight: LENGTH_WEIGHT, limit: input.maxCoilLength ?? DEFAULT_LENGTH_FACTOR * TWO_PI * coilRadius },
     curvature: { on: true, weight: 0.25 * input.curvatureWeight * kappa * kappa, limit: kappa },
     meanSquaredCurvature: { on: false, weight: 1, limit: 8 },
@@ -477,6 +498,7 @@ export function solveFieldJetCoils(
       finalBRelError: Number.NaN,
       initialGradBRelError: Number.NaN,
       finalGradBRelError: Number.NaN,
+      finalSecondError: null,
       finalJetError: Number.NaN,
       plasmaBnOverB: null,
       maxCurvature: Number.NaN,
@@ -652,6 +674,8 @@ export function solveFieldJetCoils(
   let freeCurrent = inUse("axisField") || inUse("axisGradient");
   const axisFit = { B: new Float64Array(nEval * 3), bDiff2: 0.0, gradBDiff2: 0.0, dScale: 0.0 };
 
+  let secondErr = 0.0;
+
   let currentSign = 1.0; // set below so that the first coils give a field along +BTarget
 
   // Points on half a field period of the plasma surface. Stellarator symmetry gives the other half,
@@ -781,6 +805,16 @@ export function solveFieldJetCoils(
     gradBRelErr = Math.sqrt(axisFit.gradBDiff2 * invGradBNorm2);
     let loss = axisFit.bDiff2 * axisWeights[0] + axisFit.gradBDiff2 * axisWeights[1];
     let dIScale = axisFit.dScale / iScale;
+
+    if (target.second && inUse("axisSecond")) {
+      const { weight } = objectives.axisSecond;
+      const { error2, dScale } = axisSecondTerm(
+        target.axisPoints, target.second, weight, pref, allPts, allD1, 3 * fieldEvery, gradAllPts, gradAllD1
+      );
+      secondErr = Math.sqrt(error2);
+      loss += weight * error2;
+      dIScale += dScale / iScale;
+    }
 
     // 2. Normal field on the plasma surface
     if (surface && inUse("normalField")) {
@@ -1129,6 +1163,7 @@ export function solveFieldJetCoils(
       finalBRelError: bRelErr,
       initialGradBRelError,
       finalGradBRelError: gradBRelErr,
+      finalSecondError: target.second && inUse("axisSecond") ? secondErr : null,
       finalJetError: Math.sqrt(0.5 * (bRelErr * bRelErr + gradBRelErr * gradBRelErr)),
       plasmaBnOverB,
       maxCurvature: maxCurv,
@@ -1224,7 +1259,7 @@ export function solveFieldJetCoils(
       }
     }
     const bnOverB = surface && inUse("normalField") ? (reached.normalField ?? null) : null;
-    history.push({ iteration, bnOverB, axisField: bRelErr, axisGradient: gradBRelErr, limitUse });
+    history.push({ iteration, bnOverB, axisField: bRelErr, axisGradient: gradBRelErr, axisSecond: target.second && inUse("axisSecond") ? secondErr : null, limitUse });
     if (onProgress && performance.now() - lastProgress > PROGRESS_INTERVAL) {
       onProgress({ ...describe(order, run), iterations: iteration });
       lastProgress = performance.now();
@@ -1261,7 +1296,7 @@ export function solveFieldJetCoils(
   const atStart = method === "augmented" ? describe(M, { value: valueAndGrad(x, g), iterations: 0, stop: "converged" }) : null;
   const fieldError = (r: FieldJetCoilResult) =>
     inUse("axisField") || inUse("axisGradient")
-      ? Math.hypot(r.finalBRelError, Math.sqrt(0.35) * r.finalGradBRelError)
+      ? Math.hypot(r.finalBRelError, Math.sqrt(0.35) * r.finalGradBRelError, Math.sqrt(objectives.axisSecond.weight) * (r.finalSecondError ?? 0))
       : (r.plasmaBnOverB ?? 0);
   let kept: FieldJetCoilResult | null = null;
   let first: FieldJetCoilResult | null = null;

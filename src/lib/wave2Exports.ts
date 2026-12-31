@@ -490,8 +490,11 @@ export function buildNearaxEssosFieldJetScript(
     });
   const kMax = objectives.curvature.limit.toFixed(2);
   const method = result?.method ?? "weighted";
+  // The coils make the whole field only in vacuum, and only a second-order design has second derivatives
+  const hasSecond = spec.mode !== "qi" && safeOrder(spec.order) !== "r1" && !spec.I2 && !spec.p2;
   const termLines = COIL_TERMS.filter(({ id }) => objectives[id].on && objectives[id].weight > 0)
     .filter(({ id }) => id !== "normalField" || boundary)
+    .filter(({ id }) => id !== "axisSecond" || hasSecond)
     .map(({ id, label, kind }) => {
       const { weight, limit } = objectives[id];
       const isLimit = kind === "limit" || isCoilLimit(id, objectives[id], method);
@@ -676,6 +679,11 @@ else:
 B_norm2 = jnp.sum(B_target ** 2)
 gradB_norm2 = jnp.sum(gradB_target ** 2)
 B0_REF = float(jnp.linalg.norm(B_target[0]))
+if "axisSecond" in TERMS:
+    # Second derivatives along the normal, for the normal and binormal components of the field
+    normals = nearax_sol.geometry.normal_cartesian
+    across = jnp.stack([normals, nearax_sol.geometry.binormal_cartesian], axis=1)
+    second_target = jnp.einsum("pai,pijk,pj,pk->pa", across, nax.total_field_jet(nearax_sol).hessian, normals, normals)
 ${surfaceBlock}
 if INITIAL_COILS_JSON.exists():
     print("2. Continuing from exported browser coils (input file will be preserved):", INITIAL_COILS_JSON)
@@ -704,6 +712,16 @@ def axis_errors(coils):
     err_B = jnp.sum((jax.vmap(bs.B)(axis_pts) - B_target) ** 2) / B_norm2
     err_gradB = jnp.sum((jax.vmap(bs.dB_by_dX)(axis_pts) - gradB_target) ** 2) / gradB_norm2
     return err_B, err_gradB
+
+
+def axis_second_error(coils):
+    """Squared relative error of the second derivatives of the field along the normal of the axis."""
+    gradient = BiotSavart(coils).dB_by_dX
+
+    def at_point(x, n, frame):
+        return frame @ jax.jvp(gradient, (x,), (n,))[1] @ n
+
+    return jnp.sum((jax.vmap(at_point)(axis_pts, normals, across) - second_target) ** 2) / jnp.sum(second_target ** 2)
 
 
 def normal_field(coils):
@@ -738,7 +756,7 @@ def violation(name, limit, coils):
     raise ValueError(name)
 
 
-FIELD_TERMS = ("normalField", "axisField", "axisGradient")
+FIELD_TERMS = ("normalField", "axisField", "axisGradient", "axisSecond")
 LIMITS = [name for name, (_, limit) in TERMS.items() if limit is not None]
 # Ampere's law fixes the current when the field on the axis is not a target or B.n/B is a limit
 FREE_CURRENT = "normalField" not in LIMITS and ("axisField" in TERMS or "axisGradient" in TERMS)
@@ -755,6 +773,8 @@ def term_values(coils, weights, shifts):
         for name, value in zip(("axisField", "axisGradient"), axis_errors(coils)):
             if name in TERMS:
                 values[name] = weights[name] * value
+    if "axisSecond" in TERMS:
+        values["axisSecond"] = weights["axisSecond"] * axis_second_error(coils)
     if "normalField" in TERMS and "normalField" not in LIMITS:
         values["normalField"] = weights["normalField"] * normal_field(coils)[0]
     for name in LIMITS:

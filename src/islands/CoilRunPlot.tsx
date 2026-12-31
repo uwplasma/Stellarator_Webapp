@@ -8,7 +8,7 @@ interface Series {
   values: (number | null)[];
 }
 
-const COLORS = ["#c5050c", "#2a78d6", "#1baf7a"];
+const COLORS = ["#c5050c", "#2a78d6", "#1baf7a", "#6a4ce2"];
 /** One fixed color for each limit, so that it keeps its color when others are switched off. */
 const LIMIT_COLORS: Partial<Record<CoilTermId, string>> = {
   length: "#257de0",
@@ -123,6 +123,7 @@ export default function CoilRunPlot({ history, purpose }: { history: CoilRunPoin
     { label: "B·n/B on the surface", color: COLORS[0], values: points.map((p) => p.bnOverB) },
     { label: "Field on the axis", color: COLORS[1], values: points.map((p) => (onAxis ? p.axisField : null)) },
     { label: "Gradient on the axis", color: COLORS[2], values: points.map((p) => (onAxis ? p.axisGradient : null)) },
+    { label: "Second derivatives on the axis", color: COLORS[3], values: points.map((p) => p.axisSecond) },
   ].filter((s) => s.values.some((v) => v !== null));
 
   return (

@@ -4,6 +4,7 @@ import path from "node:path";
 import { entryToFieldJetTarget } from "../../src/lib/catalogCoilTarget";
 import {
   axisFieldTerm,
+  axisSecondTerm,
   coilDistanceTerm,
   curvatureTerm,
   forceTerm,
@@ -108,6 +109,14 @@ describe("gradients of the coil objectives agree with finite differences", () =>
   const target = { B: new Float64Array(6).fill(0.3), gradB: new Float64Array(18).fill(-0.2) };
   const fit = { B: new Float64Array(6), bDiff2: 0, gradBDiff2: 0, dScale: 0 };
 
+  const second = {
+    normals: Float64Array.from([1, 0, 0, 0.6, 0.8, 0]),
+    binormals: Float64Array.from([0, 1, 0, -0.8, 0.6, 0]),
+    nnn: Float64Array.from([0.4, -0.3]),
+    nnb: Float64Array.from([-0.2, 0.1]),
+    norm2: 4,
+  };
+
   const terms: Record<string, (s: CoilState) => number> = {
     normalField: (s) => normalFieldTerm(surface, weight, 0.1, s.allPts, s.allD1, 3, s.gradAllPts, s.gradAllD1),
     axisField: (s) => {
@@ -118,6 +127,8 @@ describe("gradients of the coil objectives agree with finite differences", () =>
       axisFieldTerm(axis, target, [0, 0.5], 0.1, s.allPts, s.allD1, 3, s.gradAllPts, s.gradAllD1, fit);
       return 0.5 * fit.gradBDiff2;
     },
+    axisSecond: (s) =>
+      0.7 * axisSecondTerm(axis, second, 0.7, 0.1, s.allPts, s.allD1, 3, s.gradAllPts, s.gradAllD1).error2,
     length: (s) => limitValue((p) => lengthTerm(s, 2.0, p)),
     curvature: (s) => limitValue((p) => curvatureTerm(s, 2.5, p)),
     meanSquaredCurvature: (s) => limitValue((p) => meanSquaredCurvatureTerm(s, 4.0, p)),
@@ -132,6 +143,26 @@ describe("gradients of the coil objectives agree with finite differences", () =>
       return terms[name](s);
     });
     expect(error).toBeLessThan(1e-5);
+  });
+
+  it("has the second derivatives of the field that differences give", () => {
+    const s = bentCoils();
+    const [n, b] = [second.normals.slice(3), second.binormals.slice(3)];
+    const h = 1e-3;
+    const field = (step: number) => {
+      const at = axis.slice(3).map((v, k) => v + step * n[k]);
+      const near = { B: new Float64Array(3), bDiff2: 0, gradBDiff2: 0, dScale: 0 };
+      axisFieldTerm(at, target, [0, 0], 0.1, s.allPts, s.allD1, 3, s.gradAllPts, s.gradAllD1, near);
+      return near.B;
+    };
+    const [up, mid, down] = [field(h), field(0), field(-h)];
+    const along = (e: Float64Array) => e.reduce((sum, v, k) => sum + (v * (up[k] - 2 * mid[k] + down[k])) / (h * h), 0);
+    const exact = { normals: n, binormals: b, nnn: Float64Array.of(along(n)), nnb: Float64Array.of(along(b)), norm2: 1 };
+    const error = (goal: typeof exact) =>
+      Math.sqrt(axisSecondTerm(axis.slice(3), goal, 0, 0.1, s.allPts, s.allD1, 3, s.gradAllPts, s.gradAllD1).error2);
+    const size = error({ ...exact, nnn: new Float64Array(1), nnb: new Float64Array(1) });
+    expect(size).toBeGreaterThan(0.1);
+    expect(error(exact) / size).toBeLessThan(1e-3);
   });
 });
 

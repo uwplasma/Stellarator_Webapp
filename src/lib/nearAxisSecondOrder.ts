@@ -181,6 +181,72 @@ export function computeAxisFieldJetQs(
 }
 
 /**
+ * Second derivatives of the vacuum field on the axis along the normal, twice, for its normal (nnn) and binormal (nnb)
+ * components. Matches total_field_jet of NEARAX. Moving along the normal at first order changes r cos(theta) by
+ * a = 1/X1c and r sin(theta) by b = -Y1c/(X1c Y1s). The chain rule then needs the vectors of the second-order solution.
+ */
+export function axisSecondDerivativesQs(
+  sol: NearAxisResult,
+  r2: NearAxisSecondOrderResult,
+  B0: number
+): { nnn: Float64Array; nnb: Float64Array } {
+  const n = sol.nphi;
+  const lp = sol.axis_length / TWO_PI;
+  const { iotaN, curvature, torsion, X1c, Y1c, Y1s } = sol;
+  const { grad_B_axis } = computeAxisFieldJetQs(sol, { rc: [1.0], zs: [0.0], nfp: sol.nfp, etabar: 1.0, B0 });
+  const Dphi = spectralDiffMatrix(n, sol.nfp);
+  type Vectors = [Float64Array, Float64Array, Float64Array];
+  const combine = (f: (i: number) => number) => Float64Array.from({ length: n }, (_, i) => f(i));
+  // Derivative with the toroidal angle of a vector with components along n, b and t. Only n and b are needed.
+  const along = ([x, y, z]: Vectors) => {
+    const [dx, dy] = [matVec(Dphi, x, n), matVec(Dphi, y, n)];
+    const scale = (i: number) => lp / sol.d_l_d_phi[i];
+    return [
+      combine((i) => scale(i) * dx[i] - lp * torsion[i] * y[i] + lp * curvature[i] * z[i]),
+      combine((i) => scale(i) * dy[i] + lp * torsion[i] * x[i]),
+    ];
+  };
+  const zero = new Float64Array(n);
+  const d1: Vectors = [X1c, Y1c, zero];
+  const d2: Vectors = [zero, Y1s, zero];
+  const pair = (mean: Float64Array, cosine: Float64Array, sign: number) => combine((i) => 2 * (mean[i] + sign * cosine[i]));
+  const h11: Vectors = [pair(r2.X20, r2.X2c, 1), pair(r2.Y20, r2.Y2c, 1), pair(r2.Z20, r2.Z2c, 1)];
+  const h22: Vectors = [pair(r2.X20, r2.X2c, -1), pair(r2.Y20, r2.Y2c, -1), pair(r2.Z20, r2.Z2c, -1)];
+  const h12: Vectors = [pair(zero, r2.X2s, 1), pair(zero, r2.Y2s, 1), pair(zero, r2.Z2s, 1)];
+  const [s1, s2, s11, s12, s22] = [d1, d2, h11, h12, h22].map(along);
+
+  const second = [0, 1].map((k) =>
+    combine((i) => {
+      const a = 1 / X1c[i];
+      const b = -Y1c[i] / (X1c[i] * Y1s[i]);
+      const v1 = s1[k][i] + iotaN * d2[k][i];
+      const v2 = s2[k][i] - iotaN * d1[k][i];
+      const v11 = s11[k][i] + 2 * iotaN * h12[k][i];
+      const v12 = s12[k][i] + iotaN * (h22[k][i] - h11[k][i]);
+      const v22 = s22[k][i] - 2 * iotaN * h12[k][i];
+      const change = 2 * curvature[i] * X1c[i];
+      let value = (B0 / lp) * (a * a * (2 * change * v1 + v11) + 2 * a * b * (change * v2 + v12) + b * b * v22);
+      // Less the gradient along the bend of the path
+      const [c, q] = [Math.cos(sol.phi[i]), Math.sin(sol.phi[i])];
+      const turned = (r: number, p: number, z: number) => [r * c - p * q, r * q + p * c, z];
+      const frame = [
+        turned(sol.normalR[i], sol.normalPhi[i], sol.normalZ[i]),
+        turned(sol.binormalR[i], sol.binormalPhi[i], sol.binormalZ[i]),
+        turned(sol.tangentR[i], sol.tangentPhi[i], sol.tangentZ[i]),
+      ];
+      const bend = [0, 1, 2].map((m) => a * a * h11[m][i] + 2 * a * b * h12[m][i] + b * b * h22[m][i]);
+      for (let row = 0; row < 3; row++)
+        for (let col = 0; col < 3; col++) {
+          const step = bend[0] * frame[0][col] + bend[1] * frame[1][col] + bend[2] * frame[2][col];
+          value -= frame[k][row] * grad_B_axis[9 * i + 3 * row + col] * step;
+        }
+      return value;
+    })
+  );
+  return { nnn: second[0], nnb: second[1] };
+}
+
+/**
  * Solve the complete 2nd-order quasisymmetric near-axis equations (B20, X2/Y2/Z2, Mercier,
  * magnetic well, and exact quadratic-map r_singularity) in pure Float64 TypeScript (< 3 ms).
  */

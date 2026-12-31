@@ -11,6 +11,7 @@ export type CoilTermId =
   | "normalField"
   | "axisField"
   | "axisGradient"
+  | "axisSecond"
   | "length"
   | "curvature"
   | "meanSquaredCurvature"
@@ -50,6 +51,7 @@ export const COIL_TERMS: CoilTermInfo[] = [
   { id: "normalField", label: "B·n on the plasma surface", help: "Field that crosses the plasma surface. Smaller is better.", unit: "%", scale: 100, kind: "field" },
   { id: "axisField", label: "Field on the axis", help: "Match the field that the design needs at the centre of the plasma.", unit: "", scale: 1, kind: "field" },
   { id: "axisGradient", label: "Field gradient on the axis", help: "Match how the field changes near the centre. This shapes the plasma.", unit: "", scale: 1, kind: "field" },
+  { id: "axisSecond", label: "Second derivatives on the axis", help: "Match how the field bends near the axis. This keeps field lines closed further out.", unit: "", scale: 1, kind: "field" },
   { id: "length", label: "Coil length", help: "Length of the longest coil. Shorter coils need less conductor.", unit: "m", scale: 1, kind: "limit" },
   { id: "curvature", label: "Largest curvature", help: "Sharpest bend. A curvature of 6 per metre is a bend radius of 17 cm.", unit: "1/m", scale: 1, kind: "limit" },
   { id: "meanSquaredCurvature", label: "Mean squared curvature", help: "Average bending of a coil. A low value keeps the whole coil smooth.", unit: "1/m²", scale: 1, kind: "limit" },
@@ -554,6 +556,87 @@ export function coilDistanceTerm(s: CoilState, limit: number, penalty: LimitPena
 export function plasmaDistanceTerm(s: CoilState, plasma: KeepOut, limit: number, penalty: LimitPenalty): number {
   const share = 1.0 / (s.nSeg * plasma.groupSize);
   return distanceTerm(s.basePts, s.gradBasePts, s.nBase, s.nSeg, plasma, null, limit, share, penalty);
+}
+
+/** Second derivatives of the target field on the axis along the normal n, twice, for the field components along n and b. */
+export interface AxisSecondDerivatives {
+  /** n and b on the axis, three numbers per point. */
+  normals: Float64Array;
+  binormals: Float64Array;
+  nnn: Float64Array;
+  nnb: Float64Array;
+  /** Sum of the squares of the numbers in which nnn and nnb appear, over the points. */
+  norm2: number;
+}
+
+/**
+ * Relative squared error of the second derivatives of the coil field on the axis. Outside the coils the field has no
+ * curl and no divergence. With the gradient known along the axis only two of its second derivatives are free, and
+ * each error in them shows in four of the 27 numbers. Adds weight times the gradient of the error.
+ */
+export function axisSecondTerm(
+  axisPoints: Float64Array,
+  target: AxisSecondDerivatives,
+  weight: number,
+  pref: number,
+  pts: Float64Array,
+  tangents: Float64Array,
+  step: number,
+  gradPts: Float64Array,
+  gradTangents: Float64Array
+): { error2: number; dScale: number } {
+  let error2 = 0.0, dScale = 0.0;
+  const { normals, binormals } = target;
+  for (let p = 0; p < axisPoints.length; p += 3) {
+    const px = axisPoints[p], py = axisPoints[p + 1], pz = axisPoints[p + 2];
+    const nx = normals[p], ny = normals[p + 1], nz = normals[p + 2];
+    const bx = binormals[p], by = binormals[p + 1], bz = binormals[p + 2];
+    let sn = 0.0, sb = 0.0;
+    for (let i = 0; i < pts.length; i += step) {
+      const lx = tangents[i], ly = tangents[i + 1], lz = tangents[i + 2];
+      const dx = px - pts[i], dy = py - pts[i + 1], dz = pz - pts[i + 2];
+      const invR2 = 1.0 / (dx * dx + dy * dy + dz * dz);
+      const invR5 = invR2 * invR2 * Math.sqrt(invR2);
+      const nd = nx * dx + ny * dy + nz * dz;
+      const f = invR5 * (15.0 * nd * nd * invR2 - 3.0);
+      // n . (L x d) and b . (L x d), and b . (L x n)
+      const wx = ly * dz - lz * dy, wy = lz * dx - lx * dz, wz = lx * dy - ly * dx;
+      sn += f * (nx * wx + ny * wy + nz * wz);
+      sb +=
+        f * (bx * wx + by * wy + bz * wz) -
+        6.0 * nd * invR5 * (bx * (ly * nz - lz * ny) + by * (lz * nx - lx * nz) + bz * (lx * ny - ly * nx));
+    }
+    const k = p / 3;
+    const [en, eb] = [pref * sn - target.nnn[k], pref * sb - target.nnb[k]];
+    error2 += (4.0 * (en * en + eb * eb)) / target.norm2;
+    const c = (8.0 * weight * pref) / target.norm2;
+    dScale += c * (en * sn + eb * sb);
+    // One direction q holds both errors: the sum is q . (second derivative of the field along n)
+    const qx = c * (en * nx + eb * bx), qy = c * (en * ny + eb * by), qz = c * (en * nz + eb * bz);
+    const mx = ny * qz - nz * qy, my = nz * qx - nx * qz, mz = nx * qy - ny * qx;
+    for (let i = 0; i < pts.length; i += step) {
+      const lx = tangents[i], ly = tangents[i + 1], lz = tangents[i + 2];
+      const dx = px - pts[i], dy = py - pts[i + 1], dz = pz - pts[i + 2];
+      const invR2 = 1.0 / (dx * dx + dy * dy + dz * dz);
+      const invR5 = invR2 * invR2 * Math.sqrt(invR2);
+      const nd = nx * dx + ny * dy + nz * dz;
+      const f = invR5 * (15.0 * nd * nd * invR2 - 3.0);
+      const h = 6.0 * nd * invR5;
+      gradTangents[i] += f * (dy * qz - dz * qy) - h * mx;
+      gradTangents[i + 1] += f * (dz * qx - dx * qz) - h * my;
+      gradTangents[i + 2] += f * (dx * qy - dy * qx) - h * mz;
+      // u = q x L
+      const ux = qy * lz - qz * ly, uy = qz * lx - qx * lz, uz = qx * ly - qy * lx;
+      const ud = ux * dx + uy * dy + uz * dz;
+      const un = lx * mx + ly * my + lz * mz;
+      const alongN = invR5 * (30.0 * ud * nd * invR2 - 6.0 * un);
+      const radial = 15.0 * invR5 * invR2 * (ud + 2.0 * un * nd - 7.0 * ud * nd * nd * invR2);
+      gradPts[i] -= f * ux + alongN * nx + radial * dx;
+      gradPts[i + 1] -= f * uy + alongN * ny + radial * dy;
+      gradPts[i + 2] -= f * uz + alongN * nz + radial * dz;
+    }
+  }
+  return { error2, dScale };
 }
 
 /**
