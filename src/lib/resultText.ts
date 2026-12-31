@@ -35,6 +35,34 @@ export function coilSpacing(coilGap: number, plasmaGap: number | null, warnings:
   };
 }
 
+/** The one line that says how good the filament coils are. */
+export function coilVerdict(r: {
+  failsSpacing: boolean;
+  limits: { label: string; met: boolean }[];
+  /** B.n/B on the surface, or null without a valid surface. */
+  bnOverB: number | null;
+  axisError: number;
+  gradientError: number;
+}): { good: boolean; text: string } {
+  const missed = r.limits.filter((l) => !l.met).map((l) => l.label);
+  const far = (r.bnOverB ?? 0) > 0.05 || r.axisError > 0.03 || r.gradientError > 0.15;
+  const limits = missed.length
+    ? `Limits not met: ${missed.join(", ")}.`
+    : r.limits.length
+      ? "All limits met."
+      : "No limits are switched on.";
+  const field =
+    r.bnOverB === null
+      ? `Field error on the axis ${(100 * r.axisError).toFixed(2)} %.`
+      : `B·n/B ${(100 * r.bnOverB).toFixed(2)} %.`;
+  return {
+    good: !r.failsSpacing && missed.length === 0 && !far,
+    text: [r.failsSpacing ? SPACING_RULE_FAILED : "", limits, field, far ? "The field is not close to the target." : ""]
+      .filter(Boolean)
+      .join(" "),
+  };
+}
+
 export const SPACING_RULE_FAILED = `These coils fail our ${1000 * MIN_COIL_GAP_M} mm spacing rule.`;
 
 /** Export names are cut to 64 characters, so shorten the name first to keep the suffix. */

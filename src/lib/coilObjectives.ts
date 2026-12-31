@@ -35,6 +35,8 @@ export type CoilMethod = "weighted" | "augmented";
 export interface CoilTermInfo {
   id: CoilTermId;
   label: string;
+  /** One plain line for the page. */
+  help: string;
   /** Shown value and limit = scale * value in SI units. */
   unit: string;
   scale: number;
@@ -45,15 +47,15 @@ export interface CoilTermInfo {
 }
 
 export const COIL_TERMS: CoilTermInfo[] = [
-  { id: "normalField", label: "B·n on the plasma surface", unit: "%", scale: 100, kind: "field" },
-  { id: "axisField", label: "Field on the axis", unit: "", scale: 1, kind: "field" },
-  { id: "axisGradient", label: "Field gradient on the axis", unit: "", scale: 1, kind: "field" },
-  { id: "length", label: "Coil length", unit: "m", scale: 1, kind: "limit" },
-  { id: "curvature", label: "Largest curvature", unit: "1/m", scale: 1, kind: "limit" },
-  { id: "meanSquaredCurvature", label: "Mean squared curvature", unit: "1/m²", scale: 1, kind: "limit" },
-  { id: "coilDistance", label: "Distance between coils", unit: "m", scale: 1, kind: "limit", isMinimum: true },
-  { id: "plasmaDistance", label: "Distance to the plasma", unit: "m", scale: 1, kind: "limit", isMinimum: true },
-  { id: "force", label: "Force between coils", unit: "kN/m", scale: 1e-3, kind: "limit" },
+  { id: "normalField", label: "B·n on the plasma surface", help: "Field that crosses the plasma surface. Smaller is better.", unit: "%", scale: 100, kind: "field" },
+  { id: "axisField", label: "Field on the axis", help: "Match the field that the design needs at the centre of the plasma.", unit: "", scale: 1, kind: "field" },
+  { id: "axisGradient", label: "Field gradient on the axis", help: "Match how the field changes near the centre. This shapes the plasma.", unit: "", scale: 1, kind: "field" },
+  { id: "length", label: "Coil length", help: "Length of the longest coil. Shorter coils need less conductor.", unit: "m", scale: 1, kind: "limit" },
+  { id: "curvature", label: "Largest curvature", help: "Sharpest bend. A curvature of 6 per metre is a bend radius of 17 cm.", unit: "1/m", scale: 1, kind: "limit" },
+  { id: "meanSquaredCurvature", label: "Mean squared curvature", help: "Average bending of a coil. A low value keeps the whole coil smooth.", unit: "1/m²", scale: 1, kind: "limit" },
+  { id: "coilDistance", label: "Distance between coils", help: "Smallest gap between the centre lines of two coils.", unit: "m", scale: 1, kind: "limit", isMinimum: true },
+  { id: "plasmaDistance", label: "Distance to the plasma", help: "Smallest gap between a coil centre line and the plasma.", unit: "m", scale: 1, kind: "limit", isMinimum: true },
+  { id: "force", label: "Force between coils", help: "Largest force per metre from the other coils. The force of a coil on itself is left out.", unit: "kN/m", scale: 1e-3, kind: "limit" },
 ];
 
 export const isCoilLimit = (id: CoilTermId, setting: CoilTermSetting, method: CoilMethod): boolean =>

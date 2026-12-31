@@ -1,4 +1,4 @@
-import { afterEach, describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 import { entryToFieldJetTarget } from "../../src/lib/catalogCoilTarget";
@@ -20,6 +20,7 @@ import {
   getRecommendedCoilDefaults,
   solveFieldJetCoils,
   type FieldJetCoilInput,
+  type FieldJetCoilResult,
 } from "../../src/lib/fieldJetCoilSolver";
 import { evaluateVmecSurface } from "../../src/lib/vmecSurface";
 import { buildNearaxEssosFieldJetScript, type NearaxDatabaseEntry } from "../../src/lib/wave2Exports";
@@ -170,7 +171,51 @@ describe("augmented Lagrangian", () => {
     const r = solveFieldJetCoils({ ...input, objectives, method: "augmented" });
     expect(r.limits.some((l) => !l.met)).toBe(true);
     expect(r.physicsNotes.join(" ")).toContain("No coils were found that meet all limits.");
+    expect(r.converged).toBe(false);
   }, 120_000);
+
+  it("gives the least bad coils when the limits cannot be met", () => {
+    const input = inputFor("precise-qa");
+    const objectives = defaultCoilObjectives(input);
+    objectives.length.limit = 0.5;
+    Object.assign(objectives.normalField, { asLimit: true });
+    const missedBy = (r: FieldJetCoilResult) =>
+      r.limits
+        .filter((l) => !l.met)
+        .reduce((sum, { id, value, limit }) => sum + Math.log(id.endsWith("Distance") ? limit / value : value / limit), 0);
+    const seen: number[] = [];
+    const r = solveFieldJetCoils({ ...input, objectives, method: "augmented" }, (present) => seen.push(missedBy(present)));
+    expect(missedBy(r)).toBeLessThanOrEqual(Math.min(...seen));
+    expect(r.maxCurvature).toBeLessThan(12);
+    expect(r.reached.plasmaDistance!).toBeGreaterThan(0.05);
+  }, 120_000);
+
+  it("gives the same coils with and without progress updates", () => {
+    const input = inputFor("precise-qh");
+    const objectives = defaultCoilObjectives(input);
+    Object.assign(objectives.normalField, { asLimit: true });
+    const run = (onProgress?: () => void) =>
+      solveFieldJetCoils({ ...input, objectives, method: "augmented", maxIterations: 600 }, undefined, onProgress);
+    const quiet = run();
+    // Each look at the clock is one second later, so every recorded step sends an update
+    let now = 0;
+    const clock = vi.spyOn(performance, "now").mockImplementation(() => (now += 1000));
+    let updates = 0;
+    const loud = run(() => updates++);
+    clock.mockRestore();
+    expect(updates).toBeGreaterThan(50);
+    expect(loud.iterations).toBe(quiet.iterations);
+    expect(loud.dofs).toEqual(quiet.dofs);
+  }, 120_000);
+
+  it("speaks of the step limit only when it is reached", () => {
+    const input = inputFor("precise-qa");
+    const full = solveFieldJetCoils({ ...input, method: "augmented" });
+    expect(full.limits.every((l) => l.met)).toBe(true);
+    expect(full.physicsNotes.join(" ")).not.toContain("stopped early");
+    const short = solveFieldJetCoils({ ...input, method: "augmented", maxIterations: 200 });
+    expect(short.physicsNotes.join(" ")).toContain("200-iteration cap");
+  }, 60_000);
 });
 
 describe("continuing and exporting", () => {

@@ -743,6 +743,23 @@ table.data-table tr.selected td {
 .coil-terms-head { color: var(--ink-muted); font-size: 0.74rem; }
 .coil-term-name, .coil-term-extra, .coil-method label { display: flex; gap: 0.4rem; align-items: flex-start; }
 .coil-term-extra { grid-column: 1 / -1; padding-left: 1.2rem; }
+.coil-term-help, .coil-term-bad { grid-column: 1 / -1; margin: 0 0 0.35rem; font-size: 0.74rem; color: var(--ink-muted); }
+.coil-term .coil-term-help, .coil-term-bad { padding-left: 1.2rem; }
+.coil-term-bad { color: var(--bad); }
+.coil-number[aria-invalid="true"] { border-color: var(--bad); }
+.coil-notes { margin-top: 0.35rem; font-size: 0.82rem; }
+.coil-notes summary { cursor: pointer; }
+.coil-notes ul { margin: 0.35rem 0 0; padding-left: 1.1rem; }
+.coil-results { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
+/* In one column: verdict, picture, controls, then results, plots and downloads. */
+@media (max-width: 1020px) {
+  .panel-split.coil-split { display: flex; flex-direction: column; align-items: stretch; gap: 1rem; }
+  .coil-split > .studio-rail, .coil-split > .coil-results { display: contents; }
+  .coil-split .msg-first { order: -3; }
+  .coil-split .plot-first { order: -2; }
+  .coil-split .coil-controls { order: -1; }
+  .coil-split .studio-rail > .card:not(.coil-controls) { order: 1; }
+}
 .coil-objectives input[type="checkbox"], .coil-objectives input[type="radio"] { accent-color: var(--accent); margin-top: 0.15rem; }
 .coil-number { width: 54px; padding: 0.2rem 0.3rem; font: inherit; font-family: var(--mono); border: 1px solid var(--rule); border-radius: var(--radius); }
 .coil-limit { display: flex; gap: 0.25rem; align-items: center; white-space: nowrap; }

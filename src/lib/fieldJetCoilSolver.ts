@@ -1033,27 +1033,27 @@ export function solveFieldJetCoils(
     const warnings: string[] = [];
     if (bRelErr > 0.03) {
       warnings.push(
-        `On-axis |B| error ${(100 * bRelErr).toFixed(2)}% exceeds 3% target. Try more coils per half period or a higher Fourier order.`
+        `The field error on the axis is ${(100 * bRelErr).toFixed(2)}%, above 3%. Try more coils per half period or a higher Fourier order.`
       );
     }
     if (gradBRelErr > 0.15) {
       warnings.push(
-        `On-axis grad B error ${(100 * gradBRelErr).toFixed(1)}% exceeds 15% target.`
+        `The error of the field gradient on the axis is ${(100 * gradBRelErr).toFixed(1)}%, above 15%.`
       );
     }
     if (plasmaBnOverB !== null && plasmaBnOverB > 0.05) {
       warnings.push(
-        `Plasma surface <|B.n|>/<|B|> = ${(100 * plasmaBnOverB).toFixed(2)}% exceeds 5% target.`
+        `B·n/B on the plasma surface is ${(100 * plasmaBnOverB).toFixed(2)}%, above 5%.`
       );
     }
     if (curves.coilDistance < MIN_COIL_GAP_M) {
       warnings.push(
-        `Minimum coil-to-coil gap ${(1000 * curves.coilDistance).toFixed(1)} mm is below 50 mm. Increase the spacing weight or use fewer coils per half period.`
+        `Minimum coil-to-coil gap ${(1000 * curves.coilDistance).toFixed(1)} mm is below 50 mm. Raise the weight of "Distance between coils" or use fewer coils per half period.`
       );
     }
     if (curves.plasmaDistance < MIN_COIL_GAP_M) {
       warnings.push(
-        `Minimum coil-to-plasma gap ${(1000 * curves.plasmaDistance).toFixed(1)} mm is below 50 mm. Increase coil radius.`
+        `Minimum coil-to-plasma gap ${(1000 * curves.plasmaDistance).toFixed(1)} mm is below 50 mm. Raise the coil radius or the weight of "Distance to the plasma".`
       );
     }
     const longest = Math.max(...coils.map((c) => c.lengthM));
@@ -1063,7 +1063,7 @@ export function solveFieldJetCoils(
     }
     if (maxCurv > kappaMax * 1.05) {
       warnings.push(
-        `Peak coil curvature ${maxCurv.toFixed(2)} /m is above the ${kappaMax.toFixed(1)} /m limit. Raise the curvature weight.`
+        `Peak coil curvature ${maxCurv.toFixed(2)} /m is above the ${kappaMax.toFixed(1)} /m limit. Raise the weight of "Largest curvature".`
       );
     }
     const hasQualityWarning = warnings.length > 0;
@@ -1079,8 +1079,6 @@ export function solveFieldJetCoils(
       notes.push(`The optimizer stopped early ${reasonClause}. ${guidance}`);
     }
     const converged = run.stop === "converged" && warnings.length === 0;
-
-    if (plasmaBnOverB && reached.normalField) bnMeanToRms *= reached.normalField / plasmaBnOverB;
 
     // Without a penalty these terms only return the value
     const none = new LimitPenalty(0.0, 0);
@@ -1148,9 +1146,10 @@ export function solveFieldJetCoils(
 
   /**
    * Augmented Lagrangian from the present coils: search, move the shifts by what each limit is broken, repeat.
-   * Weights rise only for limits that do not improve. Returns the last coils that meet all limits, or the last coils.
+   * Weights rise only for limits that do not improve. Returns the last coils that meet all limits, or else
+   * the coils that miss the limits by the least, which can be the ones at the start.
    */
-  const meetLimits = (): FieldJetCoilResult => {
+  const meetLimits = (atStart: FieldJetCoilResult): FieldJetCoilResult => {
     if (isCoilLimit("normalField", objectives.normalField, method) && inUse("normalField")) {
       penalties.set("normalField", new LimitPenalty(NORMAL_LIMIT_WEIGHT, 1));
       freeCurrent = false;
@@ -1161,8 +1160,18 @@ export function solveFieldJetCoils(
       COIL_TERMS.find((term) => term.id === id)?.isMinimum
         ? objectives[id].limit / value - 1.0
         : value / objectives[id].limit - 1.0;
-    let present = describe(M, { value: valueAndGrad(x, g), iterations: 0, stop: "converged" });
-    let best: FieldJetCoilResult | null = null;
+    let present = describe(M, {
+      value: valueAndGrad(x, g),
+      iterations: 0,
+      stop: totalIterations < maxIter ? "converged" : "cap",
+    });
+    matchNormalField(present);
+    const worstExcess = (r: FieldJetCoilResult) => Math.max(0.0, ...r.limits.map((l) => excess(l.id, l.value)));
+    let best = present.limits.every((l) => l.met) ? present : null;
+    /** How far all limits together are missed. Logarithms keep a distance close to zero from hiding the others. */
+    const missedBy = (r: FieldJetCoilResult) =>
+      r.limits.reduce((sum, l) => sum + (l.met ? 0.0 : Math.log(1.0 + excess(l.id, l.value))), 0.0);
+    let closest = missedBy(present) <= missedBy(atStart) ? present : atStart;
     let settled = 0;
     let leastWorst = Number.POSITIVE_INFINITY;
     let stalled = 0;
@@ -1176,7 +1185,8 @@ export function solveFieldJetCoils(
       present = search(M, ROUND_STEPS, ROUND_FALL);
       onOrder?.(present, M);
       if (present.limits.every((l) => l.met)) best = present;
-      const worst = Math.max(0.0, ...present.limits.map((l) => excess(l.id, l.value)));
+      const worst = worstExcess(present);
+      if (missedBy(present) < missedBy(closest)) closest = present;
       for (const [id, penalty] of penalties) {
         const now = excess(id, reached[id]);
         if (now > ROUND_TOLERANCE && now > 0.5 * excess(id, before[id])) penalty.raiseWeight(3.0);
@@ -1185,7 +1195,7 @@ export function solveFieldJetCoils(
       leastWorst = Math.min(leastWorst, worst);
       settled = worst <= ROUND_TOLERANCE ? settled + 1 : 0;
     }
-    return best ?? present;
+    return best ?? closest;
   };
 
   // Record the run and send the present coils from time to time
@@ -1208,6 +1218,10 @@ export function solveFieldJetCoils(
       lastProgress = performance.now();
     }
   };
+  /** The penalty uses the rms of B.n. Adjusts its limit to the mean. Only between searches, it changes the minimized value. */
+  const matchNormalField = ({ plasmaBnOverB }: FieldJetCoilResult) => {
+    if (plasmaBnOverB && reached.normalField) bnMeanToRms *= reached.normalField / plasmaBnOverB;
+  };
   let lastProgress = performance.now();
   let totalIterations = 0;
   const search = (order: number, steps: number, progressFall?: number): FieldJetCoilResult => {
@@ -1221,12 +1235,17 @@ export function solveFieldJetCoils(
       progressFall
     );
     totalIterations += run.iterations;
-    return describe(order, run);
+    // A round of the augmented Lagrangian may end early, the next one goes on from there
+    const isRound = progressFall !== undefined && totalIterations < maxIter;
+    const result = describe(order, isRound ? { ...run, stop: "converged" } : run);
+    matchNormalField(result);
+    return result;
   };
 
   // Raise the Fourier order one step at a time, each time starting from the coils of the order below.
   // The minimized value then never goes up with the order. Coils of a higher order are kept only if
   // they do not raise B.n/B and stay within the limits (isNoWorse).
+  const atStart = method === "augmented" ? describe(M, { value: valueAndGrad(x, g), iterations: 0, stop: "converged" }) : null;
   let kept: FieldJetCoilResult | null = null;
   let first: FieldJetCoilResult | null = null;
   const firstOrder = goesOn ? M : 2;
@@ -1238,14 +1257,14 @@ export function solveFieldJetCoils(
     if (!kept || isNoWorse(next, kept, first, inUse("curvature"), inUse("coilDistance") && inUse("plasmaDistance"))) kept = next;
     onOrder?.(kept, order);
   }
-  if (method === "augmented") kept = meetLimits();
+  if (atStart) kept = meetLimits(atStart);
   const result = kept as FieldJetCoilResult;
   result.iterations = totalIterations;
   result.runtimeMs = performance.now() - t0;
   const missed = result.limits.filter((l) => !l.met);
   if (method === "augmented" && missed.length > 0) {
-    const names = missed.map((l) => COIL_TERMS.find((term) => term.id === l.id)?.label.toLowerCase());
-    result.physicsNotes.push(`No coils were found that meet all limits. Not met: ${names.join(", ")}.`);
+    result.converged = false;
+    result.physicsNotes.push("No coils were found that meet all limits. The coils shown come closest.");
   }
   if (lastOrder < M) {
     result.physicsNotes.push(

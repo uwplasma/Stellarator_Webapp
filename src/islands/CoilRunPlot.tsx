@@ -131,7 +131,7 @@ export default function CoilRunPlot({ history }: { history: CoilRunPoint[] }) {
         note="relative, log scale"
         steps={steps}
         series={errors}
-        format={(v) => `${(100 * v).toPrecision(2)}%`}
+        format={(v) => `${Number((100 * v).toPrecision(2))}%`}
       />
       <RunChart
         title="Use of each limit"
