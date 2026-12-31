@@ -112,9 +112,18 @@ function TermRow(props: {
   );
 }
 
-/** Whether an objective belongs to the page: the field on the axis or the normal field on a surface, not both. */
-export const isTermFor = (id: CoilTermId, purpose: CoilPurpose): boolean =>
-  purpose === "surface" ? id !== "axisField" && id !== "axisGradient" : id !== "normalField";
+/** On the axis page the surface is only an option, because it is approximate. */
+const APPROXIMATE_SURFACE = {
+  label: "B·n on the approximate surface",
+  help: "Optional. Often gives a wider region of closed field lines, but the field on the axis gets less exact.",
+};
+
+/** The objectives of a page, in its own order. */
+function termsFor(purpose: CoilPurpose): CoilTermInfo[] {
+  if (purpose === "surface") return COIL_TERMS.filter(({ id }) => id !== "axisField" && id !== "axisGradient");
+  const surface = COIL_TERMS.find(({ id }) => id === "normalField")!;
+  return [...COIL_TERMS.filter((term) => term !== surface), { ...surface, ...APPROXIMATE_SURFACE }];
+}
 
 /** Switches, weights and limits of the coil objectives, and the way the limits are used. */
 export default function CoilObjectivesPanel(props: {
@@ -128,7 +137,7 @@ export default function CoilObjectivesPanel(props: {
   onMethod: (method: CoilMethod) => void;
 }) {
   const { objectives, resets, method, purpose, hasSurface, onChange, onMethod } = props;
-  const terms = COIL_TERMS.filter(({ id }) => isTermFor(id, purpose));
+  const terms = termsFor(purpose);
   return (
     <section id="coil-objectives" className="coil-objectives">
       <h3>Objectives, weights and limits</h3>

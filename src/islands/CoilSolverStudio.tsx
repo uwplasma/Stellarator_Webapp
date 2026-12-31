@@ -149,11 +149,59 @@ const NO_FIELD_OBJECTIVE = {
 /** One line that says what the solver makes small. */
 const SEARCH_SUMMARY = {
   surface: "The solver makes the field through the plasma surface (B·n) small, within the limits you set.",
-  axis: "The solver makes the field error on the magnetic axis small, within the limits you set. The plasma surface in the picture is approximate and is not used for the field.",
+  axis: "The solver makes the field error on the magnetic axis small, within the limits you set.",
 };
 
 /** Name of the choice that holds an uploaded surface. */
 const UPLOAD = "upload";
+
+/** B.n/B on one field period of the plasma surface, blue inward and red outward. */
+function NormalFieldMap({ res }: { res: FieldJetCoilResult }) {
+  const { plasmaBnOverBGrid: values, plasmaGridNTheta: nTheta, plasmaGridNPhiPerPeriod: nPhi } = res;
+  const most = values.reduce((m, v) => Math.max(m, Math.abs(v)), 1e-12);
+  const [W, H, L, B] = [420, 205, 34, 24];
+  const [w, h] = [(W - L - 8) / nPhi, (H - B - 8) / nTheta];
+  const color = (v: number) => {
+    const fade = Math.round(250 * (1 - Math.abs(v) / most));
+    return v > 0 ? `rgb(${Math.max(197, fade)},${fade},${fade})` : `rgb(${fade},${fade},${Math.max(140, fade)})`;
+  };
+  return (
+    <div className="plot-card">
+      <div className="plot-card-header">
+        <span className="plot-card-title">B·n/B on the plasma surface</span>
+        <span className="plot-card-sub">
+          blue inward, red outward, up to {(100 * most).toFixed(1)}%
+        </span>
+      </div>
+      <svg viewBox={`0 0 ${W} ${H}`} style={{ width: "100%", height: "auto", display: "block" }} role="img" aria-label="Map of the normal field on the plasma surface">
+        <g shapeRendering="crispEdges">
+          {Array.from(values, (v, i) => (
+            <rect
+              key={i}
+              x={L + Math.floor(i / nTheta) * w}
+              y={H - B - ((i % nTheta) + 1) * h}
+              width={w + 0.3}
+              height={h + 0.3}
+              fill={color(v)}
+            />
+          ))}
+        </g>
+        <text x={(L + W) / 2} y={H - 7} textAnchor="middle" fontSize="9" fontFamily="ui-monospace, monospace" fill="#5a616d">
+          Angle around the torus, one field period
+        </text>
+        <text
+          transform={`translate(18 ${(H - B) / 2}) rotate(-90)`}
+          textAnchor="middle"
+          fontSize="9"
+          fontFamily="ui-monospace, monospace"
+          fill="#5a616d"
+        >
+          Angle around the plasma
+        </text>
+      </svg>
+    </div>
+  );
+}
 
 function FilamentDiagnosticsPlots({ res, purpose }: { res: FieldJetCoilResult; purpose: CoilPurpose }) {
   const n = res.phiAxis.length;
@@ -196,7 +244,7 @@ function FilamentDiagnosticsPlots({ res, purpose }: { res: FieldJetCoilResult; p
       className="multiplot-grid"
       style={{ paddingTop: "1.25rem", borderTop: "1px solid var(--rule)" }}
     >
-      {purpose === "axis" && <div className="plot-card">
+      {purpose === "surface" ? <NormalFieldMap res={res} /> : <div className="plot-card">
         <div className="plot-card-header">
           <span className="plot-card-title">Field strength on the axis</span>
           <span className="plot-card-sub">computed from the coils</span>
@@ -1549,6 +1597,9 @@ export default function CoilSolverStudio({ baseUrl, purpose }: CoilSolverStudioP
           {method === "field-jet" && !solveErrorMsg && (
             <p className="msg-first" style={{ margin: 0, fontSize: "0.8rem", color: "var(--ink-muted)" }}>
               {SEARCH_SUMMARY[purpose]}
+              {purpose === "axis" &&
+                boundaryValid &&
+                ` The plasma surface in the picture is approximate${objectives?.normalField.on ? "" : " and is not used for the field"}.`}
             </p>
           )}
 

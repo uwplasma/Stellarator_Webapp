@@ -118,13 +118,12 @@ export default function CoilRunPlot({ history, purpose }: { history: CoilRunPoin
   const points = history.filter((_, i) => i % every === 0 || i === history.length - 1);
   const steps = points.map((p) => p.iteration);
   const limits = COIL_TERMS.filter(({ id }) => points.some((p) => p.limitUse[id] !== undefined));
-  const errors: Series[] =
-    purpose === "surface"
-      ? [{ label: "B·n/B on the surface", color: COLORS[0], values: points.map((p) => p.bnOverB) }]
-      : [
-          { label: "Field on the axis", color: COLORS[1], values: points.map((p) => p.axisField) },
-          { label: "Gradient on the axis", color: COLORS[2], values: points.map((p) => p.axisGradient) },
-        ];
+  const onAxis = purpose === "axis";
+  const errors: Series[] = [
+    { label: "B·n/B on the surface", color: COLORS[0], values: points.map((p) => p.bnOverB) },
+    { label: "Field on the axis", color: COLORS[1], values: points.map((p) => (onAxis ? p.axisField : null)) },
+    { label: "Gradient on the axis", color: COLORS[2], values: points.map((p) => (onAxis ? p.axisGradient : null)) },
+  ].filter((s) => s.values.some((v) => v !== null));
 
   return (
     <div className="multiplot-grid" style={{ paddingTop: "1.25rem", borderTop: "1px solid var(--rule)" }}>
