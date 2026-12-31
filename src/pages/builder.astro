@@ -7,7 +7,7 @@ const baseUrl = import.meta.env.BASE_URL;
 
 <BaseLayout
   title="Live Near-Axis Stellarator Builder"
-  description="Interactive 1st- and 2nd-order near-axis stellarator builder with 3D flux surfaces, multi-plot diagnostics, Boozer |B| contours, and VMEX, NEARAX, and ESSOS exports."
+  description="Interactive 1st- and 2nd-order near-axis stellarator builder with 3D flux surfaces, side-by-side plots, Boozer |B| contours, and VMEX, NEARAX, and ESSOS exports."
   canonicalPath="explore/"
   noindex
 >
@@ -15,7 +15,7 @@ const baseUrl = import.meta.env.BASE_URL;
     <p class="page-kicker">Runs in Your Browser · 1st &amp; 2nd Order</p>
     <h1 class="page-title">Live Near-Axis Builder</h1>
     <p class="page-lead">
-      Choose a design, adjust its magnetic axis and shaping, and see how the 3D flux surface, cross-sections, and confinement diagnostics change in real time.
+      Choose a design, adjust its magnetic axis and shaping, and see how the 3D flux surface, cross-sections, and confinement measures change in real time.
     </p>
   </header>
   <NearAxisBuilder client:load baseUrl={baseUrl} />

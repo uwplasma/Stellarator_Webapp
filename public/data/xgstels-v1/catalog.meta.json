@@ -132,7 +132,7 @@
       "file": "B20_variation.i16.bin",
       "dtype": "i16_linear",
       "tier": 1,
-      "unit": "T",
+      "unit": "T/m^2",
       "min": 0.0754190944425765,
       "max": 4.99992205332115,
       "nan_sentinel": -32768,

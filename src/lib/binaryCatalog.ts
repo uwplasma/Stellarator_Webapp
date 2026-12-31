@@ -215,7 +215,7 @@ export function decodeRowFromChunk(
 ): CatalogRow {
   const rc = meta.row_chunks;
   if (!rc) {
-    throw new Error("Catalog metadata missing row_chunks descriptor");
+    throw new Error("The database index is incomplete");
   }
   const stride = rc.row_stride_bytes;
   const base = localIndex * stride;
@@ -249,7 +249,7 @@ export async function fetchCatalogMeta(baseUrl: string): Promise<CatalogMeta> {
   const url = joinBase(baseUrl, "data/xgstels-v1/catalog.meta.json");
   const resp = await fetch(url);
   if (!resp.ok) {
-    throw new Error(`Failed to fetch catalog metadata (${resp.status})`);
+    throw new Error(`Could not load the database index (${resp.status})`);
   }
   return (await resp.json()) as CatalogMeta;
 }
@@ -258,7 +258,7 @@ export async function fetchPreviewData(baseUrl: string, meta: CatalogMeta): Prom
   const url = joinBase(baseUrl, `data/xgstels-v1/${meta.preview_file}`);
   const resp = await fetch(url);
   if (!resp.ok) {
-    throw new Error(`Failed to fetch catalog preview (${resp.status})`);
+    throw new Error(`Could not load the first set of designs (${resp.status})`);
   }
   return (await resp.json()) as PreviewData;
 }
@@ -288,7 +288,7 @@ export async function fetchFullRowById(
   id: number
 ): Promise<CatalogRow> {
   if (!Number.isInteger(id) || id < 1 || id > meta.row_count) {
-    throw new Error(`Configuration ID out of range (1..${meta.row_count}): ${id}`);
+    throw new Error(`Design number out of range (1..${meta.row_count}): ${id}`);
   }
   const rowIndex = id - 1;
   const rc = meta.row_chunks;

@@ -82,14 +82,14 @@ export default function ConfigDetail({ baseUrl }: ConfigDetailProps) {
     const rawId = params.get("id");
     if (!rawId || !/^\d{1,7}$/.test(rawId)) {
       setInvalidMsg(
-        "Provide a valid configuration ID between 1 and 245,028 (for example, ?catalog=xg&v=1&id=60052)."
+        "Enter a design number between 1 and 245,028 (for example, ?catalog=xg&v=1&id=60052)."
       );
       return;
     }
     const parsed = Number(rawId);
     if (!Number.isInteger(parsed) || parsed < 1 || parsed > 245028) {
       setInvalidMsg(
-        "Provide a valid configuration ID between 1 and 245,028 (for example, ?catalog=xg&v=1&id=60052)."
+        "Enter a design number between 1 and 245,028 (for example, ?catalog=xg&v=1&id=60052)."
       );
       return;
     }
@@ -233,7 +233,7 @@ export default function ConfigDetail({ baseUrl }: ConfigDetailProps) {
   if (invalidMsg) {
     return (
       <div className="card">
-        <h1>Configuration Not Found</h1>
+        <h1>Design Not Found</h1>
         <p>{invalidMsg}</p>
         <a className="btn btn-primary" href={joinBase(baseUrl, "catalog/")}>
           Return to Stellarator Database
@@ -246,10 +246,10 @@ export default function ConfigDetail({ baseUrl }: ConfigDetailProps) {
     return (
       <div className="card">
         <h1 style={{ fontSize: "1.4rem", marginTop: 0 }}>
-          Loading Stellarator Configuration #{configId ?? "..."}
+          Loading design #{configId ?? "..."}
         </h1>
         <p style={{ margin: 0, color: "var(--ink-muted)" }}>
-          Fetching configuration parameters from the UWPlasma Stellarator Database...
+          Getting the design from the UWPlasma Stellarator Database...
         </p>
       </div>
     );
@@ -336,13 +336,13 @@ export default function ConfigDetail({ baseUrl }: ConfigDetailProps) {
         >
           <div>
             <p className="page-kicker" style={{ marginBottom: "0.25rem" }}>
-              UWPlasma Stellarator Database · Near-Axis Survey
+              UWPlasma Stellarator Database · Near-Axis Designs
             </p>
             <h1 style={{ margin: 0, fontSize: "1.75rem" }}>
-              Stellarator Configuration #{row.id}
+              Stellarator design #{row.id}
             </h1>
             <div className="mono" style={{ fontSize: "0.84rem", color: "var(--ink-muted)", marginTop: "0.25rem" }}>
-              nfp = {row.nfp} · helicity N = {solution ? solution.helicity : "..."} · stored iota = {row.iota.toFixed(6)}
+              nfp = {row.nfp} · helicity N = {solution ? solution.helicity : "..."} · database iota = {row.iota.toFixed(6)}
             </div>
           </div>
           <div className="btn-row">
@@ -360,7 +360,7 @@ export default function ConfigDetail({ baseUrl }: ConfigDetailProps) {
                 isSolving
                   ? "Waiting for current surface radius solve to finish"
                   : !vmecBoundary
-                    ? vmecBoundaryError || "Boundary fit unavailable at this radius; try a smaller radius"
+                    ? vmecBoundaryError || "Boundary fit unavailable at this radius. Try a smaller radius"
                     : "Transfer the active evaluated surface to Modular Coil Studio"
               }
               onClick={handleDesignCoils}
@@ -400,7 +400,7 @@ export default function ConfigDetail({ baseUrl }: ConfigDetailProps) {
             {solution?.order === "r2"
               ? "2nd-Order 3D Flux Surface"
               : solution?.order === "r1"
-                ? "1st-Order Fallback 3D Flux Surface"
+                ? "1st-Order 3D Flux Surface"
                 : "Solving Flux Surface..."}
           </span>
           <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flex: 1, minWidth: 0, flexWrap: "wrap" }}>
@@ -440,7 +440,7 @@ export default function ConfigDetail({ baseUrl }: ConfigDetailProps) {
               color: "#6b3b09",
             }}
           >
-            <strong>{fellBackToR1 ? "1st-order fallback & radius note:" : "Surface radius note:"}</strong>{" "}
+            <strong>{fellBackToR1 ? "1st order shown, radius note:" : "Surface radius note:"}</strong>{" "}
             {warnings.join(" ")}
           </div>
         )}
@@ -467,7 +467,7 @@ export default function ConfigDetail({ baseUrl }: ConfigDetailProps) {
             <FluxSurface3D
               mesh={mesh}
               height={440}
-              title={`Configuration #${row.id} · ${solution?.order === "r2" ? "2nd-Order" : "1st-Order"} Flux Surface${evaluatedRadius !== null ? ` (r = ${evaluatedRadius.toFixed(4)} m)` : ""}`}
+              title={`Design #${row.id} · ${solution?.order === "r2" ? "2nd-Order" : "1st-Order"} Flux Surface${evaluatedRadius !== null ? ` (r = ${evaluatedRadius.toFixed(4)} m)` : ""}`}
             />
           </div>
         )}
@@ -494,7 +494,7 @@ export default function ConfigDetail({ baseUrl }: ConfigDetailProps) {
       {/* Exports */}
       <div className="card">
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.65rem" }}>
-          <strong>Download Configuration &amp; Scripts</strong>
+          <strong>Download the design and scripts</strong>
           <div className="btn-row">
             <button
               type="button"
@@ -556,13 +556,13 @@ export default function ConfigDetail({ baseUrl }: ConfigDetailProps) {
       {/* Diagnostics Tables */}
       <div className="grid-2">
         <div className="card">
-          <strong>Live Browser Check vs Stored Database</strong>
+          <strong>Browser result compared with the database</strong>
           <div className="table-wrap" style={{ marginTop: "0.55rem" }}>
             <table className="data-table">
               <thead>
                 <tr>
                   <th>1st-Order Quantity</th>
-                  <th>Stored Database</th>
+                  <th>Database</th>
                   <th>Live Browser Solve</th>
                 </tr>
               </thead>
@@ -596,16 +596,16 @@ export default function ConfigDetail({ baseUrl }: ConfigDetailProps) {
             </table>
           </div>
           <p style={{ margin: "0.45rem 0 0", fontSize: "0.78rem", color: "var(--ink-muted)" }}>
-            Live elongation can differ from stored database values by up to ~1% due to angular grid resolution (nphi).
+            Live elongation can differ from database values by up to ~1% due to angular grid resolution (nphi).
           </p>
 
-          <strong style={{ display: "block", marginTop: "1rem" }}>Stored 2nd-Order Database Quantities</strong>
+          <strong style={{ display: "block", marginTop: "1rem" }}>2nd-order values in the database</strong>
           <div className="table-wrap" style={{ marginTop: "0.45rem" }}>
             <table className="data-table">
               <thead>
                 <tr>
                   <th>2nd-Order Quantity</th>
-                  <th>Stored Value</th>
+                  <th>Value</th>
                 </tr>
               </thead>
               <tbody>

@@ -91,7 +91,7 @@ export default function NearaxDatabase({ baseUrl }: NearaxDatabaseProps) {
       })
       .catch((err) => {
         if (!active) return;
-        setLoadError(err instanceof Error ? err.message : "Failed to load NEARAX database");
+        setLoadError(err instanceof Error ? err.message : "Could not load the designs");
       });
     return () => {
       active = false;
@@ -194,7 +194,7 @@ export default function NearaxDatabase({ baseUrl }: NearaxDatabaseProps) {
   };
 
   if (loadError) {
-    return <div className="alert-banner">Could not load NEARAX catalog: {loadError}</div>;
+    return <div className="alert-banner">Could not load the designs: {loadError}</div>;
   }
 
   if (!payload) {
@@ -315,7 +315,7 @@ export default function NearaxDatabase({ baseUrl }: NearaxDatabaseProps) {
           <table className="data-table">
             <thead>
               <tr>
-                <th>Configuration</th>
+                <th>Design</th>
                 <th>Family</th>
                 <th>Order</th>
                 <th>nfp</th>
@@ -388,7 +388,7 @@ export default function NearaxDatabase({ baseUrl }: NearaxDatabaseProps) {
               {filtered.length === 0 && (
                 <tr>
                   <td colSpan={9} style={{ textAlign: "center", color: "var(--ink-muted)" }}>
-                    No configurations match the active filters.
+                    No designs match these filters.
                   </td>
                 </tr>
               )}
@@ -425,7 +425,7 @@ export default function NearaxDatabase({ baseUrl }: NearaxDatabaseProps) {
 
               <div style={{ borderTop: "1px solid var(--border-soft)", paddingTop: "0.65rem" }}>
                 <strong style={{ fontSize: "0.82rem", display: "block", marginBottom: "0.4rem" }}>
-                  1-Click Code and Boundary Exports
+                  Download input files and scripts
                 </strong>
                 {boundaryFitProblem(selected.vmec_boundary) && (
                   <p style={{ margin: "0 0 0.45rem", fontSize: "0.78rem", color: "var(--warn)" }}>
@@ -613,7 +613,7 @@ export default function NearaxDatabase({ baseUrl }: NearaxDatabaseProps) {
                       title={`${selected.name} · ${selected.order.toUpperCase()} VMEC Surface (${b.modes.length} modes, max pointwise fit err ${(100 * relErr).toFixed(2)}% of r)`}
                     />
                   </div>
-                  <section aria-label="Benchmark diagnostic plots">
+                  <section aria-label="Design plots">
                     <div className="multiplot-grid">
                       <PoloidalCrossSectionsCard crossSections={crossSections} />
                       <div className="plot-card">

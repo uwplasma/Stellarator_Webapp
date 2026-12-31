@@ -414,7 +414,7 @@ function validateCompleteScriptSpec(
     return { ok: false, reason: "Saved Builder script specification has an invalid title." };
   }
   if (typeof s.slug !== "string" || s.slug !== expected.slug) {
-    return { ok: false, reason: "Saved Builder script specification slug does not match the handoff configuration." };
+    return { ok: false, reason: "Saved Builder script specification slug does not match the handoff design." };
   }
   if (s.mode !== "qs" && s.mode !== "qi") {
     return { ok: false, reason: "Saved Builder script specification has an invalid mode enum." };
@@ -426,7 +426,7 @@ function validateCompleteScriptSpec(
     return { ok: false, reason: "Saved Builder QI script specification must use order r1." };
   }
   if (typeof s.nfp !== "number" || !Number.isInteger(s.nfp) || s.nfp !== expected.nfp) {
-    return { ok: false, reason: "Saved Builder script specification nfp does not match the handoff configuration." };
+    return { ok: false, reason: "Saved Builder script specification nfp does not match the handoff design." };
   }
   if (!isFiniteNumberArray(s.rc, undefined, 64) || s.rc.length < 1 || s.rc[0] <= 0) {
     return { ok: false, reason: "Saved Builder script specification has an invalid rc axis array." };
@@ -443,10 +443,10 @@ function validateCompleteScriptSpec(
   const specI2 = s.I2 === undefined ? 0.0 : s.I2;
   const specP2 = s.p2 === undefined ? 0.0 : s.p2;
   if (!isFiniteNumber(specI2) || Math.abs(specI2 - expected.I2) > 1e-12) {
-    return { ok: false, reason: "Saved Builder script specification I2 does not match the handoff configuration." };
+    return { ok: false, reason: "Saved Builder script specification I2 does not match the handoff design." };
   }
   if (!isFiniteNumber(specP2) || Math.abs(specP2 - expected.p2) > 1e-12) {
-    return { ok: false, reason: "Saved Builder script specification p2 does not match the handoff configuration." };
+    return { ok: false, reason: "Saved Builder script specification p2 does not match the handoff design." };
   }
   for (const key of ["sigma0", "B2c", "B2s"] as const) {
     if (s[key] !== undefined && !isFiniteNumber(s[key])) {
@@ -556,7 +556,7 @@ export function parseValidatedBuilderHandoff(
   if (!raw) {
     return {
       ok: false,
-      reason: "No saved Live Builder configuration was found in this browser session.",
+      reason: "No saved Live Builder design was found in this browser session.",
     };
   }
   let parsed: Record<string, unknown>;
@@ -597,23 +597,23 @@ export function parseValidatedBuilderHandoff(
   }
 
   if (typeof parsed.name !== "string" || parsed.name.trim().length === 0 || parsed.name.length > 200) {
-    return { ok: false, reason: "Saved Builder configuration is missing a valid name." };
+    return { ok: false, reason: "Saved Builder design is missing a valid name." };
   }
   if (typeof parsed.slug !== "string" || parsed.slug.trim().length === 0 || parsed.slug.length > 128) {
-    return { ok: false, reason: "Saved Builder configuration is missing a valid slug." };
+    return { ok: false, reason: "Saved Builder design is missing a valid slug." };
   }
   const nfp = parsed.nfp;
   if (typeof nfp !== "number" || !Number.isInteger(nfp) || nfp < 1 || nfp > 12) {
-    return { ok: false, reason: "Saved Builder configuration has an invalid nfp." };
+    return { ok: false, reason: "Saved Builder design has an invalid nfp." };
   }
   const B0 = parsed.B0;
   if (typeof B0 !== "number" || !Number.isFinite(B0) || B0 <= 0 || B0 > 1e6) {
-    return { ok: false, reason: "Saved Builder configuration has an invalid B0." };
+    return { ok: false, reason: "Saved Builder design has an invalid B0." };
   }
   const I2 = parsed.I2 === undefined ? 0.0 : parsed.I2;
   const p2 = parsed.p2 === undefined ? 0.0 : parsed.p2;
   if (typeof I2 !== "number" || !Number.isFinite(I2) || typeof p2 !== "number" || !Number.isFinite(p2)) {
-    return { ok: false, reason: "Saved Builder configuration has non-finite I2 or p2." };
+    return { ok: false, reason: "Saved Builder design has non-finite I2 or p2." };
   }
 
   const boundaryCheck = validateCompleteBoundary(parsed.boundary);
@@ -653,10 +653,10 @@ export function parseValidatedBuilderHandoff(
       return { ok: false, reason: "Saved magnetic-axis target failed dimension or metadata validation." };
     }
     if (fj.I2 !== undefined && (!isFiniteNumber(fj.I2) || Math.abs(fj.I2 - I2) > 1e-12)) {
-      return { ok: false, reason: "Saved magnetic-axis target I2 does not match the handoff configuration." };
+      return { ok: false, reason: "Saved magnetic-axis target I2 does not match the handoff design." };
     }
     if (fj.p2 !== undefined && (!isFiniteNumber(fj.p2) || Math.abs(fj.p2 - p2) > 1e-12)) {
-      return { ok: false, reason: "Saved magnetic-axis target p2 does not match the handoff configuration." };
+      return { ok: false, reason: "Saved magnetic-axis target p2 does not match the handoff design." };
     }
     const nEval = fj.phi.length;
     if (
@@ -763,7 +763,7 @@ export function evaluateCoilMethodEligibility(params: {
   const regcoilReason = !validNums
     ? `Invalid plasma parameters on ${params.name}.`
     : !boundaryValid
-      ? `Stored boundary exceeds the 2% surface fit tolerance (${boundaryErrorReason}).`
+      ? `The saved boundary exceeds the 2% surface fit limit (${boundaryErrorReason}).`
       : null;
 
   const recommendedMethod: "field-jet" | "regcoil" =
@@ -908,7 +908,7 @@ export function reconcileConfigDetailState<TSolution extends { order: "r1" | "r2
   if (fellBackToR1) {
     const detail = accepted.r2FailureReason ? ` (${accepted.r2FailureReason})` : "";
     warnings.push(
-      `2nd-order solve failed for this configuration${detail}; showing 1st-order (r1) fallback. Exports and coil handoffs use order="r1" and omit 2nd-order shaping.`
+      `2nd-order solve failed for this design${detail}. Showing 1st-order (r1) instead. Downloads and coils use order="r1" and omit 2nd-order shaping.`
     );
   }
   if (wasRadiusClamped) {
@@ -924,8 +924,8 @@ export function reconcileConfigDetailState<TSolution extends { order: "r1" | "r2
   const isR2 = acceptedOrder === "r2";
   const scriptSpec: NearaxScriptSpec = {
     title: isR2
-      ? `Database Configuration #${row.id}`
-      : `Database Configuration #${row.id} (1st-order fallback)`,
+      ? `Database design #${row.id}`
+      : `Database design #${row.id} (1st-order only)`,
     slug: `uwplasma_config_${row.id}`,
     mode: "qs",
     order: acceptedOrder,

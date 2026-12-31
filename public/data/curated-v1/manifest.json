@@ -2,15 +2,15 @@
   "schema_version": 1,
   "pack_id": "curated-v1",
   "license": "CC-BY-4.0",
-  "license_policy": "Curated data licensed under CC-BY-4.0 for public reuse with attribution. Starter configurations below are drawn directly from the near-axis survey with full-precision near-axis inputs and stored 2nd-order diagnostics.",
+  "license_policy": "These data may be reused with attribution (CC-BY-4.0). The starting designs below are taken from the near-axis designs, with their full-precision inputs and saved 2nd-order values.",
   "benchmarks": [
     {
       "slug": "xgstels-149171",
       "xgstels_id": 149171,
-      "name": "2-Period QH (survey #149171)",
+      "name": "2-Period QH (design #149171)",
       "family": "Quasihelically Symmetric (N = -2)",
-      "method_badge": "Near-axis survey (2nd order)",
-      "provenance": "Survey configuration #149171 (nfp = 2)",
+      "method_badge": "Near-axis (2nd order)",
+      "provenance": "Near-axis design #149171 (nfp = 2)",
       "nfp": 2,
       "rc": [
         1.0,
@@ -40,15 +40,15 @@
         "beta": 0.0074827827661995,
         "DMerc_times_r2": 0.0990219798374636
       },
-      "summary": "Two-period quasihelical configuration with r_singularity 0.190 m and elongation 4.12."
+      "summary": "Two-period quasihelical design with r_singularity 0.190 m and elongation 4.12."
     },
     {
       "slug": "xgstels-102598",
       "xgstels_id": 102598,
-      "name": "3-Period QH (survey #102598)",
+      "name": "3-Period QH (design #102598)",
       "family": "Quasihelically Symmetric (N = 3)",
-      "method_badge": "Near-axis survey (2nd order)",
-      "provenance": "Survey configuration #102598 (nfp = 3)",
+      "method_badge": "Near-axis (2nd order)",
+      "provenance": "Near-axis design #102598 (nfp = 3)",
       "nfp": 3,
       "rc": [
         1.0,
@@ -78,15 +78,15 @@
         "beta": 0.0015867617817995,
         "DMerc_times_r2": 0.0177111988049295
       },
-      "summary": "Three-period positive-iota configuration combining large r_singularity (0.249 m) with low B20 variation (0.441 T)."
+      "summary": "Three-period positive-iota design combining large r_singularity (0.249 m) with low B20 variation (0.441 T/m²)."
     },
     {
       "slug": "xgstels-61083",
       "xgstels_id": 61083,
-      "name": "4-Period QH (survey #61083)",
+      "name": "4-Period QH (design #61083)",
       "family": "Quasihelically Symmetric (N = -4)",
-      "method_badge": "Near-axis survey (2nd order)",
-      "provenance": "Survey configuration #61083 (nfp = 4)",
+      "method_badge": "Near-axis (2nd order)",
+      "provenance": "Near-axis design #61083 (nfp = 4)",
       "nfp": 4,
       "rc": [
         1.0,
@@ -116,15 +116,15 @@
         "beta": 0.0025109466707982,
         "DMerc_times_r2": 0.0062340949633536
       },
-      "summary": "Four-period quasihelical stellarator with wide r_singularity (0.346 m), modest elongation (3.33), and tight B20 variation (0.231 T)."
+      "summary": "Four-period quasihelical stellarator with wide r_singularity (0.346 m), modest elongation (3.33), and tight B20 variation (0.231 T/m²)."
     },
     {
       "slug": "xgstels-112264",
       "xgstels_id": 112264,
-      "name": "5-Period QH (survey #112264)",
+      "name": "5-Period QH (design #112264)",
       "family": "Quasihelically Symmetric (N = 5)",
-      "method_badge": "Near-axis survey (2nd order)",
-      "provenance": "Survey configuration #112264 (nfp = 5)",
+      "method_badge": "Near-axis (2nd order)",
+      "provenance": "Near-axis design #112264 (nfp = 5)",
       "nfp": 5,
       "rc": [
         1.0,
@@ -154,7 +154,7 @@
         "beta": 0.0101539870524068,
         "DMerc_times_r2": 0.0256181310229097
       },
-      "summary": "Five-period configuration with low elongation (2.41), strong r_singularity (0.296 m), and 1.0% stored plasma beta."
+      "summary": "Five-period design with low elongation (2.41), strong r_singularity (0.296 m), and 1.0% plasma beta."
     }
   ]
 }

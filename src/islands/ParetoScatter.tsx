@@ -84,7 +84,7 @@ export default function ParetoScatter({
     if (!data || data.x.length === 0) {
       ctx.fillStyle = "#5a616d";
       ctx.font = "14px system-ui, sans-serif";
-      ctx.fillText("No matching configurations to plot.", 24, 40);
+      ctx.fillText("No matching designs to plot.", 24, 40);
       return;
     }
 
@@ -397,8 +397,8 @@ export default function ParetoScatter({
         }}
         aria-label={
           facetByNfp
-            ? `Faceted 2D scatter plot of ${yLabel} versus ${xLabel} across nfp 1 to 6. Turn off Facet nfp to click individual points, or use Left and Right arrow keys to step through matching configurations.`
-            : `2D scatter plot of ${yLabel} versus ${xLabel}. Click a point or use Left and Right arrow keys to step through matching configurations.`
+            ? `2D scatter plots of ${yLabel} versus ${xLabel}, one for each nfp from 1 to 6. Turn off One plot per nfp to click single points, or use Left and Right arrow keys to step through matching designs.`
+            : `2D scatter plot of ${yLabel} versus ${xLabel}. Click a point or use Left and Right arrow keys to step through matching designs.`
         }
       />
     </div>

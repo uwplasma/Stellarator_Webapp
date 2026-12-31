@@ -414,7 +414,7 @@ export default function DiagnosticChart({
 
   return (
     <section
-      aria-label="Stellarator diagnostic multi-plot grid"
+      aria-label="Stellarator physics plots"
       style={{ paddingTop: "1.15rem", borderTop: "1px solid var(--rule)" }}
     >
       <div
@@ -428,10 +428,10 @@ export default function DiagnosticChart({
         }}
       >
         <h2 style={{ margin: 0, fontSize: "1.08rem", fontWeight: 600 }}>
-          Physics Diagnostics Overview (1 Field Period)
+          Physics plots (1 field period)
         </h2>
         <span style={{ fontSize: "0.8rem", color: "var(--ink-muted)" }}>
-          All key cross-sections, field profiles, and geometric diagnostics shown side by side
+          Cross-sections, field profiles, and shape measures side by side
         </span>
       </div>
 

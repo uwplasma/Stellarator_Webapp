@@ -11,7 +11,7 @@ const datasetSchema = {
   "@type": "Dataset",
   name: "UWPlasma Stellarator Database",
   description:
-    "Unified stellarator configuration database from UW-Madison combining 245,028 near-axis quasisymmetric equilibria (1 to 6 field periods), curated QA/QH/QI benchmarks, and VMEC/VMEX/ESSOS export workflows.",
+    "One database of stellarator designs from UW-Madison: 245,028 near-axis quasisymmetric equilibria (1 to 6 field periods), QA/QH/QI reference designs, and downloads for VMEC, VMEX, and ESSOS.",
   url: datasetUrl,
   license: "https://creativecommons.org/licenses/by/4.0/",
   creator: {
@@ -32,18 +32,18 @@ const datasetSchema = {
 
 <BaseLayout
   title="UWPlasma Stellarator Database"
-  description="Search, filter, compare Pareto frontiers, inspect 3D flux surfaces, and export configurations from the 245,028+ UWPlasma Stellarator Database."
+  description="Search, filter, compare trade-offs, view 3D flux surfaces, and download designs from the 245,028+ UWPlasma Stellarator Database."
   structuredData={datasetSchema}
 >
   <header class="page-header">
-    <p class="page-kicker">Unified Research Database · CC-BY-4.0</p>
+    <p class="page-kicker">One database · CC-BY-4.0</p>
     <h1 class="page-title">UWPlasma Stellarator Database</h1>
     <p class="page-lead">
-      Search 245,028 near-axis quasisymmetric stellarator designs across 1 to 6 field periods with exact Pareto frontiers and live 3D inspection, or jump directly to our curated QA, QH, and smooth QI benchmarks.
+      Search 245,028 near-axis quasisymmetric stellarator designs across 1 to 6 field periods with best trade-off curves and live 3D views, or go straight to the QA, QH, and smooth QI reference designs.
     </p>
     <div class="subdb-strip" role="navigation" aria-label="Database sections">
-      <a class="btn btn-sm btn-active" href={`${base}catalog/`}>Near-Axis QS Survey (245,028)</a>
-      <a class="btn btn-sm" href={`${base}nearax/`}>Curated QA / QH / QI Benchmarks (20) &rarr;</a>
+      <a class="btn btn-sm btn-active" href={`${base}catalog/`}>Near-Axis QS Designs (245,028)</a>
+      <a class="btn btn-sm" href={`${base}nearax/`}>QA / QH / QI Designs (20) &rarr;</a>
       <a class="btn btn-sm" href={`${base}explore/`}>Live Builder &rarr;</a>
       <a class="btn btn-sm" href={`${base}coils/`}>Modular Coil Studio &rarr;</a>
     </div>

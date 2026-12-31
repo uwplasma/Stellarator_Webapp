@@ -413,7 +413,7 @@ export default function CoilSolverStudio({ baseUrl }: CoilSolverStudioProps) {
       if (isExplicitBuilder) {
         setBuilderSurface(null);
         handoffErr =
-          "Browser session storage is unavailable, so the Live Builder configuration could not be transferred.";
+          "Browser session storage is unavailable, so the Live Builder design could not be passed on.";
       }
     }
 
@@ -430,7 +430,7 @@ export default function CoilSolverStudio({ baseUrl }: CoilSolverStudioProps) {
       } else {
         setHandoffError(
           handoffErr ??
-            "Your Live Builder configuration was not found. Return to the Live Builder and click Build Coils again, or choose a benchmark preset."
+            "Your Live Builder design was not found. Return to the Live Builder and click Build Coils again, or choose a ready-made design."
         );
       }
     }
@@ -466,7 +466,7 @@ export default function CoilSolverStudio({ baseUrl }: CoilSolverStudioProps) {
       })
       .catch((err) => {
         if (!active) return;
-        setLoadError(err instanceof Error ? err.message : "Failed to load plasma catalog");
+        setLoadError(err instanceof Error ? err.message : "Could not load the plasma designs");
       });
 
     return () => {
@@ -581,7 +581,7 @@ export default function CoilSolverStudio({ baseUrl }: CoilSolverStudioProps) {
       : null;
   const regBlockedReason =
     method === "regcoil" && eligibility && !eligibility.regcoilAvailable
-      ? `Winding-Surface Coils (REGCOIL) cannot use this stored boundary because ${eligibility.regcoilReason} ${eligibility.filamentAvailable ? "Switch to Near-Axis Filament Coils (axis-based) or open this configuration in the Live Builder at a smaller minor radius." : "Open this configuration in the Live Builder at a smaller minor radius."}`
+      ? `Winding-Surface Coils (REGCOIL) cannot use this saved boundary because ${eligibility.regcoilReason} ${eligibility.filamentAvailable ? "Switch to Near-Axis Filament Coils (axis-based) or open this design in the Live Builder at a smaller minor radius." : "Open this design in the Live Builder at a smaller minor radius."}`
       : null;
   const activeBlockedReason = handoffError ?? fjBlockedReason ?? regBlockedReason;
 
@@ -716,7 +716,7 @@ export default function CoilSolverStudio({ baseUrl }: CoilSolverStudioProps) {
   };
 
   if (loadError) {
-    return <div className="alert-banner">Could not load coil solver presets: {loadError}</div>;
+    return <div className="alert-banner">Could not load the starting designs: {loadError}</div>;
   }
 
   const fjReconciled = selectCurrentCoilResult(acceptedFj, currentRequestKey, "field-jet");
@@ -888,7 +888,7 @@ export default function CoilSolverStudio({ baseUrl }: CoilSolverStudioProps) {
               htmlFor="coil-target-select"
               style={{ fontSize: "0.86rem", fontWeight: 600, display: "block", marginBottom: "0.4rem" }}
             >
-              Target Stellarator Configuration
+              Stellarator design
             </label>
             <select
               id="coil-target-select"
@@ -1276,7 +1276,7 @@ export default function CoilSolverStudio({ baseUrl }: CoilSolverStudioProps) {
                     </div>
                   ) : !boundaryValid ? (
                     <div>
-                      Surface diagnostics:{" "}
+                      Surface checks:{" "}
                       <span className="mono">hidden (boundary fit &gt; 2%)</span>
                     </div>
                   ) : null}
@@ -1361,7 +1361,7 @@ export default function CoilSolverStudio({ baseUrl }: CoilSolverStudioProps) {
               role="status"
               style={{ borderLeftColor: "var(--warn)", background: "#fdf7ee", color: "#6b3b09" }}
             >
-              <strong>Surface diagnostics hidden.</strong>{" "}
+              <strong>Surface checks hidden.</strong>{" "}
               {activePlasma ? (boundaryFitProblem(activePlasma.boundary) ?? boundaryErrorReason) : boundaryErrorReason} The
               3D plasma surface, the surface field error, the coil-to-plasma gap, VMEC export and
               winding-surface coils are off. To get a valid surface, use a smaller minor radius in the{" "}
