@@ -1185,9 +1185,10 @@ export function solveFieldJetCoils(
 
   // Raise the Fourier order one step at a time, each time starting from the coils of the order below.
   // The minimized value then never goes up with the order. Coils of a higher order are kept only if
-  // they do not raise B.n/B or break a limit that the coils kept so far meet.
+  // they do not raise B.n/B and stay within the limits (isNoWorse).
   let totalIterations = 0;
   let kept: FieldJetCoilResult | null = null;
+  let first: FieldJetCoilResult | null = null;
   let lastOrder = 2;
   for (let order = 2; order <= M && (order === 2 || totalIterations < maxIter); order++) {
     lastOrder = order;
@@ -1195,7 +1196,8 @@ export function solveFieldJetCoils(
     const run = minimizeLbfgs(valueAndGrad, x, maxIter - totalIterations);
     totalIterations += run.iterations;
     const next = describe(order, run);
-    if (!kept || isNoWorse(next, kept, wCurv > 0, wClear > 0)) kept = next;
+    first ??= next;
+    if (!kept || isNoWorse(next, kept, first, wCurv > 0, wClear > 0)) kept = next;
     onOrder?.(kept, order);
   }
   const result = kept as FieldJetCoilResult;
@@ -1213,18 +1215,29 @@ export function solveFieldJetCoils(
   return result;
 }
 
+/** Rise over a limit that is still accepted when the Fourier order goes up. */
+const LIMIT_RISE = 1.03;
+
 /**
- * Whether coils a meet every limit in use that coils b meet, and have no higher B.n/B. One percent is
- * allowed for the difference between surface grids.
+ * Whether coils of a higher order can replace the coils kept so far. B.n/B may not rise, with one percent
+ * allowed for the difference between surface grids. Curvature and distances may be 3 percent worse than the
+ * limit, or than the coils of the first order if those break it. The first order is the reference for all
+ * orders, so small rises cannot add up.
  */
-function isNoWorse(a: FieldJetCoilResult, b: FieldJetCoilResult, limitCurvature: boolean, limitGaps: boolean): boolean {
-  const limits = (r: FieldJetCoilResult) => [
-    !limitGaps || r.minCoilCoilDistance >= MIN_COIL_GAP_M,
-    !limitGaps || r.minCoilPlasmaDistance >= MIN_COIL_GAP_M,
-    !limitCurvature || r.maxCurvature <= 1.05 * r.maxCurvatureTarget,
-  ];
-  const met = limits(a);
-  return (a.plasmaBnOverB ?? 0) <= 1.01 * (b.plasmaBnOverB ?? 0) && limits(b).every((ok, i) => !ok || met[i]);
+function isNoWorse(
+  next: FieldJetCoilResult,
+  kept: FieldJetCoilResult,
+  first: FieldJetCoilResult,
+  limitCurvature: boolean,
+  limitGaps: boolean
+): boolean {
+  const gapOk = (gap: number, firstGap: number) => !limitGaps || LIMIT_RISE * gap >= Math.min(MIN_COIL_GAP_M, firstGap);
+  return (
+    (next.plasmaBnOverB ?? 0) <= 1.01 * (kept.plasmaBnOverB ?? 0) &&
+    (!limitCurvature || next.maxCurvature <= LIMIT_RISE * Math.max(1.05 * next.maxCurvatureTarget, first.maxCurvature)) &&
+    gapOk(next.minCoilCoilDistance, first.minCoilCoilDistance) &&
+    gapOk(next.minCoilPlasmaDistance, first.minCoilPlasmaDistance)
+  );
 }
 
 export interface RecommendedCoilDefaults {

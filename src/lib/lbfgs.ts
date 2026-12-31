@@ -18,7 +18,8 @@ export function minimizeLbfgs(
   maxIterations: number
 ): MinimizeResult {
   const n = x.length;
-  const memory = 7;
+  // With fewer steps in memory, rounding errors in the start change the result much more
+  const memory = 20;
   const history: { s: Float64Array; y: Float64Array; rho: number }[] = [];
   const g = new Float64Array(n);
   const xTrial = new Float64Array(n);
